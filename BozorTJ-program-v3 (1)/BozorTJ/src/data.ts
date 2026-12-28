@@ -20,6 +20,7 @@ export interface Product {
   description: string
   specs: Record<string, string>
   active: boolean
+  is_new?: boolean
 }
 
 export interface Category {
@@ -32,6 +33,7 @@ export interface Category {
 export interface DemoOrder {
   id: number
   number: number
+  store_id: number // магазин, которому принадлежит заказ
   customer: string
   phone: string
   city: string
@@ -43,10 +45,13 @@ export interface DemoOrder {
   promo?: string
   total: number
   paymentMethod: 'cash' | 'online_pending'
-  paymentStatus: 'unpaid' | 'paid'
+  paymentStatus: 'unpaid' | 'pending' | 'paid' | 'underpaid' | 'refunded'
+  paymentCode?: string
   status: StatusKey
   date: string
   comment?: string
+  email?: string
+  deliveryInfo?: Record<string, unknown>
 }
 
 export interface Promo {
@@ -410,7 +415,7 @@ export const SEED_PRODUCTS: Product[] = [
 
 export const SEED_ORDERS: DemoOrder[] = [
   {
-    id: 101, number: 1042, customer: 'Акмал Каримов', phone: '+992 90 123 45 67', city: 'Душанбе',
+    id: 101, number: 1042, store_id: 1, customer: 'Акмал Каримов', phone: '+992 90 123 45 67', city: 'Душанбе',
     address: 'ул. Рудаки, д. 12, кв. 5',
     items: [
       { productId: 2, name: 'Смартфон Apple iPhone 15 128 ГБ', qty: 1, price: 4680 },
@@ -421,7 +426,7 @@ export const SEED_ORDERS: DemoOrder[] = [
     comment: 'Позвонить перед доставкой',
   },
   {
-    id: 102, number: 1041, customer: 'Мавлуда Саидова', phone: '+992 92 555 01 22', city: 'Худжанд',
+    id: 102, number: 1041, store_id: 2, customer: 'Мавлуда Саидова', phone: '+992 92 555 01 22', city: 'Худжанд',
     address: 'мкр. 8, дом 3, кв. 18',
     items: [
       { productId: 8, name: 'Зимняя куртка мужская с утеплителем', qty: 1, price: 757 },
@@ -431,7 +436,7 @@ export const SEED_ORDERS: DemoOrder[] = [
     paymentMethod: 'cash', paymentStatus: 'unpaid', status: 'accepted', date: 'Сегодня, 11:05',
   },
   {
-    id: 103, number: 1040, customer: 'Далер Рахимов', phone: '+992 93 777 88 99', city: 'Бохтар',
+    id: 103, number: 1040, store_id: 1, customer: 'Далер Рахимов', phone: '+992 93 777 88 99', city: 'Бохтар',
     address: 'ул. Вахдат, д. 7',
     items: [
       { productId: 5, name: 'Телевизор Samsung 55″ Crystal UHD 4K', qty: 1, price: 3060 },
@@ -441,7 +446,7 @@ export const SEED_ORDERS: DemoOrder[] = [
     paymentMethod: 'cash', paymentStatus: 'paid', status: 'delivering', date: 'Вчера, 17:40',
   },
   {
-    id: 104, number: 1039, customer: 'Зарина Усманова', phone: '+992 90 444 33 22', city: 'Душанбе',
+    id: 104, number: 1039, store_id: 3, customer: 'Зарина Усманова', phone: '+992 90 444 33 22', city: 'Душанбе',
     address: 'пр. Дружбы народов, 45',
     items: [
       { productId: 12, name: 'Кофе зерновой арабика 1 кг, свежая обжарка', qty: 2, price: 180 },
@@ -452,7 +457,7 @@ export const SEED_ORDERS: DemoOrder[] = [
     paymentMethod: 'cash', paymentStatus: 'paid', status: 'delivered', date: 'Вчера, 10:15',
   },
   {
-    id: 105, number: 1038, customer: 'Шерзод Алиев', phone: '+992 98 222 11 00', city: 'Куляб',
+    id: 105, number: 1038, store_id: 1, customer: 'Шерзод Алиев', phone: '+992 98 222 11 00', city: 'Куляб',
     address: 'ул. Сомони, д. 21',
     items: [
       { productId: 6, name: 'Игровая приставка PlayStation 5 Slim 1 ТБ', qty: 1, price: 2697 },

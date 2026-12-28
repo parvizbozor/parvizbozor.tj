@@ -1,0 +1,403 @@
+// Слой данных BozorTJ.
+// Два режима:
+//  - LIVE: Supabase (real backend) — запросы через RPC и client.
+//  - DEMO: localStorage — полная эмулирация backend в браузере.
+// Программы получают одинаковый API и работают в любом режиме.
+
+import { supabase, rpc, select, invokeFunction, isOnline } from './lib/supabase'
+import type { Category, DemoOrder, Promo, Product, Store, Zone } from './data'
+
+export type { Category, DemoOrder, Promo, Product, Store, Zone }
+
+export const LIVE = isOnline()
+
+const PREFIX = 'bozortj-'
+
+function load<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(PREFIX + key)
+    return raw ? (JSON.parse(raw) as T) : fallback
+  } catch {
+    return fallback
+  }
+}
+
+function save(key: string, value: unknown) {
+  try {
+    localStorage.setItem(PREFIX + key, JSON.stringify(value))
+  } catch {
+    /* переполнение — продолжаем */
+  }
+}
+
+// ============ Демо-данные (как в data.ts, но без SEED_* export) ============
+import { CATEGORIES, SEED_ORDERS, SEED_PRODUCTS, SEED_PROMOS, SEED_STORES, SEED_ZONES } from './data'
+
+export interface CartState {
+  cart: Record<number, number>
+  favs: number[]
+}
+
+// ============ Просмотр/загрузка данных ============
+
+export async function loadCatalog(): Promise<{ categories: Category[]; zones: Zone[]; promos: Promo[] }> {
+  if (LIVE && supabase) {
+    const cat = await select<Category>('categories', '*')
+    const zn = await select<Zone>('zones', '*')
+    const pm = await select<Promo>('promos', '*')
+    if (cat.length) return { categories: cat, zones: zn, promos: pm }
+  }
+  return {
+    categories: load('categories', CATEGORIES),
+    zones: load('zones', SEED_ZONES),
+    promos: load('promos', SEED_PROMOS),
+  }
+}
+
+export async function loadStores(): Promise<Store[]> {
+  if (LIVE && supabase) {
+    const s = await select<Store>('stores', '*')
+    if (s.length) return s
+  }
+  return load('stores', SEED_STORES)
+}
+
+export async function loadProducts(filter = '', storeId = 0): Promise<Product[]> {
+  if (LIVE && supabase) {
+    if (storeId) {
+      const r = await rpc<Product[]>('get_store_products', { p_store_id: storeId })
+      if (r && r.length) return r
+    }
+    const r = await rpc<Product[]>('get_products', { p_category: filter, p_store: storeId })
+    if (r && r.length) return r
+  }
+  const all = load<Product[]>('products', SEED_PRODUCTS)
+  return all.filter((p) => (filter ? p.category === filter : true) && (!storeId || p.storeId === storeId))
+}
+
+export async function loadStoreOrders(storeId: number): Promise<DemoOrder[]> {
+  if (LIVE && supabase) {
+    const r = await rpc<DemoOrder[]>('get_store_orders', { p_store_id: storeId })
+    if (r && r.length) return r
+    // rpc может вернуть [] если магазин пуст — проверяем через select
+    const { data } = await supabase.from('orders').select('*').eq('store_id', storeId)
+    if (data && data.length) return data as DemoOrder[]
+    return []
+  }
+  return load<DemoOrder[]>('orders', SEED_ORDERS).filter((o) => (o as any).store_id === storeId)
+}
+
+export async function loadAllOrders(): Promise<DemoOrder[]> {
+  if (LIVE && supabase) {
+    const r = await rpc<DemoOrder[]>('get_all_orders')
+    if (r) return r
+  }
+  return load<DemoOrder[]>('orders', SEED_ORDERS)
+}
+
+export interface PaymentSubmission {
+  id: number
+  order_id: number
+  receipt_hash: string
+  amount_declared: number | null
+  ocr_text: string
+  status: 'pending' | 'approved' | 'rejected' | 'underpaid'
+  review_note: string
+  provider_code: string
+  recipient_account: string | null
+  status_confirmed: boolean
+  expected_amount: number | null
+  shortfall_amount: number
+  overpaid_amount: number
+  created_at: string
+  order_number?: number
+  order_total?: number
+  store_name?: string
+}
+
+export async function loadAllPayments(): Promise<PaymentSubmission[]> {
+  if (LIVE && supabase) {
+    const r = await rpc<any[]>('get_all_payments')
+    if (r) return r as PaymentSubmission[]
+  }
+  // демо: нет реальных чеков — показываем недоплату как условный чек
+  const orders = load<DemoOrder[]>('orders', SEED_ORDERS)
+  return orders.filter((o) => o.paymentStatus === 'underpaid').map((o, i) => ({
+    id: i + 1,
+    order_id: o.id,
+    receipt_hash: 'demo-' + o.id,
+    amount_declared: Math.round(o.total * 0.7),
+    ocr_text: 'демо-чек',
+    status: 'underpaid',
+    review_note: '',
+    provider_code: 'dcity',
+    recipient_account: null,
+    status_confirmed: true,
+    expected_amount: o.total,
+    shortfall_amount: Math.round(o.total * 0.3),
+    overpaid_amount: 0,
+    created_at: new Date().toISOString(),
+    order_number: o.number,
+    order_total: o.total,
+    store_name: props_store_name(o.store_id),
+  }))
+}
+
+function props_store_name(storeId: number): string {
+  const s = load<Store[]>('stores', SEED_STORES).find((x) => x.id === storeId)
+  return s?.name || '—'
+}
+
+// ============ Продавец: доступ и магазин ============
+
+export async function getSellerAccess(storeId: number): Promise<{ allowed: boolean; store: Store | null }> {
+  if (LIVE && supabase) {
+    const r = await rpc<{ allowed: boolean; store: Store | null }>('get_seller_access', { p_store_id: storeId })
+    if (r) return r
+  }
+  return { allowed: true, store: load('stores', SEED_STORES).find((s) => s.id === storeId) || null }
+}
+
+export async function loginSeller(email: string, password: string): Promise<boolean> {
+  if (LIVE && supabase) {
+    const { error } = await supabase.auth.signInWithPassword({ email, password })
+    return !error
+  }
+  return email.length > 0
+}
+
+export async function logoutSeller(): Promise<void> {
+  if (LIVE && supabase) await supabase.auth.signOut()
+}
+
+export async function getMyProfile(): Promise<{ email: string; role: string; store_id: number | null } | null> {
+  if (LIVE && supabase) {
+    const r = await rpc<{ profile: any; email: string }>('get_my_profile')
+    if (r?.profile) return { email: r.email, role: r.profile.role, store_id: r.profile.store_id }
+  }
+  return null
+}
+
+// ============ Продавец: товары ============
+
+export async function saveProduct(prod: Product, isNew: boolean): Promise<Product> {
+  if (LIVE && supabase) {
+    const r = await rpc<Product>('upsert_product', {
+      p_id: isNew ? 0 : prod.id,
+      p_store_id: prod.storeId,
+      p_name: prod.name, p_brand: prod.brand, p_sku: prod.sku, p_category: prod.category,
+      p_price: prod.price, p_discount: prod.discount, p_discount_end: prod.discountEnd,
+      p_stock: prod.stock, p_image: prod.image, p_images: prod.images,
+      p_rating: prod.rating, p_reviews: prod.reviews, p_sales: prod.sales,
+      p_description: prod.description, p_specs: prod.specs, p_active: prod.active,
+      p_is_new: prod.is_new,
+    })
+    if (r) return r
+  }
+  return prod
+}
+
+export async function deleteProduct(id: number): Promise<void> {
+  if (LIVE && supabase) await rpc('delete_product', { p_id: id })
+}
+
+export async function toggleProduct(id: number, active: boolean): Promise<void> {
+  if (LIVE && supabase) await rpc('toggle_product', { p_id: id, p_active: active })
+}
+
+export async function stockDelta(id: number, d: number): Promise<void> {
+  if (LIVE && supabase) await rpc('stock_delta', { p_id: id, p_delta: d })
+}
+
+export async function updateOrderStatus(id: number, status: DemoOrder['status'] | '', paymentStatus?: DemoOrder['paymentStatus'], deliveryInfo?: Record<string, unknown>): Promise<void> {
+  if (LIVE && supabase) await rpc('update_order_status', { p_order_id: id, p_status: status || null, p_payment_status: paymentStatus ?? null, p_delivery_info: deliveryInfo })
+}
+
+export async function addPromo(promo: Omit<Promo, 'id' | 'used'>): Promise<void> {
+  if (LIVE && supabase) await rpc('admin_upsert_promo', { p_id: 0, p_code: promo.code, p_percent: promo.percent, p_description: promo.description, p_expires: promo.expires, p_active: promo.active })
+}
+
+export async function togglePromo(id: number): Promise<void> {
+  if (LIVE && supabase) await rpc('admin_upsert_promo', { p_id: id, p_code: '', p_percent: 0, p_description: '', p_expires: '', p_active: !load<Promo[]>('promos', SEED_PROMOS).find((p) => p.id === id)?.active })
+}
+
+export async function deletePromo(id: number): Promise<void> {
+  if (LIVE && supabase) await rpc('admin_upsert_promo', { p_id: id, p_code: '', p_percent: 0, p_description: '', p_expires: '', p_active: false })
+}
+
+export async function saveZone(zone: Zone): Promise<void> {
+  if (LIVE && supabase) await rpc('admin_upsert_zone', { p_id: zone.id, p_city: zone.city, p_cost: zone.cost, p_free_from: zone.freeFrom, p_days: zone.days })
+}
+
+export async function addZone(zone: Omit<Zone, 'id'>): Promise<void> {
+  if (LIVE && supabase) await rpc('admin_upsert_zone', { p_id: 0, p_city: zone.city, p_cost: zone.cost, p_free_from: zone.freeFrom, p_days: zone.days })
+}
+
+export async function deleteZone(id: number): Promise<void> {
+  if (LIVE && supabase) await rpc('admin_delete_zone', { p_id: id })
+}
+
+export async function saveStoreSettings(store: Store, name: string, phone: string): Promise<void> {
+  if (LIVE && supabase) await rpc('admin_update_store', {
+    p_id: store.id, p_name: name, p_type: store.type, p_city: store.city, p_address: store.address, p_phone: phone,
+    p_owner: store.owner, p_emoji: store.emoji, p_color: store.color, p_commission: store.commission,
+    p_plan_code: store.plan, p_access: store.access, p_paid_until: store.paidUntil, p_platform_income: store.platformIncome, p_sales_month: store.salesMonth,
+  })
+}
+
+// ============ Покупатель: создание заказа ============
+
+export interface NewOrderPayload {
+  customer: string
+  phone: string
+  city: string
+  address: string
+  items: { productId: number; name: string; qty: number; price: number }[]
+  subtotal: number
+  delivery: number
+  discount: number
+  promo?: string
+  total: number
+  paymentMethod: 'cash' | 'online_pending'
+  comment?: string
+  email?: string
+}
+
+export async function createOrder(payload: NewOrderPayload): Promise<{ ok: boolean; number: number; paymentCode?: string; error?: string }> {
+  if (LIVE && supabase) {
+    // выбираем store_id из первого товара
+    const first = payload.items[0]
+    const storeId = first?.productId ? load<Product[]>('products', SEED_PRODUCTS).find((p) => p.id === first.productId)?.storeId || 1 : 1
+    const r = await rpc<DemoOrder>('create_order', {
+      p_store_id: storeId,
+      p_customer: payload.customer, p_phone: payload.phone, p_city: payload.city, p_address: payload.address,
+      p_items: payload.items, p_subtotal: payload.subtotal, p_delivery: payload.delivery, p_discount: payload.discount,
+      p_promo: payload.promo || '', p_total: payload.total, p_payment_method: payload.paymentMethod,
+      p_buyer_email: payload.email || '', p_comment: payload.comment || '',
+    })
+    if (r) return { ok: true, number: r.number, paymentCode: (r as any).payment_code }
+  }
+  // демо-режим
+  const orders = load<DemoOrder[]>('orders', SEED_ORDERS)
+  const number = orders.reduce((m, o) => Math.max(m, o.number), 1042) + 1
+  const paymentCode = `PAY-${String(number).padStart(5, '0')}-${Math.random().toString(36).slice(2, 6)}`
+  const order: DemoOrder = {
+    id: Date.now(),
+    number,
+    store_id: payload.items[0] ? load<Product[]>('products', SEED_PRODUCTS).find((p) => p.id === payload.items[0].productId)?.storeId || 1 : 1,
+    customer: payload.customer,
+    phone: payload.phone,
+    city: payload.city,
+    address: payload.address,
+    items: payload.items,
+    subtotal: payload.subtotal,
+    delivery: payload.delivery,
+    discount: payload.discount,
+    promo: payload.promo,
+    total: payload.total,
+    paymentMethod: payload.paymentMethod,
+    paymentStatus: 'unpaid',
+    paymentCode,
+    status: 'new',
+    date: `Сегодня, ${new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}`,
+    comment: payload.comment || undefined,
+    email: payload.email,
+  }
+  save('orders', [order, ...orders])
+  // списываем остаток
+  const products = load<Product[]>('products', SEED_PRODUCTS).map((p) => {
+    const it = payload.items.find((i) => i.productId === p.id)
+    return it ? { ...p, stock: Math.max(0, p.stock - it.qty) } : p
+  })
+  save('products', products)
+  if (payload.promo) {
+    const promos = load<Promo[]>('promos', SEED_PROMOS).map((x) => (x.code === payload.promo ? { ...x, used: x.used + 1 } : x))
+    save('promos', promos)
+  }
+  return { ok: true, number, paymentCode }
+}
+
+// ============ Оплата чека ============
+
+export async function submitPayment(orderId: number, receiptText: string, amount?: number, provider = 'dcity', imageBase64 = ''): Promise<{ ok: boolean; status?: string; paid?: number; remaining?: number; error?: string }> {
+  if (LIVE && supabase) {
+    const r = await invokeFunction<{ ok: boolean; status?: string; paid?: number; remaining?: number; error?: string }>('verify-payment-receipt', {
+      order_id: orderId,
+      receipt_text: receiptText,
+      amount_declared: amount,
+      provider_code: provider,
+      image_base64: imageBase64,
+    })
+    if (r) return r
+    return { ok: false, error: 'function_failed' }
+  }
+  // демо: эмулируем успешную оплату
+  return { ok: true, status: 'paid', paid: amount ?? 0, remaining: 0 }
+}
+
+// ============ Парвиз: админ-панель ============
+
+export async function loginParviz(email: string, password: string): Promise<{ ok: boolean; role?: string; error?: string }> {
+  if (LIVE && supabase) {
+    const { error } = await supabase.auth.signInWithPassword({ email, password })
+    if (error) return { ok: false, error: error.message }
+    const profile = await getMyProfile()
+    if (profile?.role !== 'super_admin') return { ok: false, error: 'not_super_admin' }
+    return { ok: true, role: profile.role }
+  }
+  return { ok: email.length > 0 && password.length > 0 }
+}
+
+export async function logoutParviz(): Promise<void> {
+  if (LIVE && supabase) await supabase.auth.signOut()
+}
+
+export async function adminUpdateStore(id: number, patch: Partial<Store>): Promise<void> {
+  if (LIVE && supabase) {
+    const cur = (await loadStores()).find((s) => s.id === id)
+    const r = cur && await rpc('admin_update_store', {
+      p_id: id,
+      p_name: patch.name ?? cur.name, p_type: patch.type ?? cur.type, p_city: patch.city ?? cur.city, p_address: patch.address ?? cur.address,
+      p_phone: patch.phone ?? cur.phone, p_owner: patch.owner ?? cur.owner, p_emoji: patch.emoji ?? cur.emoji, p_color: patch.color ?? cur.color,
+      p_commission: patch.commission ?? cur.commission, p_plan_code: patch.plan ?? cur.plan, p_access: patch.access ?? cur.access,
+      p_paid_until: patch.paidUntil ?? cur.paidUntil, p_platform_income: patch.platformIncome ?? cur.platformIncome, p_sales_month: patch.salesMonth ?? cur.salesMonth,
+    })
+    if (!r) throw new Error('store_update_failed')
+  }
+}
+
+export async function adminAddStore(store: { name: string; type: string; city: string; address: string; phone: string; owner: string; emoji: string; color: string; mainCategory: string }): Promise<void> {
+  if (LIVE && supabase) await rpc('admin_add_store', store)
+}
+
+export async function adminToggleCategory(slug: string, active: boolean): Promise<void> {
+  if (LIVE && supabase) await rpc('admin_toggle_category', { p_slug: slug, p_active: active })
+}
+
+export async function adminResetPassword(email: string): Promise<{ ok: boolean; error?: string }> {
+  if (LIVE && supabase) {
+    const r = await rpc<{ ok: boolean; error?: string }>('admin_reset_password', { p_email: email })
+    if (r) return r
+  }
+  return { ok: true }
+}
+
+export async function adminAssignSeller(email: string, storeId: number, role = 'seller'): Promise<{ ok: boolean }> {
+  if (LIVE && supabase) {
+    const r = await rpc<{ ok: boolean }>('admin_assign_seller', { p_email: email, p_store_id: storeId, p_role: role })
+    if (r) return r
+  }
+  return { ok: true }
+}
+
+export async function adminReviewPayment(submissionId: number, action: 'approve' | 'reject' | 'wait', note = ''): Promise<{ ok: boolean; error?: string }> {
+  if (LIVE && supabase) {
+    const r = await rpc<{ ok: boolean; error?: string }>('review_payment', { p_submission_id: submissionId, p_action: action, p_note: note })
+    if (r) return r
+  }
+  return { ok: true }
+}
+
+// ============ Утилитное ============
+
+export { load, save, PREFIX }

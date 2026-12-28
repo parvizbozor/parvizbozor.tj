@@ -506,6 +506,54 @@ table.tbl { width:100%; border-collapse: collapse; font-size: 13px; }
   .dash-grid { grid-template-columns: 1fr; }
   .admin-side { width: 205px; }
 }
+
+/* ---- code / pre (чеки, коды) ---- */
+code {
+  font-family: 'JetBrains Mono', ui-monospace, 'Cascadia Code', monospace;
+  font-size: 0.9em;
+  font-weight: 700;
+}
+pre {
+  font-family: 'JetBrains Mono', ui-monospace, 'Cascadia Code', monospace;
+}
+
+/* ---- Чек / оплата ---- */
+.pay-opt.disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.pill.unpaid {
+  background: #fffbeb;
+  color: #92400e;
+}
+.pill.pending {
+  background: #eff6ff;
+  color: #1e40af;
+}
+.pill.underpaid {
+  background: #fffbeb;
+  color: #92400e;
+}
+.pill.refunded {
+  background: #f5f3ff;
+  color: #5b21b6;
+}
+
+/* Быстрая оплата: акцент на код */
+.ord-num code {
+  background: #0f172a;
+  color: #fde047;
+  padding: 3px 8px;
+  border-radius: 7px;
+}
+
+/* Состояния чека */
+.receipt-stat {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 @media (max-width: 640px) {
   .phone { border-radius: 0; box-shadow: none; height: auto; min-height: calc(100vh - 55px); max-height: none; }
   .shop-stage { padding: 0; }

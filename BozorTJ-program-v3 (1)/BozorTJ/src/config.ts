@@ -1,10 +1,20 @@
 // Публичная конфигурация BozorTJ для клиента.
-// Эти ключи безопасны для кода — доступ на сервере защищается RLS (как в Smart Maktab).
-// Заполните после создания проекта Supabase (Project Settings → API).
+// Публичные ключи безопасны для кода — доступ на сервере защищается RLS.
+// Заполните SUPABASE_PUBLISHABLE_KEY (анон-ключ) из Project Settings → API.
+// По优先ности: переменные окружения (VITE_*) → хардкод.
 
-export const SUPABASE_URL = 'https://CHANGE-ME.supabase.co';
-export const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_CHANGE_ME';
+const envUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined
+const envKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined
 
-// Производственный конфиг убирает демо-данные: при наличии ключей приложение
-// идёт в «серверный» режим (заказы, оплата, подписка), без них — демо-режим.
-export const IS_LIVE_MODE = SUPABASE_URL.startsWith('https://') && !SUPABASE_URL.includes('CHANGE-ME');
+export const SUPABASE_URL =
+  envUrl || 'https://frqsaojckmhfwfxgaxfr.supabase.co'
+
+export const SUPABASE_PUBLISHABLE_KEY =
+  envKey || 'sb_publishable_REPLACE_WITH_YOUR_ANON_KEY'
+
+// Режим «онлайн»: ключ настроен → приложение работает с сервером.
+// Без настроенного ключа — демо-режим (данные в браузере).
+export const IS_LIVE_MODE =
+  SUPABASE_URL.startsWith('https://') &&
+  SUPABASE_PUBLISHABLE_KEY.startsWith('sb_publishable_') &&
+  !SUPABASE_PUBLISHABLE_KEY.includes('REPLACE_WITH')
