@@ -376,8 +376,10 @@ export async function adminToggleCategory(slug: string, active: boolean): Promis
 
 export async function adminResetPassword(email: string): Promise<{ ok: boolean; error?: string }> {
   if (LIVE && supabase) {
-    const r = await rpc<{ ok: boolean; error?: string }>('admin_reset_password', { p_email: email })
-    if (r) return r
+    // Сброс пароля через Supabase Auth (отправляет письмо со ссылкой)
+    const { error } = await supabase.auth.resetPasswordForEmail(email)
+    if (error) return { ok: false, error: error.message }
+    return { ok: true }
   }
   return { ok: true }
 }

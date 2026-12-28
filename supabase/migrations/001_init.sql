@@ -282,18 +282,16 @@ create policy "profiles super" on public.profiles for select
 
 -- Каталог для покупателя
 create or replace function public.get_catalog()
-returns setof jsonb
+returns jsonb
 language sql
 security definer
 set search_path = public
 as $$
   select jsonb_build_object(
-    'categories', coalesce(jsonb_agg(jsonb_build_object('slug',c.slug,'name',c.name,'icon',c.icon,'active',c.active)) order by c.sort, '[]'),
-    'zones', coalesce(jsonb_agg(jsonb_build_object('city',z.city,'cost',z.cost,'free_from',z.free_from,'days',z.days)), '[]'),
-    'promos', coalesce(jsonb_agg(jsonb_build_object('code',p.code,'percent',p.percent,'description',p.description,'expires',p.expires,'used',p.used,'active',p.active)), '[]')
+    'categories', coalesce((select jsonb_agg(jsonb_build_object('slug',c.slug,'name',c.name,'icon',c.icon,'active',c.active) order by c.sort) from public.categories c where c.active), '[]'::jsonb),
+    'zones', coalesce((select jsonb_agg(jsonb_build_object('city',z.city,'cost',z.cost,'free_from',z.free_from,'days',z.days)) from public.zones z), '[]'::jsonb),
+    'promos', coalesce((select jsonb_agg(jsonb_build_object('code',p.code,'percent',p.percent,'description',p.description,'expires',p.expires,'used',p.used,'active',p.active)) from public.promos p where p.active), '[]'::jsonb)
   )
-  from public.categories c, public.zones z, public.promos p
-  where c.active and p.active
 $$;
 
 -- Каталог товаров (только активные магазины)
@@ -437,7 +435,7 @@ set search_path = public
 as $$
   select jsonb_build_object(
     'store', coalesce((select jsonb_build_object('id',s.id,'name',s.name,'phone',s.phone,'address',s.address) from public.stores s where s.id = $1), 'null'::jsonb),
-    'cards', coalesce(jsonb_agg(jsonb_build_object('bank_code',c.bank_code,'card_number',c.card_number,'recipient_name',c.recipient_name,'phone',c.phone)), '[]'),
+    'cards', coalesce((select jsonb_agg(jsonb_build_object('bank_code',c.bank_code,'card_number',c.card_number,'recipient_name',c.recipient_name,'phone',c.phone)) from public.seller_payment_cards c where c.store_id = $1 and c.active), '[]'::jsonb),
     'default_card', coalesce((select c.card_number from public.seller_payment_cards c where c.store_id = $1 and c.is_default and c.active limit 1), '')
   ) from public.stores s where s.id = $1
 $$;
@@ -842,7 +840,7 @@ begin
 end;
 $$;
 
--- Сброс пароля (для админа) — использует Supabase Auth
+-- Проверка существования пользователя (сброс пароля выполняется клиентом через Supabase Auth)
 create or replace function public.admin_reset_password(p_email text)
 returns jsonb
 language plpgsql
@@ -850,19 +848,10 @@ security definer
 set search_path = public
 as $$
 declare
-  v_user auth.users;
+  v_exists boolean;
 begin
-  select * into v_user from auth.users where email = lower(p_email);
-  if not found then
-    return jsonb_build_object('ok', false, 'error', 'user_not_found');
-  end if;
-  -- Запрос сброса пароля (Supabase отправляет письмо)
-  perform net.http_post_urlencoded(
-    'https://' || current_setting('supabase.api.url') || '/auth/v1/password',
-    null,
-    '{"type":"forgot","email":"' || v_user.email || '"}'
-  );
-  return jsonb_build_object('ok', true);
+  select exists(select 1 from auth.users where email = lower(p_email)) into v_exists;
+  return jsonb_build_object('ok', true, 'exists', v_exists);
 end;
 $$;
 
