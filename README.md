@@ -6,7 +6,22 @@
 - **🏪 Панель магазина** — продавец добавляет товары, фото, скидки, промокоды, принимает и ведёт заказы своего филиала.
 - **👑 Админ Парвиз** — владелец платформы: одобряет заявки, выдаёт доступы, ведёт подписки/оплаты магазинов, проверяет чеки (включая недоплату), управляет категориями.
 
-Стек: **React 19 + TypeScript + Vite** (одной build-сборкой), **Supabase** (Postgres, Auth, Edge Functions), **Android WebView-wrapper** (APK/AAB), **Windows Electron** (EXE), GitHub Actions CI.
+Стек: **React 19 + TypeScript + Vite** (одной build-сборкой), **Supabase** (Postgres, Auth, Edge Functions), **Android WebView-wrapper** (APK/AAB), **Windows Electron** (EXE).
+
+---
+
+## 🔗 Три прямые ссылки на программы
+
+Одна сборка, три программы — каждая открывается по своей прямой ссылке (хэш-роутинг):
+
+| Программа | Ссылка |
+|---|---|
+| 📱 **BozorTJ · покупатель** | `/#shop` |
+| 🏪 **Панель магазина** | `/#seller` |
+| 👑 **Админ Парвиз** | `/#parviz` |
+
+Локально (dev-сервер): `http://localhost:5173/#shop`, `http://localhost:5173/#seller`, `http://localhost:5173/#parviz`.
+После деплой на любой хостинг (Netlify, Vercel,静态-хостинг) те же хэши работают: `https://your-host/#shop` и т.д.
 
 ---
 
@@ -22,7 +37,7 @@
 | Настройки | `src/config.ts` | `SUPABASE_URL` / `SUPABASE_PUBLISHABLE_KEY` / `IS_LIVE_MODE` |
 | Android | `native/android/` | WebView-wrapper (Manifest, build.gradle, keys) |
 | Windows | `native/windows/` | Electron + electron-builder (NSIS) |
-| CI | `.github/workflows/` | Signed release, build EXE, проверка |
+| CI | `.github/workflows/` | Только ручная сборка Android (workflow_dispatch) — авто-сборка убрана |
 
 ## 🚀 Запуск
 
@@ -69,19 +84,23 @@ Edge Function проверяет сумму, получателя, дату и �
 - Windows: `native/windows/package.json` → `npm run dist`.
 - CI: `.github/workflows/`.
 
-## 🌐 Хостинг (GitHub Pages)
+## 🌐 Хостинг (ручной деплой)
 
-Workflow `.github/workflows/pages.yml` собирает приложение и деплойит на GitHub Pages.
-**Один раз включить Pages**: репозиторий → **Settings → Pages → Source = GitHub Actions → Save**.
-После этого каждая отправка в `main` автоматически пересобирает и обновляет сайт.
+Авто-сборка и авто-деплой убраны — сборка и развертывание делаются **ручно**.
 
-Ссылка на программу (после включения Pages):
-`https://parvizbozor.github.io/parvizbozor.tj/`
+Сборка:
+```bash
+npm run build      # dist/ ready
+```
 
-Три программы на одном сайте — переключатель в верхней панели:
-- 📱 **BozorTJ · покупатель** — каталог и оформление заказа
-- 🏪 **Панель магазина** — товары и заказы продавца
-- 👑 **Админ Парвиз** — подписки, чеки, доступы, сброс пароля
+Деплой на любой статический хостинг (Netlify, Vercel, GitHub Pages, объектное хранение):
+- Загружаем папку `dist/`.
+- Настройки: **SPA / филд-роутинг** — все пути отдавать `index.html` (чтобы хэш-роутинг и переоткрытие ссылок работали).
+
+Ссылки на программы после деплой (заменить `https://your-host` на свой):
+- 📱 Покупатель: `https://your-host/#shop`
+- 🏪 Панель магазина: `https://your-host/#seller`
+- 👑 Админ Парвиз: `https://your-host/#parviz`
 
 ## 📁 Скриншоты
 

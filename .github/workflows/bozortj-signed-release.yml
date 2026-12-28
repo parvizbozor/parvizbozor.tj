@@ -80,7 +80,7 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
         run: |
-          cd "BozorTJ-program-v3 (1)/BozorTJ/native/android"
+          cd native/android
           if [ "$BOZOR_FORMAT" = "AAB" ]; then
             gradle --no-daemon :app:bundleRelease
           else
@@ -88,7 +88,6 @@ jobs:
           fi
       - name: Verify signature
         run: |
-          cd "BozorTJ-program-v3 (1)/BozorTJ"
           if [ "$BOZOR_FORMAT" = "AAB" ]; then
             jarsigner -J-Duser.language=en -verify "native/android/app/build/outputs/bundle/release/app-release.aab"
           else
@@ -97,6 +96,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: BozorTJ-${{ inputs.release_version }}-${{ inputs.format }}-signed
-          path: "BozorTJ-program-v3 (1)/BozorTJ/native/android/app/build/outputs/"
+          path: "native/android/app/build/outputs/"
           if-no-files-found: error
           retention-days: 14
