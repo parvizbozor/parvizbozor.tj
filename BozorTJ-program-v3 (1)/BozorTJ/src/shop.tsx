@@ -1,0 +1,746 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { Category, DemoOrder, Product, Promo, Store, Zone } from './data'
+import { STATUS_FLOW, STATUS_LABELS, effPrice, fmt } from './data'
+
+export interface NewOrderPayload {
+  customer: string
+  phone: string
+  city: string
+  address: string
+  comment: string
+  paymentMethod: 'cash' | 'online_pending'
+  items: { productId: number; name: string; qty: number; price: number }[]
+  subtotal: number
+  discount: number
+  promo?: string
+  delivery: number
+  total: number
+}
+
+interface ShopProps {
+  shopName: string
+  products: Product[]
+  zones: Zone[]
+  stores: Store[]
+  categories: Category[]
+  promos: Promo[]
+  orders: DemoOrder[]
+  cart: Record<number, number>
+  favs: number[]
+  onAddToCart: (id: number, qty?: number) => void
+  onSetCartQty: (id: number, qty: number) => void
+  onClearCart: () => void
+  onToggleFav: (id: number) => void
+  onCreateOrder: (p: NewOrderPayload) => number
+  notify: (msg: string) => void
+}
+
+type Screen = 'home' | 'detail' | 'cart' | 'checkout' | 'orders' | 'success' | 'catalog'
+type SortKey = 'popular' | 'cheap' | 'expensive' | 'discount'
+
+const SHORT_STATUS = ['Новый', 'Принят', 'Сборка', 'Доставка', 'Готово']
+
+function Logo({ name }: { name: string }) {
+  const m = name.match(/^(.*?)(TJ|ТЈ)$/i)
+  return (
+    <div className="brand-row">
+      <img className="brand-icon" src="/bozortj-icon.png" alt="BozorTJ" />
+      <div className="logo">
+        {m ? <>{m[1]}<b>{m[2]}</b></> : name}
+        <small>Маркетплейс · всё в одном месте</small>
+      </div>
+    </div>
+  )
+}
+
+export default function Shop(props: ShopProps) {
+  const { products, zones, promos, orders, cart, favs, notify } = props
+  const [screen, setScreen] = useState<Screen>('home')
+  const [selectedId, setSelectedId] = useState<number | null>(null)
+  const [galleryIdx, setGalleryIdx] = useState(0)
+  const [detailQty, setDetailQty] = useState(1)
+  const [search, setSearch] = useState('')
+  const [cat, setCat] = useState('all')
+  const [sort, setSort] = useState<SortKey>('popular')
+  const [promoInput, setPromoInput] = useState('')
+  const [appliedPromo, setAppliedPromo] = useState<Promo | null>(null)
+  const [promoError, setPromoError] = useState('')
+  // оформление
+  const [fName, setFName] = useState('')
+  const [fPhone, setFPhone] = useState('')
+  const [fCity, setFCity] = useState('Душанбе')
+  const [fAddress, setFAddress] = useState('')
+  const [fComment, setFComment] = useState('')
+  const [fPayment, setFPayment] = useState<'cash' | 'online_pending'>('cash')
+  const [formError, setFormError] = useState('')
+  const [lastOrderNumber, setLastOrderNumber] = useState<number | null>(null)
+  const [catalogCat, setCatalogCat] = useState<string | null>(null)
+  const [onlyDiscount, setOnlyDiscount] = useState(false)
+  const [storeFilter, setStoreFilter] = useState<number | null>(null)
+  const scrollRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: 0 })
+  }, [screen])
+
+  const storeOf = (p: Product) => props.stores.find((s) => s.id === p.storeId)
+  const visibleCategories = props.categories.filter((c) => c.slug === 'all' || c.active !== false)
+  const activeProducts = useMemo(
+    () =>
+      products.filter((p) => {
+        if (!p.active) return false
+        const st = props.stores.find((s) => s.id === p.storeId)
+        return !st || st.access === 'active' || st.access === 'trial'
+      }),
+    [products, props.stores],
+  )
+
+  const filtered = useMemo(() => {
+    let list = activeProducts
+    if (cat !== 'all') list = list.filter((p) => p.category === cat)
+    if (search.trim()) {
+      const q = search.trim().toLowerCase()
+      list = list.filter((p) => `${p.name} ${p.brand}`.toLowerCase().includes(q))
+    }
+    const sorted = [...list]
+    if (sort === 'popular') sorted.sort((a, b) => b.sales - a.sales)
+    if (sort === 'cheap') sorted.sort((a, b) => effPrice(a) - effPrice(b))
+    if (sort === 'expensive') sorted.sort((a, b) => effPrice(b) - effPrice(a))
+    if (sort === 'discount') sorted.sort((a, b) => b.discount - a.discount)
+    return sorted
+  }, [activeProducts, cat, search, sort])
+
+  const cartItems = useMemo(
+    () =>
+      Object.entries(cart)
+        .map(([id, qty]) => ({ product: products.find((p) => p.id === Number(id)), qty }))
+        .filter((x) => x.product && x.qty > 0) as { product: Product; qty: number }[],
+    [cart, products],
+  )
+  const cartCount = cartItems.reduce((s, x) => s + x.qty, 0)
+  const subtotal = cartItems.reduce((s, x) => s + effPrice(x.product) * x.qty, 0)
+  const promoDiscount = appliedPromo ? Math.round((subtotal * appliedPromo.percent) / 100) : 0
+
+  const zone = zones.find((z) => z.city === fCity)
+  const deliveryCost = zone ? (zone.freeFrom != null && subtotal - promoDiscount >= zone.freeFrom ? 0 : zone.cost) : 30
+  const total = subtotal - promoDiscount + deliveryCost
+
+  const selected = products.find((p) => p.id === selectedId) || null
+
+  const countFor = (slug: string) =>
+    slug === 'all' ? activeProducts.length : activeProducts.filter((p) => p.category === slug).length
+
+  const catalogResults = useMemo(() => {
+    let list = activeProducts
+    if (storeFilter != null) list = list.filter((p) => p.storeId === storeFilter)
+    if (search.trim()) {
+      const q = search.trim().toLowerCase()
+      list = list.filter((p) => `${p.name} ${p.brand} ${storeOf(p)?.name || ''}`.toLowerCase().includes(q))
+    } else if (catalogCat && catalogCat !== 'all') {
+      list = list.filter((p) => p.category === catalogCat)
+    }
+    if (onlyDiscount) list = list.filter((p) => p.discount > 0)
+    const sorted = [...list]
+    if (sort === 'popular') sorted.sort((a, b) => b.sales - a.sales)
+    if (sort === 'cheap') sorted.sort((a, b) => effPrice(a) - effPrice(b))
+    if (sort === 'expensive') sorted.sort((a, b) => effPrice(b) - effPrice(a))
+    if (sort === 'discount') sorted.sort((a, b) => b.discount - a.discount)
+    return sorted
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeProducts, search, catalogCat, onlyDiscount, storeFilter, sort, props.stores])
+
+  function openProduct(id: number) {
+    setSelectedId(id)
+    setGalleryIdx(0)
+    setDetailQty(1)
+    setScreen('detail')
+  }
+
+  function applyPromo(codeRaw?: string) {
+    const code = (codeRaw ?? promoInput).trim().toUpperCase()
+    if (!code) return
+    const promo = promos.find((p) => p.code === code && p.active)
+    if (promo) {
+      setAppliedPromo(promo)
+      setPromoInput(promo.code)
+      setPromoError('')
+      notify(`🎁 Промокод ${promo.code}: скидка ${promo.percent}%`)
+    } else {
+      setAppliedPromo(null)
+      setPromoError('Такого промокода нет. Попробуй SALE10')
+    }
+  }
+
+  function confirmOrder() {
+    if (!fName.trim()) return setFormError('Напиши своё имя, пожалуйста.')
+    if (fPhone.trim().length < 7) return setFormError('Проверь номер телефона.')
+    if (!fAddress.trim()) return setFormError('Укажи адрес доставки.')
+    setFormError('')
+    const num = props.onCreateOrder({
+      customer: fName.trim(),
+      phone: fPhone.trim(),
+      city: fCity,
+      address: fAddress.trim(),
+      comment: fComment.trim(),
+      paymentMethod: fPayment,
+      items: cartItems.map((x) => ({ productId: x.product.id, name: x.product.name, qty: x.qty, price: effPrice(x.product) })),
+      subtotal,
+      discount: promoDiscount,
+      promo: appliedPromo?.code,
+      delivery: deliveryCost,
+      total,
+    })
+    setLastOrderNumber(num)
+    props.onClearCart()
+    setAppliedPromo(null)
+    setPromoInput('')
+    setScreen('success')
+  }
+
+  const renderRow = (p: Product) => {
+    const st = storeOf(p)
+    return (
+      <div className="cat-item-row" key={p.id}>
+        <div className="crow-img" onClick={() => openProduct(p.id)}>
+          <img src={p.image} alt="" />
+          {p.discount > 0 && <span className="badge-sale">−{p.discount}%</span>}
+        </div>
+        <div className="crow-mid" onClick={() => openProduct(p.id)}>
+          <div className="p-brand">{p.brand}{st ? ` · ${st.emoji} ${st.name}` : ''}</div>
+          <div className="crow-name">{p.name}</div>
+          <div className="p-rate">★ {p.rating} <span>· {p.sales} продаж</span></div>
+          <div className="crow-stock" style={{ color: p.stock === 0 ? '#dc2626' : p.stock <= 5 ? '#d97706' : '#16a34a' }}>
+            {p.stock === 0 ? 'Нет в наличии' : p.stock <= 5 ? `Осталось ${p.stock} шт` : 'В наличии'}
+          </div>
+        </div>
+        <div className="crow-right">
+          <span className="crow-price">{fmt(effPrice(p))} с.</span>
+          {p.discount > 0 && <span className="p-old" style={{ display: 'block', marginLeft: 0 }}>{fmt(p.price)} с.</span>}
+          <button className="crow-add" disabled={p.stock === 0} onClick={() => { props.onAddToCart(p.id, 1); notify(`🛒 ${p.brand} — в корзине`) }}>
+            {p.stock === 0 ? '—' : '＋ В корзину'}
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  const navScreen: Screen = screen === 'detail' ? 'home' : screen === 'checkout' ? 'cart' : screen === 'success' ? 'orders' : screen
+
+  return (
+    <div className="shop-stage">
+      <div className="phone">
+        <div className="phone-notch"><i /></div>
+
+        {screen === 'home' && (
+          <div className="shop-head">
+            <div className="shop-head-top">
+              <Logo name={props.shopName} />
+              <div style={{ display: 'flex', gap: 7, alignItems: 'center' }}>
+                <button className="city-chip" onClick={() => notify('📍 Доставка по всему Таджикистану')}>📍 Душанбе ▾</button>
+                <button className="icon-btn" onClick={() => notify('🔔 У тебя нет новых уведомлений')}>🔔<span className="dot" /></button>
+              </div>
+            </div>
+            <div className="search-box">
+              <span>🔍</span>
+              <input placeholder="Поиск: телефон, кроссовки, куртка, кофе…" value={search} onChange={(e) => setSearch(e.target.value)} />
+              {search && <span style={{ cursor: 'pointer' }} onClick={() => setSearch('')}>✕</span>}
+            </div>
+          </div>
+        )}
+
+        <div className="phone-scroll" ref={scrollRef}>
+          {screen === 'home' && (
+            <>
+              <div className="promo-banner">
+                <h3>Всё в одном месте — от телефона до продуктов</h3>
+                <p>Электроника, одежда, дом и спорт с доставкой по всему Таджикистану. Бесплатно от 1 000 с. в Душанбе. Промокод:</p>
+                <span className="promo-code-chip" onClick={() => applyPromo('SALE10')}>SALE10 −10% 🎁</span>
+              </div>
+
+              <div className="cat-row">
+                {visibleCategories.map((c) => (
+                  <button key={c.slug} className={`cat-chip ${cat === c.slug ? 'on' : ''}`} onClick={() => setCat(c.slug)}>
+                    <span className="cat-ic">{c.icon}</span>
+                    <span>{c.name}</span>
+                  </button>
+                ))}
+              </div>
+
+              <div className="benefit-row">
+                <div><span className="bi">🚚</span><span>Доставка<br />по всему РТ</span></div>
+                <div><span className="bi">💵</span><span>Оплата<br />при получении</span></div>
+                <div><span className="bi">🎁</span><span>Промокод<br />SALE10 −10%</span></div>
+                <div><span className="bi">↩️</span><span>Возврат<br />7 дней</span></div>
+              </div>
+
+              <div className="section-head" style={{ paddingBottom: 3 }}>
+                <h2><span className="fire">🔥</span> Акции дня</h2>
+                <span style={{ fontSize: 11, fontWeight: 800, color: '#e11d48' }}>скидки до −25%</span>
+              </div>
+              <div className="deal-row">
+                {activeProducts.filter((p) => p.discount >= 15).sort((a, b) => b.discount - a.discount).slice(0, 8).map((p) => (
+                  <div className="deal-card" key={p.id}>
+                    <div className="d-img">
+                      <img src={p.image} alt="" onClick={() => openProduct(p.id)} style={{ cursor: 'pointer' }} />
+                      <span className="badge-sale">−{p.discount}%</span>
+                    </div>
+                    <div className="d-body">
+                      <div className="d-name" onClick={() => openProduct(p.id)}>{p.name}</div>
+                      <div className="d-foot">
+                        <div>
+                          <span className="d-price">{fmt(effPrice(p))} с.</span>
+                          <span className="d-old">{fmt(p.price)} с.</span>
+                        </div>
+                        <button className="deal-add" disabled={p.stock === 0} title="В корзину" onClick={() => { props.onAddToCart(p.id, 1); notify(`🛒 ${p.brand} — в корзине`) }}>+</button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="section-head">
+                <h2>{cat === 'all' ? 'Рекомендуем вам' : visibleCategories.find((c) => c.slug === cat)?.name}</h2>
+                <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
+                  <option value="popular">Сначала популярные</option>
+                  <option value="cheap">Сначала дешевле</option>
+                  <option value="expensive">Сначала дороже</option>
+                  <option value="discount">Сначала скидки</option>
+                </select>
+              </div>
+
+              {filtered.length === 0 ? (
+                <div className="empty-state">
+                  <div className="big">🔍</div>
+                  <h3>Ничего не нашлось</h3>
+                  <p>Попробуй другой запрос или категорию.</p>
+                </div>
+              ) : (
+                <div className="grid2">
+                  {filtered.map((p) => {
+                    const inCart = cart[p.id] || 0
+                    const ep = effPrice(p)
+                    return (
+                      <div className="p-card" key={p.id}>
+                        <div className="p-imgwrap">
+                          <img src={p.image} alt={p.name} loading="lazy" onClick={() => openProduct(p.id)} style={{ cursor: 'pointer' }} />
+                          {p.discount > 0 && <span className="badge-sale">−{p.discount}%</span>}
+                          <button className="fav-btn" onClick={() => props.onToggleFav(p.id)}>{favs.includes(p.id) ? '❤️' : '🤍'}</button>
+                          <span className={`badge-stock ${p.stock === 0 ? 'out' : p.stock <= 5 ? 'low' : ''}`}>
+                            {p.stock === 0 ? 'Нет в наличии' : p.stock <= 5 ? `Осталось ${p.stock} шт` : 'В наличии'}
+                          </span>
+                        </div>
+                        <div className="p-body">
+                          <div className="p-brand">{p.brand}</div>
+                          <div className="p-name" onClick={() => openProduct(p.id)}>{p.name}</div>
+                          <div className="p-rate">★ {p.rating} <span>· {p.reviews} отзывов</span></div>
+                          <div className="p-price-row">
+                            <span className="p-price">{fmt(ep)} <small>с.</small></span>
+                            {p.discount > 0 && <span className="p-old">{fmt(p.price)} с.</span>}
+                          </div>
+                          <button
+                            className={`add-btn ${inCart > 0 ? 'in-cart' : ''}`}
+                            disabled={p.stock === 0}
+                            onClick={() => { props.onAddToCart(p.id, 1); notify(`🛒 ${p.brand} — в корзине`) }}
+                          >
+                            {p.stock === 0 ? 'Нет в наличии' : inCart > 0 ? `В корзине: ${inCart} шт ✓` : 'В корзину'}
+                          </button>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </>
+          )}
+
+          {screen === 'detail' && selected && (
+            <>
+              <div className="back-row">
+                <button onClick={() => setScreen('home')}>←</button>
+                <h3>{selected.name}</h3>
+                <button onClick={() => props.onToggleFav(selected.id)}>{favs.includes(selected.id) ? '❤️' : '🤍'}</button>
+              </div>
+              <div className="gallery-main">
+                <img src={selected.images[galleryIdx] || selected.image} alt={selected.name} />
+                {selected.discount > 0 && <span className="badge-sale" style={{ fontSize: 13, padding: '5px 11px' }}>−{selected.discount}%</span>}
+              </div>
+              {selected.images.length > 1 && (
+                <div className="thumbs">
+                  {selected.images.map((im, i) => (
+                    <img key={i} src={im} alt="" className={i === galleryIdx ? 'on' : ''} onClick={() => setGalleryIdx(i)} />
+                  ))}
+                </div>
+              )}
+              <div className="detail-pad">
+                <div className="p-brand">{selected.brand} · артикул {selected.sku}</div>
+                <div className="p-name">{selected.name}</div>
+                <div className="p-rate" style={{ fontSize: 13, marginTop: 4 }}>★ {selected.rating} <span>· {selected.reviews} отзывов · {selected.sales} продаж</span></div>
+                <div className="price-block">
+                  <span className="now">{fmt(effPrice(selected))} с.</span>
+                  {selected.discount > 0 && <span className="was">{fmt(selected.price)} с.</span>}
+                  {selected.discount > 0 && <span className="pill sale">скидка {selected.discount}%{selected.discountEnd ? ` до ${selected.discountEnd}` : ''}</span>}
+                </div>
+                <div style={{ marginTop: 7 }}>
+                  <span className={`pill ${selected.stock === 0 ? 'stock-out' : selected.stock <= 5 ? 'stock-low' : 'stock-ok'}`}>
+                    {selected.stock === 0 ? 'Нет в наличии' : selected.stock <= 5 ? `Осталось ${selected.stock} шт — успей купить` : 'В наличии'}
+                  </span>
+                </div>
+
+                {storeOf(selected) && (
+                  <div className="mini-card">
+                    <h4>{storeOf(selected)!.type === 'shop' ? '🏪 Продавец' : '🛎️ Исполнитель услуги'}</h4>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
+                      <span style={{ width: 44, height: 44, flex: 'none', borderRadius: 14, background: `${storeOf(selected)!.color}22`, display: 'grid', placeItems: 'center', fontSize: 23 }}>{storeOf(selected)!.emoji}</span>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <b style={{ fontSize: 14 }}>{storeOf(selected)!.name}</b>
+                        <span className={`pill ${storeOf(selected)!.type === 'shop' ? 'accepted' : 'delivering'}`} style={{ marginLeft: 7 }}>{storeOf(selected)!.type === 'shop' ? 'Магазин' : 'Услуга'}</span>
+                        <div style={{ fontSize: 11.5, color: '#64748b', marginTop: 3 }}>
+                          📍 {storeOf(selected)!.city} · ★ {storeOf(selected)!.rating || 'новый'} · на BozorTJ с {storeOf(selected)!.joined}
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      className="btn-outline"
+                      style={{ width: '100%', marginTop: 10, padding: '10px 0', fontSize: 13 }}
+                      onClick={() => { setStoreFilter(storeOf(selected)!.id); setCatalogCat(null); setSearch(''); setOnlyDiscount(false); setScreen('catalog') }}
+                    >
+                      Все товары магазина →
+                    </button>
+                  </div>
+                )}
+
+                <div className="mini-card">
+                  <h4>Описание</h4>
+                  <p style={{ fontSize: 13, color: '#475569', lineHeight: 1.55 }}>{selected.description}</p>
+                </div>
+
+                <div className="mini-card">
+                  <h4>Характеристики</h4>
+                  {Object.entries(selected.specs).map(([k, v]) => (
+                    <div className="spec-row" key={k}><b>{k}</b><span>{v}</span></div>
+                  ))}
+                </div>
+
+                <div className="mini-card">
+                  <h4>🚚 Доставка по Таджикистану</h4>
+                  {zones.slice(0, 3).map((z) => (
+                    <div className="spec-row" key={z.id}>
+                      <b>{z.city}</b>
+                      <span>{z.days} · {z.freeFrom != null ? `бесплатно от ${fmt(z.freeFrom)} с.` : `${fmt(z.cost)} с.`}</span>
+                    </div>
+                  ))}
+                  <p style={{ fontSize: 12, color: '#94a3b8', marginTop: 7 }}>В другие города и районы — менеджер уточнит после заказа.</p>
+                </div>
+
+                {selected.stock > 0 && (
+                  <div className="qty-row">
+                    <span style={{ fontSize: 13, fontWeight: 700, color: '#475569' }}>Количество:</span>
+                    <div className="qty-ctl">
+                      <button onClick={() => setDetailQty(Math.max(1, detailQty - 1))}>−</button>
+                      <b>{detailQty}</b>
+                      <button onClick={() => setDetailQty(Math.min(selected.stock, detailQty + 1))}>+</button>
+                    </div>
+                    <span style={{ fontSize: 12.5, color: '#94a3b8' }}>итого: {fmt(effPrice(selected) * detailQty)} с.</span>
+                  </div>
+                )}
+              </div>
+              <div className="sticky-buy" style={{ position: 'sticky', bottom: 0 }}>
+                <button className="btn-outline" disabled={selected.stock === 0} onClick={() => { props.onAddToCart(selected.id, detailQty); notify(`🛒 Добавлено ${detailQty} шт в корзину`) }}>
+                  В корзину
+                </button>
+                <button className="btn-primary" disabled={selected.stock === 0} onClick={() => { props.onAddToCart(selected.id, detailQty); setScreen('checkout') }}>
+                  {selected.stock === 0 ? 'Нет в наличии' : 'Купить сейчас'}
+                </button>
+              </div>
+            </>
+          )}
+
+          {screen === 'cart' && (
+            <>
+              <div className="back-row">
+                <button onClick={() => setScreen('home')}>←</button>
+                <h3>Корзина {cartCount > 0 && `· ${cartCount} товар(а)`}</h3>
+                {cartCount > 0 && <button style={{ width: 'auto', padding: '0 12px', color: '#dc2626', fontSize: 12.5, fontWeight: 700 }} onClick={() => { props.onClearCart(); setAppliedPromo(null); notify('🧹 Корзина очищена') }}>Очистить</button>}
+              </div>
+              {cartItems.length === 0 ? (
+                <div className="empty-state">
+                  <div className="big">🛒</div>
+                  <h3>Корзина пустая</h3>
+                  <p>Загляни в каталог — электроника, одежда,<br />продукты и товары для дома.</p>
+                  <button className="btn-primary" style={{ flex: 'none', padding: '12px 26px', marginTop: 16 }} onClick={() => setScreen('home')}>Перейти в каталог</button>
+                </div>
+              ) : (
+                <>
+                  <div style={{ height: 12 }} />
+                  {cartItems.map(({ product: p, qty }) => (
+                    <div className="cart-item" key={p.id}>
+                      <img src={p.image} alt="" onClick={() => openProduct(p.id)} style={{ cursor: 'pointer' }} />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div className="ci-name">{p.name}</div>
+                        <div className="ci-price">{fmt(effPrice(p))} с. {p.discount > 0 && <span className="p-old">{fmt(p.price)} с.</span>}</div>
+                        <div className="mini-qty">
+                          <button onClick={() => props.onSetCartQty(p.id, qty - 1)}>−</button>
+                          <b>{qty}</b>
+                          <button onClick={() => props.onSetCartQty(p.id, Math.min(p.stock, qty + 1))}>+</button>
+                        </div>
+                      </div>
+                      <button className="remove-link" onClick={() => props.onSetCartQty(p.id, 0)}>✕</button>
+                    </div>
+                  ))}
+
+                  <div style={{ padding: '4px 14px 0', fontSize: 13, fontWeight: 800 }}>Есть промокод?</div>
+                  <div className="promo-row" style={{ marginTop: 8 }}>
+                    <input placeholder="SALE10" value={promoInput} onChange={(e) => { setPromoInput(e.target.value); setPromoError('') }} onKeyDown={(e) => e.key === 'Enter' && applyPromo()} />
+                    <button onClick={() => applyPromo()}>ОК</button>
+                  </div>
+                  {promoError && <div style={{ padding: '7px 16px 0', fontSize: 12.5, color: '#dc2626', fontWeight: 700 }}>{promoError}</div>}
+                  {appliedPromo && (
+                    <div className="promo-ok">
+                      🎁 Промокод {appliedPromo.code} — скидка {appliedPromo.percent}% ({fmt(promoDiscount)} с.)
+                      <button style={{ float: 'right', border: 0, background: 'none', fontWeight: 900 }} onClick={() => { setAppliedPromo(null); setPromoInput('') }}>✕</button>
+                    </div>
+                  )}
+
+                  <div className="summary">
+                    <div className="sum-row"><span>Товары ({cartCount})</span><b>{fmt(subtotal)} с.</b></div>
+                    {promoDiscount > 0 && <div className="sum-row"><span>Скидка по промокоду</span><span className="green">−{fmt(promoDiscount)} с.</span></div>}
+                    <div className="sum-row"><span>Доставка</span><span style={{ color: '#94a3b8' }}>при оформлении</span></div>
+                    <div className="sum-row total"><span>Итого товары</span><span>{fmt(subtotal - promoDiscount)} с.</span></div>
+                  </div>
+                  <div style={{ padding: '0 14px 20px' }}>
+                    <button className="btn-primary" style={{ width: '100%' }} onClick={() => setScreen('checkout')}>Оформить заказ · {fmt(subtotal - promoDiscount)} с.</button>
+                  </div>
+                </>
+              )}
+            </>
+          )}
+
+          {screen === 'checkout' && (
+            <>
+              <div className="back-row">
+                <button onClick={() => setScreen('cart')}>←</button>
+                <h3>Оформление заказа</h3>
+              </div>
+              <div style={{ height: 12 }} />
+              <div className="field">
+                <label>Ваше имя *</label>
+                <input placeholder="Например: Фарход" value={fName} onChange={(e) => setFName(e.target.value)} />
+              </div>
+              <div className="field">
+                <label>Телефон *</label>
+                <input placeholder="+992 90 000 00 00" value={fPhone} onChange={(e) => setFPhone(e.target.value)} />
+              </div>
+              <div className="field">
+                <label>Город доставки *</label>
+                <select value={fCity} onChange={(e) => setFCity(e.target.value)}>
+                  {zones.map((z) => <option key={z.id} value={z.city}>{z.city} — {z.days}</option>)}
+                  <option value="Другой город">Другой город / район РТ</option>
+                </select>
+              </div>
+              <div className="field">
+                <label>Адрес *</label>
+                <input placeholder="Улица, дом, квартира / ориентир" value={fAddress} onChange={(e) => setFAddress(e.target.value)} />
+              </div>
+              <div className="field">
+                <label>Комментарий (необязательно)</label>
+                <input placeholder="Позвонить перед доставкой…" value={fComment} onChange={(e) => setFComment(e.target.value)} />
+              </div>
+
+              <div style={{ padding: '6px 14px 8px', fontSize: 13, fontWeight: 800 }}>Способ оплаты</div>
+              <button type="button" className={`pay-opt ${fPayment === 'cash' ? 'on' : ''}`} onClick={() => setFPayment('cash')}>
+                <span className="pi">💵</span>
+                <span>
+                  <b>Оплата при получении</b>
+                  <p>Наличными курьеру или переводом после проверки товара.</p>
+                </span>
+              </button>
+              <button type="button" className="pay-opt disabled" onClick={() => notify('💳 Онлайн-оплата: твой способ подключим следующим этапом')}>
+                <span className="pi">💳</span>
+                <span>
+                  <b>Оплата онлайн картой</b>
+                  <p>Подключим твой готовый способ оплаты, когда ты его расскажешь.</p>
+                </span>
+                <span className="soon-tag">Скоро</span>
+              </button>
+
+              <div className="summary">
+                <div className="sum-row"><span>Товары ({cartCount})</span><b>{fmt(subtotal)} с.</b></div>
+                {promoDiscount > 0 && <div className="sum-row"><span>Промокод {appliedPromo?.code}</span><span className="green">−{fmt(promoDiscount)} с.</span></div>}
+                <div className="sum-row">
+                  <span>Доставка в г. {fCity}</span>
+                  {deliveryCost === 0 ? <span className="free">Бесплатно 🎉</span> : <b>{fmt(deliveryCost)} с.</b>}
+                </div>
+                {zone?.freeFrom != null && deliveryCost > 0 && (
+                  <div className="sum-row"><span style={{ fontSize: 11.5, color: '#94a3b8' }}>Бесплатно от {fmt(zone.freeFrom)} с. — не хватает {fmt(zone.freeFrom - (subtotal - promoDiscount))} с.</span><span /></div>
+                )}
+                <div className="sum-row total"><span>Итого</span><span>{fmt(total)} с.</span></div>
+              </div>
+
+              {formError && <div className="note-box" style={{ margin: '0 14px 12px', background: '#fef2f2', borderColor: '#fecaca', color: '#991b1b' }}>⚠️ {formError}</div>}
+              <div style={{ padding: '0 14px 22px' }}>
+                <button className="btn-primary" style={{ width: '100%' }} onClick={confirmOrder}>Подтвердить заказ · {fmt(total)} с.</button>
+                <p style={{ textAlign: 'center', fontSize: 11.5, color: '#94a3b8', marginTop: 9 }}>Менеджер перезвонит для подтверждения</p>
+              </div>
+            </>
+          )}
+
+          {screen === 'success' && (
+            <div className="success-wrap">
+              <div className="ok-c">✓</div>
+              <h2>Заказ принят!</h2>
+              <p>Спасибо за покупку. Менеджер скоро позвонит<br />и подтвердит заказ.<br />Статус можно смотреть в разделе «Заказы».</p>
+              <div className="ord-num">Заказ № {lastOrderNumber}</div>
+              <p style={{ marginTop: 16, fontSize: 11.5 }}>Это дизайн-прототип: заказ показывается<br />только на этом экране, без сервера.</p>
+              <div style={{ display: 'flex', gap: 9, marginTop: 22 }}>
+                <button className="btn-outline" onClick={() => setScreen('orders')}>Мои заказы</button>
+                <button className="btn-primary" onClick={() => setScreen('home')}>К покупкам</button>
+              </div>
+            </div>
+          )}
+
+          {screen === 'catalog' && (
+            <>
+              <div className="back-row">
+                <button onClick={() => setScreen('home')}>←</button>
+                <h3>🧱 Каталог BozorTJ</h3>
+                <span className="pill paid">{activeProducts.length} товаров</span>
+              </div>
+              <div className="search-box" style={{ margin: '11px 13px 0' }}>
+                <span>🔍</span>
+                <input placeholder="Поиск по каталогу: телефон, куртка, пицца…" value={search} onChange={(e) => setSearch(e.target.value)} />
+                {search && <span style={{ cursor: 'pointer' }} onClick={() => setSearch('')}>✕</span>}
+              </div>
+              {storeFilter != null && props.stores.find((s) => s.id === storeFilter) && (
+                <div className="promo-ok" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <span style={{ flex: 1 }}>
+                    🏪 Товары магазина <b>{props.stores.find((s) => s.id === storeFilter)!.name}</b> · {props.stores.find((s) => s.id === storeFilter)!.city}
+                  </span>
+                  <button style={{ border: 0, background: 'none', fontWeight: 900 }} onClick={() => setStoreFilter(null)}>✕</button>
+                </div>
+              )}
+              {!search.trim() && !catalogCat && storeFilter == null && (
+                <>
+                  <div className="section-head"><h2>Все категории</h2><span style={{ fontSize: 11, color: '#94a3b8', fontWeight: 700 }}>нажми на категорию</span></div>
+                  <div className="catalog-grid">
+                    {visibleCategories.map((c) => (
+                      <button key={c.slug} className="catalog-tile" onClick={() => setCatalogCat(c.slug)}>
+                        <span className="ct-ic">{c.icon}</span>
+                        <span className="ct-name">{c.name}</span>
+                        <span className="ct-count">{countFor(c.slug)} тов.</span>
+                      </button>
+                    ))}
+                  </div>
+                  <div className="note-box" style={{ margin: '4px 13px 16px' }}>💡 Категорией «Все товары» смотрится весь каталог. Скидки включаются кнопкой «🔥 Только со скидкой» внутри категории.</div>
+                </>
+              )}
+              {(search.trim() || catalogCat || storeFilter != null) && (
+                <>
+                  <div className="section-head">
+                    <h2>
+                      {search.trim()
+                        ? `Результаты: ${catalogResults.length}`
+                        : storeFilter != null && !catalogCat
+                          ? 'Товары магазина'
+                          : visibleCategories.find((c) => c.slug === catalogCat)?.name}
+                    </h2>
+                    <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
+                      <option value="popular">Сначала популярные</option>
+                      <option value="cheap">Сначала дешевле</option>
+                      <option value="expensive">Сначала дороже</option>
+                      <option value="discount">Сначала скидки</option>
+                    </select>
+                  </div>
+                  <div style={{ display: 'flex', gap: 7, padding: '0 13px 9px', flexWrap: 'wrap' }}>
+                    <button className={`chip-f ${onlyDiscount ? 'on' : ''}`} onClick={() => setOnlyDiscount(!onlyDiscount)}>🔥 Только со скидкой</button>
+                    {catalogCat && !search.trim() && (
+                      <button className="chip-f" onClick={() => setCatalogCat(null)}>← Все категории</button>
+                    )}
+                    {search.trim() && (
+                      <button className="chip-f" onClick={() => setSearch('')}>✕ Сбросить поиск</button>
+                    )}
+                  </div>
+                  {catalogResults.length === 0 ? (
+                    <div className="empty-state">
+                      <div className="big">🧺</div>
+                      <h3>Здесь пока пусто</h3>
+                      <p>В этой категории пока нет товаров с доступом.<br />Попробуй другую категорию или сбрось фильтры.</p>
+                      <button className="btn-primary" style={{ flex: 'none', padding: '11px 22px', marginTop: 14 }} onClick={() => { setSearch(''); setCatalogCat(null); setStoreFilter(null); setOnlyDiscount(false) }}>Сбросить фильтры</button>
+                    </div>
+                  ) : (
+                    <div className="cat-list">{catalogResults.map(renderRow)}</div>
+                  )}
+                </>
+              )}
+            </>
+          )}
+
+          {screen === 'orders' && (
+            <>
+              <div className="back-row">
+                <button onClick={() => setScreen('home')}>←</button>
+                <h3>Мои заказы</h3>
+              </div>
+              <p style={{ padding: '10px 16px 4px', fontSize: 12, color: '#94a3b8', lineHeight: 1.5 }}>
+                В рабочей версии здесь будут заказы покупателя по его телефону. Сейчас видны все заказы из дизайна и админки.
+              </p>
+              <div style={{ height: 8 }} />
+              {orders.length === 0 && (
+                <div className="empty-state"><div className="big">📦</div><h3>Заказов пока нет</h3></div>
+              )}
+              {[...orders].sort((a, b) => b.number - a.number).map((o) => {
+                const idx = STATUS_FLOW.indexOf(o.status)
+                return (
+                  <div className="order-card" key={o.id}>
+                    <div className="oc-top">
+                      <div>
+                        <div className="oc-title">Заказ № {o.number}</div>
+                        <div className="oc-date">{o.date} · {o.city}</div>
+                      </div>
+                      <span className={`pill ${o.status}`}>{STATUS_LABELS[o.status]}</span>
+                    </div>
+                    {o.status !== 'cancelled' ? (
+                      <div className="timeline">
+                        {STATUS_FLOW.map((s, i) => (
+                          <div key={s} style={{ display: 'contents' }}>
+                            {i > 0 && <div className={`tl-line ${i <= idx ? 'done' : ''}`} />}
+                            <div className={`tl-dot ${i <= idx ? 'done' : ''}`}><i /><span>{SHORT_STATUS[i]}</span></div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div style={{ marginTop: 8, fontSize: 12, color: '#991b1b', fontWeight: 700 }}>❌ Заказ отменён. Если это ошибка — позвони в магазин.</div>
+                    )}
+                    <div className="oc-items">
+                      {o.items.map((it, i) => (
+                        <div key={i} style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
+                          <span style={{ flex: 1 }}>{it.name} × {it.qty}</span><span style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>{fmt(it.price * it.qty)} с.</span>
+                        </div>
+                      ))}
+                      <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4, color: '#94a3b8' }}>
+                        <span>Доставка {o.promo ? `· промокод ${o.promo}` : ''}</span><span>{o.delivery === 0 ? 'бесплатно' : `${fmt(o.delivery)} с.`}</span>
+                      </div>
+                    </div>
+                    <div className="oc-bottom">
+                      <span className={`pill ${o.paymentStatus}`}>{o.paymentStatus === 'paid' ? '✓ Оплачен' : 'Оплата при получении'}</span>
+                      <b style={{ fontSize: 15 }}>Итого: {fmt(o.total)} с.</b>
+                    </div>
+                  </div>
+                )
+              })}
+            </>
+          )}
+        </div>
+
+        <div className="bottom-nav">
+          <button className={navScreen === 'home' ? 'on' : ''} onClick={() => { setScreen('home'); setCat('all'); setSearch('') }}>🏠<span>Главная</span></button>
+          <button className={screen === 'catalog' ? 'on' : ''} onClick={() => { setScreen('catalog'); setCatalogCat(null); setStoreFilter(null); setSearch(''); setOnlyDiscount(false) }}>🧱<span>Каталог</span></button>
+          <button className={screen === 'cart' || screen === 'checkout' ? 'on' : ''} onClick={() => setScreen(cartCount > 0 ? 'cart' : 'cart')}>
+            🛒<span>Корзина</span>
+            {cartCount > 0 && <span className="nb">{cartCount}</span>}
+          </button>
+          <button className={screen === 'orders' || screen === 'success' ? 'on' : ''} onClick={() => setScreen('orders')}>📦<span>Заказы</span></button>
+        </div>
+      </div>
+    </div>
+  )
+}

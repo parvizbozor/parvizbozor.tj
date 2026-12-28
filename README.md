@@ -1,1 +1,0 @@
-# parvizbozor.tj

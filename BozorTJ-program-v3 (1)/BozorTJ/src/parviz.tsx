@@ -1,0 +1,610 @@
+import { useState } from 'react'
+import type { AccessStatus, Category, DemoOrder, Product, Store } from './data'
+import { PLANS, fmt } from './data'
+
+type ParvizPage = 'dash' | 'stores' | 'applications' | 'payments' | 'catalog' | 'settings'
+
+interface ParvizProps {
+  stores: Store[]
+  products: Product[]
+  orders: DemoOrder[]
+  categories: Category[]
+  notify: (m: string) => void
+  onViewShop: () => void
+  onLogout: () => void
+  onUpdateStore: (id: number, patch: Partial<Store>) => void
+  onOpenSeller: (id: number) => void
+  onToggleCategory: (slug: string) => void
+}
+
+const ACCESS_LABELS: Record<AccessStatus, string> = {
+  active: 'Доступ активен',
+  trial: 'Пробный доступ',
+  pending: 'Ждёт одобрения',
+  paused: 'Пауза (не оплачено)',
+  blocked: 'Заблокирован',
+}
+
+const PAGE_TITLES: Record<ParvizPage, { title: string; sub: string }> = {
+  dash: { title: '👑 Админ Парвиз · Обзор платформы', sub: 'BozorTJ: все магазины, услуги, доступы и деньги платформы' },
+  stores: { title: '🏪 Магазины и услуги', sub: 'Все филиалы на платформе. Отсюда даёшь и отзываешь доступ к программе магазина' },
+  applications: { title: '🆕 Заявки на подключение', sub: 'Новые магазины и сервисы просят доступ — одобряй или отклоняй' },
+  payments: { title: '💳 Оплаты и подписки', sub: 'Магазины платят за пользование программой. Следи за сроками и продлевай доступы' },
+  catalog: { title: '🧱 Каталог платформы', sub: 'Категории, которые видит покупатель в BozorTJ' },
+  settings: { title: '⚙️ Настройки платформы', sub: 'Как работает доступ магазинов и услуги на BozorTJ' },
+}
+
+function fmtDateAdd(days: number): string {
+  const d = new Date()
+  d.setDate(d.getDate() + days)
+  return d.toLocaleDateString('ru-RU')
+}
+
+function addDaysDMY(value: string, days: number): string {
+  if (!value || value === '—') return fmtDateAdd(days)
+  const parts = value.split('.').map(Number)
+  if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) return fmtDateAdd(days)
+  const d = new Date(parts[2], parts[1] - 1, parts[0])
+  d.setDate(d.getDate() + days)
+  return d.toLocaleDateString('ru-RU')
+}
+
+export function ParvizLogin(p: { onLogin: () => void }) {
+  return (
+    <div className="login-wrap">
+      <form className="login-card" onSubmit={(e) => { e.preventDefault(); p.onLogin() }}>
+        <img className="login-icon" src="/bozortj-icon.png" alt="BozorTJ" /><div className="logo" style={{ textAlign: 'center' }}>Админ <b>Парвиз</b><small>Платформа BozorTJ · владелец</small></div>
+        <h2>👑 Панель владельца</h2>
+        <p>Только ты, Парвиз: видишь все магазины и услуги,<br />выдаёшь доступы и принимаешь оплату за программу.</p>
+        <div className="field">
+          <label>Логин владельца</label>
+          <input defaultValue="parviz@bozortj.tj" type="email" required />
+        </div>
+        <div className="field">
+          <label>Пароль</label>
+          <input defaultValue="parviz123" type="password" required />
+        </div>
+        <button className="btn-primary" style={{ width: '100%', marginTop: 4 }} type="submit">Войти в Админ Парвиз</button>
+        <div className="demo-note">
+          ⚠️ Это пока только <b>экран входа в дизайне</b> — кнопка открывает панель сразу.
+          Настоящий пароль подключим после сервера.
+        </div>
+      </form>
+    </div>
+  )
+}
+
+export default function Parviz(props: ParvizProps) {
+  const [page, setPage] = useState<ParvizPage>('dash')
+  const [query, setQuery] = useState('')
+  const { stores, products, orders, categories } = props
+
+  const pending = stores.filter((s) => s.access === 'pending')
+  const paused = stores.filter((s) => s.access === 'paused')
+  const withAccess = stores.filter((s) => s.access === 'active' || s.access === 'trial')
+  const platformIncome = stores.reduce((sum, s) => sum + s.platformIncome, 0)
+  const attention = stores.filter((s) => s.access === 'pending' || s.access === 'paused' || s.access === 'trial')
+  const topIncome = [...stores].filter((s) => s.platformIncome > 0).sort((a, b) => b.platformIncome - a.platformIncome).slice(0, 6)
+  const maxIncome = topIncome[0]?.platformIncome || 1
+  const countByStore = (id: number) => products.filter((p) => p.storeId === id && p.active).length
+  const countByCategory = (slug: string) =>
+    slug === 'all' ? products.filter((p) => p.active).length : products.filter((p) => p.active && p.category === slug).length
+
+  function prolong(st: Store, days = 30) {
+    props.onUpdateStore(st.id, {
+      access: 'active',
+      paidUntil: addDaysDMY(st.paidUntil, days),
+      lastPayment: fmtDateAdd(0),
+      platformIncome: st.platformIncome + (st.planPrice > 0 ? st.planPrice : 149),
+    })
+    props.notify(`💳 ${st.name}: доступ продлён до ${addDaysDMY(st.paidUntil, days)}`)
+  }
+
+  function approveWithTrial(st: Store) {
+    props.onUpdateStore(st.id, { access: 'trial', plan: 'Пробный 14 дней', planPrice: 0, paidUntil: fmtDateAdd(14) })
+    props.notify(`✅ ${st.name} получил пробный доступ на 14 дней`)
+  }
+
+  function approvePaid(st: Store) {
+    const price = st.planPrice > 0 ? st.planPrice : 149
+    props.onUpdateStore(st.id, {
+      access: 'active',
+      plan: st.planPrice > 0 ? st.plan : 'Месяц',
+      planPrice: price,
+      paidUntil: fmtDateAdd(30),
+      lastPayment: fmtDateAdd(0),
+      platformIncome: st.platformIncome + price,
+    })
+    props.notify(`💰 ${st.name}: оплата ${fmt(price)} с. принята, доступ активен`)
+  }
+
+  const nav: { key: ParvizPage; icon: string; label: string; badge?: number }[] = [
+    { key: 'dash', icon: '📊', label: 'Обзор' },
+    { key: 'stores', icon: '🏪', label: 'Магазины и услуги', badge: pending.length + paused.length || undefined },
+    { key: 'applications', icon: '🆕', label: 'Заявки', badge: pending.length || undefined },
+    { key: 'payments', icon: '💳', label: 'Оплаты и подписки' },
+    { key: 'catalog', icon: '🧱', label: 'Каталог' },
+    { key: 'settings', icon: '⚙️', label: 'Настройки' },
+  ]
+
+  return (
+    <div className="admin-shell">
+      <aside className="admin-side parviz">
+        <div className="logo"><img className="side-icon" src="/bozortj-icon.png" alt="" />Админ <b>Парвиз</b><small>Владелец платформы BozorTJ</small></div>
+        <nav className="side-nav">
+          {nav.map((n) => (
+            <button key={n.key} className={page === n.key ? 'on' : ''} onClick={() => setPage(n.key)}>
+              {n.icon} {n.label}
+              {n.badge != null && n.badge > 0 && <span className="cnt">{n.badge}</span>}
+            </button>
+          ))}
+        </nav>
+        <div className="side-user">
+          <div className="ava" style={{ background: 'linear-gradient(135deg, #f59e0b, #f43f5e)' }}>П</div>
+          <div><b>Парвиз</b><span>Главный админ</span></div>
+          <button title="Выйти" onClick={props.onLogout}>⏻</button>
+        </div>
+      </aside>
+
+      <main className="admin-main">
+        <div className="admin-top">
+          <div>
+            <h1>{PAGE_TITLES[page].title}</h1>
+            <div className="sub">{PAGE_TITLES[page].sub}</div>
+          </div>
+          <div className="top-search">
+            <span>🔍</span>
+            <input placeholder="Поиск магазина или услуги…" value={query} onChange={(e) => setQuery(e.target.value)} />
+          </div>
+          <button className="btn-view-shop" onClick={props.onViewShop}>👁 BozorTJ глазами покупателя</button>
+        </div>
+
+        {page === 'dash' && (
+          <>
+            <div className="stat-row">
+              <div className="stat-card">
+                <div className="ic" style={{ background: '#fef3c7' }}>💰</div>
+                <div className="sv">{fmt(platformIncome)} с.</div>
+                <div className="sl">Доход платформы за месяц</div>
+                <div className="sd">подписки магазинов + комиссии</div>
+              </div>
+              <div className="stat-card">
+                <div className="ic" style={{ background: '#ede9fe' }}>🏪</div>
+                <div className="sv">{stores.length}</div>
+                <div className="sl">Магазинов и услуг</div>
+                <div className="sd">{stores.filter((s) => s.type === 'shop').length} магазинов · {stores.filter((s) => s.type === 'service').length} услуг</div>
+              </div>
+              <div className="stat-card">
+                <div className="ic" style={{ background: '#dcfce7' }}>🔑</div>
+                <div className="sv">{withAccess.length}</div>
+                <div className="sl">С доступом к программе</div>
+                <div className="sd">из них пробных: {stores.filter((s) => s.access === 'trial').length}</div>
+              </div>
+              <div className="stat-card">
+                <div className="ic" style={{ background: '#fee2e2' }}>🔔</div>
+                <div className="sv">{pending.length + paused.length}</div>
+                <div className="sl">Нужны действия</div>
+                <div className={`sd ${pending.length + paused.length > 0 ? 'bad' : ''}`}>
+                  {pending.length ? `${pending.length} новых заявок` : paused.length ? `${paused.length} на паузе без оплаты` : 'всё в порядке ✓'}
+                </div>
+              </div>
+            </div>
+
+            <div className="stat-row">
+              <div className="stat-card">
+                <div className="ic" style={{ background: '#dbeafe' }}>🧱</div>
+                <div className="sv">{products.filter((p) => p.active).length}</div>
+                <div className="sl">Товаров и услуг в каталоге</div>
+              </div>
+              <div className="stat-card">
+                <div className="ic" style={{ background: '#ffedd5' }}>🛒</div>
+                <div className="sv">{orders.length}</div>
+                <div className="sl">Заказов на платформе</div>
+              </div>
+              <div className="stat-card">
+                <div className="ic" style={{ background: '#ccfbf1' }}>📈</div>
+                <div className="sv">{fmt(stores.reduce((s, x) => s + x.salesMonth, 0))} с.</div>
+                <div className="sl">Продажи магазинов за месяц</div>
+              </div>
+              <div className="stat-card">
+                <div className="ic" style={{ background: '#fae8ff' }}>🧭</div>
+                <div className="sv">{categories.filter((c) => c.slug !== 'all' && c.active !== false).length}</div>
+                <div className="sl">Категорий в каталоге</div>
+              </div>
+            </div>
+
+            <div className="dash-grid">
+              <div className="panel">
+                <h3>🏆 Доход с магазинов</h3>
+                <div className="panel-sub">Подписка + комиссия платформы за месяц</div>
+                {topIncome.map((s) => (
+                  <div className="bar-row" key={s.id}>
+                    <span className="bl" title={s.name}>{s.emoji} {s.name}</span>
+                    <span className="bt"><span className="bf" style={{ display: 'block', width: `${Math.max(5, (s.platformIncome / maxIncome) * 100)}%` }} /></span>
+                    <span className="bv">{fmt(s.platformIncome)} с.</span>
+                  </div>
+                ))}
+                <button className="btn-view-shop" style={{ marginTop: 10 }} onClick={() => setPage('payments')}>Все оплаты и подписки →</button>
+              </div>
+
+              <div className="panel">
+                <h3>⚠️ Требуют внимания</h3>
+                <div className="panel-sub">Заявки, пробные сроки и неоплаченные доступы</div>
+                {attention.length === 0 && <p style={{ fontSize: 13, color: '#16a34a', fontWeight: 700 }}>✓ Всё спокойно</p>}
+                {attention.map((s) => (
+                  <div className="low-item" key={s.id}>
+                    <span className="store-ava" style={{ background: `${s.color}26` }}>{s.emoji}</span>
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div style={{ fontWeight: 750, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.name}</div>
+                      <div className="muted">{s.city} · до {s.paidUntil}</div>
+                    </div>
+                    <span className={`pill access-${s.access}`}>{ACCESS_LABELS[s.access]}</span>
+                    <button
+                      className="act-btn gold"
+                      onClick={() => (s.access === 'pending' ? setPage('applications') : prolong(s))}
+                    >
+                      {s.access === 'pending' ? 'Рассмотреть' : 'Продлить 💳'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="panel">
+              <h3>🏪 Последние магазины и услуги</h3>
+              <div className="panel-sub">Кто недавно подключился к платформе BozorTJ</div>
+              <table className="tbl">
+                <thead><tr><th>Магазин / услуга</th><th>Тип</th><th>Город</th><th>Подключился</th><th>Доступ</th><th /></tr></thead>
+                <tbody>
+                  {[...stores].slice(-5).reverse().map((s) => (
+                    <tr key={s.id}>
+                      <td><div className="t-prod"><span className="store-ava" style={{ background: `${s.color}26` }}>{s.emoji}</span><div>{s.name}<small>{s.owner} · {s.phone}</small></div></div></td>
+                      <td><span className={`pill ${s.type === 'shop' ? 'accepted' : 'delivering'}`}>{s.type === 'shop' ? '🏪 Магазин' : '🛎️ Услуга'}</span></td>
+                      <td className="muted">{s.city}</td>
+                      <td className="muted">{s.joined}</td>
+                      <td><span className={`pill access-${s.access}`}>{ACCESS_LABELS[s.access]}</span></td>
+                      <td><button className="act-btn gold" onClick={() => props.onOpenSeller(s.id)}>Панель магазина →</button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+
+        {page === 'stores' && (
+          <StoresPage
+            stores={stores}
+            query={query}
+            categories={categories}
+            countByStore={countByStore}
+            notify={props.notify}
+            onUpdateStore={props.onUpdateStore}
+            onOpenSeller={props.onOpenSeller}
+            onApproveTrial={approveWithTrial}
+            onProlong={prolong}
+            onGoApplications={() => setPage('applications')}
+          />
+        )}
+
+        {page === 'applications' && (
+          <ApplicationsPage
+            stores={pending}
+            notify={props.notify}
+            onUpdateStore={props.onUpdateStore}
+            onApproveTrial={approveWithTrial}
+            onApprovePaid={approvePaid}
+          />
+        )}
+
+        {page === 'payments' && (
+          <PaymentsPage
+            stores={stores}
+            notify={props.notify}
+            categories={categories}
+            onUpdateStore={props.onUpdateStore}
+            onProlong={prolong}
+            onGoApplications={() => setPage('applications')}
+          />
+        )}
+
+        {page === 'catalog' && (
+          <div className="panel">
+            <h3>🧱 Категории каталога BozorTJ</h3>
+            <div className="panel-sub">Выключи категорию — она сразу исчезнет из каталога покупателя. Включи — вернётся обратно.</div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(165px, 1fr))', gap: 10 }}>
+              {categories.filter((c) => c.slug !== 'all').map((c) => {
+                const on = c.active !== false
+                return (
+                  <div key={c.slug} className="plan-card" style={{ opacity: on ? 1 : 0.6 }}>
+                    <div style={{ fontSize: 30, marginBottom: 6 }}>{c.icon}</div>
+                    <h4>{c.name}</h4>
+                    <div className="muted" style={{ fontSize: 12, marginBottom: 10 }}>{countByCategory(c.slug)} товаров и услуг</div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <button className={`toggle ${on ? 'on' : ''}`} onClick={() => { props.onToggleCategory(c.slug); props.notify(`${c.icon} «${c.name}» ${on ? 'скрыта из каталога' : 'снова видна покупателям'}`) }} />
+                      <span style={{ fontSize: 12, fontWeight: 800, color: on ? '#166534' : '#64748b' }}>{on ? 'Видна' : 'Скрыта'}</span>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        )}
+
+        {page === 'settings' && <ParvizSettings notify={props.notify} />}
+      </main>
+    </div>
+  )
+}
+
+/* ---------------- Магазины и услуги ---------------- */
+
+function StoresPage(p: {
+  stores: Store[]; query: string; categories: Category[]
+  countByStore: (id: number) => number
+  notify: (m: string) => void
+  onUpdateStore: (id: number, patch: Partial<Store>) => void
+  onOpenSeller: (id: number) => void
+  onApproveTrial: (s: Store) => void
+  onProlong: (s: Store) => void
+  onGoApplications: () => void
+}) {
+  const [typeF, setTypeF] = useState<'all' | Store['type']>('all')
+  const [accessF, setAccessF] = useState<'all' | AccessStatus>('all')
+  const catName = (slug: string) => p.categories.find((c) => c.slug === slug)?.name || slug
+  const filtered = p.stores.filter((s) =>
+    (typeF === 'all' || s.type === typeF) &&
+    (accessF === 'all' || s.access === accessF) &&
+    (`${s.name} ${s.owner} ${s.phone} ${s.city}`.toLowerCase().includes(p.query.trim().toLowerCase())),
+  )
+  const counts: Record<string, number> = {}
+  for (const s of p.stores) counts[s.access] = (counts[s.access] || 0) + 1
+
+  return (
+    <div className="panel">
+      <div className="toolbar">
+        <div className="chips">
+          <button className={`chip-f ${typeF === 'all' ? 'on' : ''}`} onClick={() => setTypeF('all')}>Все</button>
+          <button className={`chip-f ${typeF === 'shop' ? 'on' : ''}`} onClick={() => setTypeF('shop')}>🏪 Магазины</button>
+          <button className={`chip-f ${typeF === 'service' ? 'on' : ''}`} onClick={() => setTypeF('service')}>🛎️ Услуги</button>
+        </div>
+        <select value={accessF} onChange={(e) => setAccessF(e.target.value as 'all' | AccessStatus)}>
+          <option value="all">Любой доступ</option>
+          <option value="active">Активные ({counts.active || 0})</option>
+          <option value="trial">Пробные ({counts.trial || 0})</option>
+          <option value="pending">Ждут одобрения ({counts.pending || 0})</option>
+          <option value="paused">На паузе ({counts.paused || 0})</option>
+          <option value="blocked">Заблокированные ({counts.blocked || 0})</option>
+        </select>
+        <span style={{ fontSize: 12.5, color: '#64748b', fontWeight: 700 }}>Показано: {filtered.length} из {p.stores.length}</span>
+      </div>
+
+      <div style={{ overflowX: 'auto' }}>
+        <table className="tbl">
+          <thead>
+            <tr><th>Магазин / услуга</th><th>Тип и категория</th><th>Город</th><th>Товаров</th><th>Продажи / мес</th><th>Комиссия</th><th>Тариф</th><th>Доступ</th><th>Действия</th></tr>
+          </thead>
+          <tbody>
+            {filtered.map((s) => (
+              <tr key={s.id} style={{ opacity: s.access === 'blocked' ? 0.55 : 1 }}>
+                <td>
+                  <div className="t-prod">
+                    <span className="store-ava" style={{ background: `${s.color}26` }}>{s.emoji}</span>
+                    <div>{s.name}<small>{s.owner} · {s.phone}</small></div>
+                  </div>
+                </td>
+                <td>
+                  <span className={`pill ${s.type === 'shop' ? 'accepted' : 'delivering'}`}>{s.type === 'shop' ? '🏪 Магазин' : '🛎️ Услуга'}</span>
+                  <div className="muted" style={{ marginTop: 3 }}>{catName(s.mainCategory)}</div>
+                </td>
+                <td className="muted">{s.city}<div style={{ fontSize: 11 }}>{s.address}</div></td>
+                <td><b>{p.countByStore(s.id)}</b></td>
+                <td><b>{fmt(s.salesMonth)} с.</b></td>
+                <td>{s.commission}%</td>
+                <td>{s.plan}<div className="muted">{s.planPrice > 0 ? `${fmt(s.planPrice)} с.` : 'бесплатно'}</div></td>
+                <td>
+                  <span className={`pill access-${s.access}`}>{ACCESS_LABELS[s.access]}</span>
+                  <div className="muted" style={{ marginTop: 3 }}>до {s.paidUntil}</div>
+                </td>
+                <td>
+                  <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', maxWidth: 238 }}>
+                    <button className="act-btn gold" onClick={() => p.onOpenSeller(s.id)}>🏪 Панель</button>
+                    {s.access === 'pending' && (
+                      <>
+                        <button className="act-btn go" onClick={() => p.onApproveTrial(s)}>✅ Дать доступ</button>
+                        <button className="act-btn" onClick={p.onGoApplications}>Рассмотреть</button>
+                      </>
+                    )}
+                    {(s.access === 'active' || s.access === 'trial') && (
+                      <button className="act-btn" onClick={() => { p.onUpdateStore(s.id, { access: 'paused' }); p.notify(`⏸ Доступ ${s.name} поставлен на паузу — товары скрыты из каталога`) }}>⏸ Пауза</button>
+                    )}
+                    {s.access === 'paused' && (
+                      <button className="act-btn go" onClick={() => p.onProlong(s)}>💳 Продлить</button>
+                    )}
+                    {s.access !== 'blocked' ? (
+                      <button className="act-btn warn" onClick={() => { if (window.confirm(`Заблокировать ${s.name}? Магазин потеряет доступ к программе.`)) { p.onUpdateStore(s.id, { access: 'blocked' }); p.notify(`⛔ ${s.name} заблокирован`) } }}>⛔ Блок</button>
+                    ) : (
+                      <button className="act-btn go" onClick={() => { p.onUpdateStore(s.id, { access: 'trial', paidUntil: fmtDateAdd(14) }); p.notify(`🔓 ${s.name} разблокирован — пробный доступ 14 дней`) }}>🔓 Разблок.</button>
+                    )}
+                  </div>
+                </td>
+              </tr>
+            ))}
+            {filtered.length === 0 && <tr><td colSpan={9} style={{ textAlign: 'center', color: '#64748b', padding: '24px 0' }}>Никого не нашлось по этим фильтрам.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+      <p className="hint" style={{ marginTop: 10 }}>Когда доступ на «Паузе» или «Заблокирован», товары магазина сразу исчезают из каталога покупателя BozorTJ — проверь в магазине. Кнопка «🏪 Панель» открывает программу этого магазина от его имени.</p>
+    </div>
+  )
+}
+
+/* ---------------- Заявки ---------------- */
+
+function ApplicationsPage(p: {
+  stores: Store[]; notify: (m: string) => void
+  onUpdateStore: (id: number, patch: Partial<Store>) => void
+  onApproveTrial: (s: Store) => void
+  onApprovePaid: (s: Store) => void
+}) {
+  return (
+    <>
+      <div className="panel">
+        <h3>Как магазин получает доступ</h3>
+        <div className="panel-sub">1) Магазин или услуга подаёт заявку → 2) Ты проверяешь → 3) Даёшь пробный доступ или сразу платный тариф → 4) Магазин работает в своей панели, а ты получаешь подписку и комиссию</div>
+      </div>
+      {p.stores.length === 0 ? (
+        <div className="panel" style={{ textAlign: 'center', padding: '34px 16px' }}>
+          <div style={{ fontSize: 44 }}>🎉</div>
+          <h3 style={{ margin: '8px 0 4px' }}>Новых заявок нет</h3>
+          <p className="muted">Все магазины и услуги уже рассмотрены.</p>
+        </div>
+      ) : (
+        p.stores.map((s) => (
+          <div className="panel" key={s.id} style={{ display: 'flex', gap: 14, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+            <span className="store-ava" style={{ background: `${s.color}26`, width: 54, height: 54, fontSize: 27 }}>{s.emoji}</span>
+            <div style={{ flex: 1, minWidth: 240 }}>
+              <b style={{ fontSize: 16 }}>{s.name}</b>{' '}
+              <span className={`pill ${s.type === 'shop' ? 'accepted' : 'delivering'}`}>{s.type === 'shop' ? '🏪 Магазин' : '🛎️ Услуга'}</span>{' '}
+              <span className="pill access-pending">Новая заявка · {s.joined}</span>
+              <div className="muted" style={{ marginTop: 5, fontSize: 12.5 }}>
+                📍 {s.city} · {s.address}<br />
+                👤 {s.owner} · 📞 {s.phone}<br />
+                Запрошен тариф: <b style={{ color: '#0f172a' }}>{s.plan} ({fmt(s.planPrice)} с.)</b> · комиссия платформы {s.commission}%
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}>
+              <button className="act-btn go" style={{ padding: '9px 13px' }} onClick={() => p.onApproveTrial(s)}>✅ Пробный доступ 14 дней</button>
+              <button className="act-btn gold" style={{ padding: '9px 13px' }} onClick={() => p.onApprovePaid(s)}>💰 Сразу с оплатой {fmt(s.planPrice > 0 ? s.planPrice : 149)} с.</button>
+              <button className="act-btn warn" style={{ padding: '9px 13px' }} onClick={() => { if (window.confirm(`Отклонить заявку «${s.name}»?`)) { p.onUpdateStore(s.id, { access: 'blocked' }); p.notify(`❌ Заявка ${s.name} отклонена`) } }}>❌ Отклонить</button>
+            </div>
+          </div>
+        ))
+      )}
+    </>
+  )
+}
+
+/* ---------------- Оплаты ---------------- */
+
+function PaymentsPage(p: {
+  stores: Store[]; categories: Category[]; notify: (m: string) => void
+  onUpdateStore: (id: number, patch: Partial<Store>) => void
+  onProlong: (s: Store) => void
+  onGoApplications: () => void
+}) {
+  const catName = (slug: string) => p.categories.find((c) => c.slug === slug)?.name || slug
+  const paying = p.stores.filter((s) => s.planPrice > 0 && s.access !== 'pending')
+  return (
+    <>
+      <div className="plan-grid">
+        {PLANS.map((plan) => (
+          <div key={plan.id} className={`plan-card ${plan.badge ? 'popular' : ''}`}>
+            {plan.badge && <span className="plan-badge">{plan.badge}</span>}
+            <h4>{plan.name}</h4>
+            <div className="plan-price">{plan.price === 0 ? '0 с.' : `${fmt(plan.price)} с.`} <small>{plan.period}</small></div>
+            <ul>{plan.features.map((f) => <li key={f}>{f}</li>)}</ul>
+          </div>
+        ))}
+      </div>
+
+      <div className="panel">
+        <h3>💳 Подписки магазинов</h3>
+        <div className="panel-sub">Платных тарифов: {paying.length} · доход платформы за месяц: <b>{fmt(p.stores.reduce((sum, s) => sum + s.platformIncome, 0))} с.</b> (подписки + комиссии с продаж)</div>
+        <div style={{ overflowX: 'auto' }}>
+          <table className="tbl">
+            <thead><tr><th>Магазин / услуга</th><th>Тариф</th><th>Оплачен до</th><th>Последняя оплата</th><th>Доход платформы / мес</th><th>Доступ</th><th>Действие</th></tr></thead>
+            <tbody>
+              {p.stores.map((s) => (
+                <tr key={s.id} style={{ opacity: s.access === 'blocked' ? 0.55 : 1 }}>
+                  <td>
+                    <div className="t-prod">
+                      <span className="store-ava" style={{ background: `${s.color}26` }}>{s.emoji}</span>
+                      <div>{s.name}<small>{s.type === 'shop' ? '🏪 Магазин' : '🛎️ Услуга'} · {catName(s.mainCategory)} · {s.city}</small></div>
+                    </div>
+                  </td>
+                  <td>{s.plan}<div className="muted">{s.planPrice > 0 ? `${fmt(s.planPrice)} с. / период` : 'бесплатно'}</div></td>
+                  <td>
+                    <b style={{ color: s.access === 'paused' ? '#dc2626' : undefined }}>{s.paidUntil}</b>
+                    {s.access === 'paused' && <div className="muted" style={{ color: '#dc2626', fontWeight: 700 }}>просрочено!</div>}
+                  </td>
+                  <td className="muted">{s.lastPayment}</td>
+                  <td><b>{s.platformIncome > 0 ? `${fmt(s.platformIncome)} с.` : '—'}</b><div className="muted">комиссия {s.commission}%</div></td>
+                  <td><span className={`pill access-${s.access}`}>{ACCESS_LABELS[s.access]}</span></td>
+                  <td>
+                    {s.access === 'pending' ? (
+                      <button className="act-btn gold" onClick={p.onGoApplications}>Рассмотреть заявку</button>
+                    ) : s.access === 'blocked' ? (
+                      <span className="muted">заблокирован</span>
+                    ) : s.planPrice === 0 ? (
+                      <button className="act-btn go" onClick={() => {
+                        p.onUpdateStore(s.id, { plan: 'Месяц', planPrice: 149, access: 'active', paidUntil: fmtDateAdd(30), lastPayment: fmtDateAdd(0), platformIncome: s.platformIncome + 149 })
+                        p.notify(`💰 ${s.name} перешёл на платный тариф «Месяц» — 149 с.`)
+                      }}>💰 Перевести на платный</button>
+                    ) : (
+                      <button className="act-btn go" onClick={() => p.onProlong(s)}>💳 Продлить на месяц</button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="hint" style={{ marginTop: 10 }}>Если магазин не оплатил вовремя — поставь доступ на паузу на вкладке «Магазины и услуги»: его товары скрываются из каталога BozorTJ автоматически.</p>
+      </div>
+    </>
+  )
+}
+
+/* ---------------- Настройки платформы ---------------- */
+
+function ParvizSettings(p: { notify: (m: string) => void }) {
+  const [commission, setCommission] = useState('5')
+  const [supportPhone, setSupportPhone] = useState('+992 90 000 00 00')
+  const [supportEmail, setSupportEmail] = useState('support@bozortj.tj')
+  return (
+    <>
+      <div className="panel" style={{ maxWidth: 720 }}>
+        <h3>Платформа</h3>
+        <div className="panel-sub">Название BozorTJ видно покупателям в приложении. Эти настройки сейчас только в дизайне.</div>
+        <div className="form-grid">
+          <div className="field">
+            <label>Название платформы</label>
+            <input value="BozorTJ" disabled style={{ background: '#f8fafc', color: '#64748b' }} />
+          </div>
+          <div className="field">
+            <label>Комиссия платформы по умолчанию, %</label>
+            <input type="number" value={commission} onChange={(e) => setCommission(e.target.value)} />
+          </div>
+          <div className="field">
+            <label>Телефон поддержки магазинов</label>
+            <input value={supportPhone} onChange={(e) => setSupportPhone(e.target.value)} />
+          </div>
+          <div className="field">
+            <label>Email поддержки</label>
+            <input value={supportEmail} onChange={(e) => setSupportEmail(e.target.value)} />
+          </div>
+        </div>
+        <button className="btn-primary" style={{ flex: 'none', padding: '12px 28px' }} onClick={() => p.notify('✅ Настройки платформы сохранены (дизайн)')}>Сохранить</button>
+      </div>
+
+      <div className="panel" style={{ maxWidth: 720 }}>
+        <h3>🔑 Как Парвиз управляет доступами</h3>
+        <div className="panel-sub">Три программы работают вместе</div>
+        {[
+          ['📱 BozorTJ покупатель', 'видит каталог всех магазинов и услуг с активным доступом'],
+          ['🏪 Панель магазина', 'каждый продавец видит только свой магазин: товары, фото, скидки и заказы'],
+          ['👑 Админ Парвиз', 'ты одобряешь заявки, выдаёшь доступы, принимаешь оплату подписки и комиссии'],
+          ['⏸ Нет оплаты — нет продаж', 'доступ на паузе или блокировка скрывает товары магазина из каталога автоматически'],
+        ].map(([t, d]) => (
+          <div className="low-item" key={t}>
+            <div>
+              <div style={{ fontWeight: 750 }}>{t}</div>
+              <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>{d}</div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </>
+  )
+}

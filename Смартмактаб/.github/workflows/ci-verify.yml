@@ -1,0 +1,241 @@
+name: SmartMaktab — санҷиши код, браузер ва Android Java
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  unit-and-db:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci --no-audit --no-fund
+      - run: |
+          for f in shared/*.mjs cabinets/school/*.mjs admin/*.mjs startup/wizard.js native/windows/*.cjs native/admin-windows/*.cjs; do
+            node --check "$f"
+          done
+      - run: npm test
+      - run: python3 scripts/build_startup.py
+
+  browser-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install chromium --with-deps
+      - run: |
+          python3 scripts/preview.py --port 4180 > /tmp/preview.log 2>&1 &
+          SERVER_PID=$!
+          trap "kill $SERVER_PID 2>/dev/null || true" EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4180/ >/dev/null; then break; fi
+            sleep 1
+          done
+          mkdir -p browser-test-results
+          BROWSER_FAILED=0
+          run_bt() {
+            local name="$1"
+            local out="browser-test-results/${name//:/-}.log"
+            if ! npm run "$name" > "$out" 2>&1; then
+              cat "$out"
+              local snippet
+              snippet=$(tail -n 35 "$out" | tr '\n' ' ' | sed 's/%/%25/g; s/\r/%0D/g')
+              echo "::error title=Failed browser suite: $name::$snippet"
+              BROWSER_FAILED=1
+              printf '| `%s` | FAILED |\n' "$name" >> "$GITHUB_STEP_SUMMARY"
+            else
+              cat "$out"
+              printf '| `%s` | PASSED |\n' "$name" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          }
+          printf '| Browser suite | Result |\n| --- | --- |\n' >> "$GITHUB_STEP_SUMMARY"
+          run_bt test:runtime:browser
+          run_bt test:ui:browser
+          run_bt test:startup:browser
+          run_bt test:cabinets:browser
+          run_bt test:director:browser
+          run_bt test:school-forms:browser
+          run_bt test:update-operations:browser
+          run_bt test:file-viewer:browser
+          run_bt test:brand-splash:browser
+          run_bt test:role-profiles:browser
+          run_bt test:library:browser
+          run_bt test:kitobkhona-reader:browser
+          run_bt test:phase2:browser
+          run_bt test:verification:browser
+          run_bt test:document-library:browser
+          run_bt test:aliya-admin:browser
+          run_bt test:kitobkhona-portal:browser
+          run_bt test:two-accounts:browser
+          run_bt test:scoped-store:browser
+          run_bt test:cache-offline:browser
+          run_bt test:offline-truth:browser
+          run_bt test:local-docs-restart:browser
+          run_bt test:local-docs-sync:browser
+          exit "$BROWSER_FAILED"
+      - name: Keep all browser suite logs, including failures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-test-results
+          path: browser-test-results/
+          if-no-files-found: warn
+
+  android-java-compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: 'platforms;android-36 build-tools;36.0.0'
+          accept-android-sdk-licenses: 'true'
+          log-accepted-android-sdk-licenses: 'false'
+      - run: |
+          python3 scripts/stage-native-web.py native/android/app/src/main/assets
+      - name: Compile Android Java sources (compile-only verification)
+        run: |
+          keytool -genkeypair -v -storetype JKS -keystore /tmp/ci-verify.jks \
+            -storepass ci-verify-pass -keypass ci-verify-pass -alias ci-key \
+            -keyalg RSA -keysize 2048 -validity 1 -dname "CN=CI Verify,O=SmartMaktab"
+          SM_ANDROID_STORE_FILE=/tmp/ci-verify.jks \
+          ANDROID_KEYSTORE_PASSWORD=ci-verify-pass \
+          ANDROID_KEY_ALIAS=ci-key \
+          ANDROID_KEY_PASSWORD=ci-verify-pass \
+          SM_RELEASE_VERSION=1.0.0 \
+          SM_ANDROID_VERSION_CODE=1 \
+          gradle --no-daemon :app:compileReleaseJavaWithJavac 2>&1 | tee /tmp/gradle.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            # The log of a failed job is not always reachable from every environment, but the
+            # annotation is. A compiler error has to be readable without downloading anything.
+            grep -E "error:|warning:|What went wrong|Execution failed|Caused by" /tmp/gradle.log | head -20 | while IFS= read -r line; do
+              echo "::error::${line}"
+            done
+            exit "$status"
+          fi
+        working-directory: native/android
+
+
+      # The Android classes that do not need a device are tested on the JVM, twice:
+      #   1. offline release selection, and the key rules of the store;
+      #   2. the phone side of the PC -> phone transfer, against files written by the real
+      #      computer code — the code from the screen, a wrong code, a changed byte, a cheaper key
+      #      derivation, another file's payload, another account's file, the queue (no
+      #      duplicates, survives a restart), a refusal, a confirmation, and the answer the
+      #      computer reads back.
+      # `SmartMaktabDb` and `PcPhoneTransfer` are compiled by gradle in the step above as well, so
+      # a change that breaks either is a failed job, not a surprise at release time.
+      - name: Test the Android classes that do not need a device
+        run: |
+          set -uo pipefail
+          node tests/helpers/write-transfer-fixtures.mjs /tmp/sm-transfer
+          rm -rf /tmp/sm-java-test && mkdir -p /tmp/sm-java-test
+          LOG=/tmp/sm-jvm.log
+          : > "$LOG"
+          # Anything that fails writes its own reason into an annotation, because the job log of a
+          # failed run is not reachable from every environment.
+          annotate() {
+            grep -E "error:|AssertionError|Exception|error;|cannot find symbol|FAILED|expected" "$LOG" | head -25 | while IFS= read -r line; do
+              echo "::error::${line}"
+            done
+            echo "--- log tail ---"
+            tail -60 "$LOG"
+            exit 1
+          }
+          javac -d /tmp/sm-java-test \
+            tests/java/org/json/*.java \
+            tests/java/android/util/Base64.java \
+            tests/java/android/content/Context.java \
+            native/android/app/src/main/java/tj/smartmaktab/app/WindowsRelease.java \
+            native/android/app/src/main/java/tj/smartmaktab/app/OfflineWebRelease.java \
+            native/android/app/src/main/java/tj/smartmaktab/app/OfflineSyncPackageCache.java \
+            native/android/app/src/main/java/tj/smartmaktab/app/KeyRules.java \
+            native/android/app/src/main/java/tj/smartmaktab/app/WebAssetRouting.java \
+            native/android/app/src/main/java/tj/smartmaktab/app/PcPhoneTransfer.java \
+            native/android/app/src/main/java/tj/smartmaktab/app/UsbTetherDocSync.java \
+            tests/java/tj/smartmaktab/app/OfflineWebReleaseTest.java \
+            tests/java/tj/smartmaktab/app/OfflineSyncPackageCacheTest.java \
+            tests/java/tj/smartmaktab/app/KeyRulesTest.java \
+            tests/java/tj/smartmaktab/app/WebAssetRoutingTest.java \
+            tests/java/tj/smartmaktab/app/PcPhoneTransferTest.java \
+            tests/java/tj/smartmaktab/app/UsbTetherDocSyncTest.java >> "$LOG" 2>&1 || annotate
+          java -cp /tmp/sm-java-test tj.smartmaktab.app.OfflineWebReleaseTest >> "$LOG" 2>&1 || annotate
+          java -cp /tmp/sm-java-test tj.smartmaktab.app.OfflineSyncPackageCacheTest >> "$LOG" 2>&1 || annotate
+          java -cp /tmp/sm-java-test tj.smartmaktab.app.KeyRulesTest >> "$LOG" 2>&1 || annotate
+          java -cp /tmp/sm-java-test tj.smartmaktab.app.WebAssetRoutingTest >> "$LOG" 2>&1 || annotate
+          java -cp /tmp/sm-java-test tj.smartmaktab.app.UsbTetherDocSyncTest >> "$LOG" 2>&1 || annotate
+          java -cp /tmp/sm-java-test tj.smartmaktab.app.PcPhoneTransferTest \
+            /tmp/sm-transfer/first.smphone.json "$(cat /tmp/sm-transfer/first.code)" \
+            /tmp/sm-transfer/second.smphone.json "$(cat /tmp/sm-transfer/second.code)" \
+            /tmp/sm-transfer/foreign.smphone.json "$(cat /tmp/sm-transfer/foreign.code)" \
+            /tmp/sm-transfer/third.smphone.json "$(cat /tmp/sm-transfer/third.code)" >> "$LOG" 2>&1 || annotate
+          node tests/helpers/java-rules-check.mjs 2>&1 | tee -a "$LOG" | tail -3
+          grep -q "^FAILED" "$LOG" && annotate
+          tail -6 "$LOG"
+
+  electron-desktop-restart:
+    # The name used to say "offline smoke": that Electron test covered the offline package,
+    # which was removed. What remains is the real restart test for local Word documents.
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: native/windows/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm --prefix native/windows ci --no-audit --no-fund
+      # The test is the parent: it starts the application twice as two separate processes, so
+      # "closed and started again" is a real restart and not a window reload.
+      - name: Local Word documents survive a full Electron restart
+        id: local_docs_restart
+        shell: bash
+        run: |
+          set -o pipefail
+          node tests/local-docs.electron.cjs 2>&1 | tee local-docs-restart.log
+      - name: Keep the log of the restart run
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: local-docs-restart-log
+          path: local-docs-restart.log
+          if-no-files-found: warn

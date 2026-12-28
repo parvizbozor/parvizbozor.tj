@@ -1,0 +1,242 @@
+[
+  {
+    "id": "school-director",
+    "group": "school",
+    "number": 1,
+    "path": "cabinets/school/director.html",
+    "title": "Директор",
+    "description": "Директор",
+    "mode": "example",
+    "descriptionTg": "Директор"
+  },
+  {
+    "id": "school-academic-deputy",
+    "group": "school",
+    "number": 2,
+    "path": "cabinets/school/academic-deputy.html",
+    "title": "Муовини таълимӣ",
+    "description": "Учебная работа",
+    "mode": "shell",
+    "descriptionTg": "Кори таълимӣ"
+  },
+  {
+    "id": "school-upbringing-deputy",
+    "group": "school",
+    "number": 3,
+    "path": "cabinets/school/upbringing-deputy.html",
+    "title": "Муовини тарбиягӣ",
+    "description": "Воспитательная работа",
+    "mode": "shell",
+    "descriptionTg": "Кори тарбиявӣ"
+  },
+  {
+    "id": "school-primary-deputy",
+    "group": "school",
+    "number": 4,
+    "path": "cabinets/school/primary-deputy.html",
+    "title": "Муовини ибтидоӣ",
+    "description": "Начальная ступень",
+    "mode": "shell",
+    "descriptionTg": "Зинаи ибтидоӣ"
+  },
+  {
+    "id": "school-military-preparation-deputy",
+    "group": "school",
+    "number": 5,
+    "path": "cabinets/school/military-preparation-deputy.html",
+    "title": "Муовини ҳарбӣ",
+    "description": "Военная подготовка",
+    "mode": "shell",
+    "descriptionTg": "Омодагии ҳарбӣ"
+  },
+  {
+    "id": "school-sozmon",
+    "group": "school",
+    "number": 6,
+    "path": "cabinets/school/sozmon.html",
+    "title": "Созмон",
+    "description": "Функции уточняются",
+    "mode": "shell",
+    "descriptionTg": "Вазифаҳо дар ҳоли мушаххасшавӣ"
+  },
+  {
+    "id": "school-facilities-head",
+    "group": "school",
+    "number": 7,
+    "path": "cabinets/school/facilities-head.html",
+    "title": "Мудири хоҷагӣ",
+    "description": "Хозяйство",
+    "mode": "shell",
+    "descriptionTg": "Хоҷагӣ"
+  },
+  {
+    "id": "school-library-head",
+    "group": "school",
+    "number": 8,
+    "path": "cabinets/school/library-head.html",
+    "title": "Мудири китобхона",
+    "description": "Библиотека",
+    "mode": "example",
+    "descriptionTg": "Китобхона"
+  },
+  {
+    "id": "school-canteen-head",
+    "group": "school",
+    "number": 9,
+    "path": "cabinets/school/canteen-head.html",
+    "title": "Мудири ошхона",
+    "description": "Столовая",
+    "mode": "shell",
+    "descriptionTg": "Ошхона"
+  },
+  {
+    "id": "school-education-quality",
+    "group": "school",
+    "number": 10,
+    "path": "cabinets/school/education-quality.html",
+    "title": "Сифати таҳсилот",
+    "description": "Качество образования",
+    "mode": "shell",
+    "descriptionTg": "Сифати таҳсилот"
+  },
+  {
+    "id": "school-psychologist",
+    "group": "school",
+    "number": 11,
+    "path": "cabinets/school/psychologist.html",
+    "title": "Равоншинос",
+    "description": "Психолог",
+    "mode": "shell",
+    "descriptionTg": "Равоншинос"
+  },
+  {
+    "id": "school-records-clerk",
+    "group": "school",
+    "number": 12,
+    "path": "cabinets/school/records-clerk.html",
+    "title": "Коргаргузор",
+    "description": "Делопроизводство",
+    "mode": "shell",
+    "descriptionTg": "Коргузорӣ"
+  },
+  {
+    "id": "school-accountant",
+    "group": "school",
+    "number": 13,
+    "path": "cabinets/school/accountant.html",
+    "title": "Бухгалтер",
+    "description": "Бухгалтерия школы",
+    "mode": "shell",
+    "descriptionTg": "Муҳосиботи мактаб"
+  },
+  {
+    "id": "school-class-teacher",
+    "group": "school",
+    "number": 14,
+    "path": "cabinets/school/class-teacher.html",
+    "title": "Роҳбари синф",
+    "description": "Классное руководство",
+    "mode": "shell",
+    "descriptionTg": "Роҳбарии синф"
+  },
+  {
+    "id": "school-girls-council-chair",
+    "group": "school",
+    "number": 15,
+    "path": "cabinets/school/girls-council-chair.html",
+    "title": "Раиси Шӯрои духтарон",
+    "description": "Ученическое самоуправление",
+    "mode": "shell",
+    "descriptionTg": "Худидоракунии хонандагон"
+  },
+  {
+    "id": "school-upper-class-method-group",
+    "group": "school",
+    "number": 16,
+    "path": "cabinets/school/upper-class-method-group.html",
+    "title": "Иттиҳодияи методии роҳбарони синфҳои 5-11",
+    "description": "МО классных руководителей 5-11 классов",
+    "mode": "shell",
+    "descriptionTg": "Иттиҳодияи методии синфҳои 5-11"
+  },
+  {
+    "id": "school-lower-class-method-group",
+    "group": "school",
+    "number": 17,
+    "path": "cabinets/school/lower-class-method-group.html",
+    "title": "Иттиҳодияи методии роҳбарони синфҳои 1-4",
+    "description": "МО классных руководителей 1-4 классов",
+    "mode": "shell",
+    "descriptionTg": "Иттиҳодияи методии синфҳои 1-4"
+  },
+  {
+    "id": "school-five-method-groups",
+    "group": "school",
+    "number": 18,
+    "path": "cabinets/school/five-method-groups.html",
+    "title": "Иттиҳодияи методӣ",
+    "description": "Методическое объединение",
+    "mode": "shell",
+    "descriptionTg": "Иттиҳодияи методӣ"
+  },
+  {
+    "id": "school-subject-room-head",
+    "group": "school",
+    "number": 19,
+    "path": "cabinets/school/subject-room-head.html",
+    "title": "Мудири кабинети фаннӣ",
+    "description": "Заведующий предметным кабинетом",
+    "mode": "shell",
+    "descriptionTg": "Мудири кабинети фаннӣ"
+  },
+  {
+    "id": "school-teacher",
+    "group": "school",
+    "number": 20,
+    "path": "cabinets/school/teacher.html",
+    "title": "Омӯзгор",
+    "description": "Омӯзгор",
+    "mode": "example",
+    "descriptionTg": "Омӯзгор"
+  },
+  {
+    "id": "office-head",
+    "group": "office",
+    "number": 1,
+    "path": "cabinets/maorif/head.html",
+    "title": "Мудири маориф",
+    "description": "Мудири маориф",
+    "mode": "shell",
+    "descriptionTg": "Мудири маориф"
+  },
+  {
+    "id": "office-clerk",
+    "group": "office",
+    "number": 2,
+    "path": "cabinets/maorif/clerk.html",
+    "title": "Коргаргузори маориф",
+    "description": "Коргаргузори шуъбаи маориф",
+    "mode": "shell",
+    "descriptionTg": "Коргаргузори шуъбаи маориф"
+  },
+  {
+    "id": "raesat-head",
+    "group": "raesat",
+    "number": 1,
+    "path": "cabinets/raesat/head.html",
+    "title": "Сардори раёсат",
+    "description": "Сардори раёсати маориф",
+    "mode": "example",
+    "descriptionTg": "Сардори раёсати маориф"
+  },
+  {
+    "id": "raesat-clerk",
+    "group": "raesat",
+    "number": 2,
+    "path": "cabinets/raesat/clerk.html",
+    "title": "Коргаргузори раёсат",
+    "description": "Коргаргузори раёсати маориф",
+    "mode": "shell",
+    "descriptionTg": "Коргаргузори раёсати маориф"
+  }
+]
