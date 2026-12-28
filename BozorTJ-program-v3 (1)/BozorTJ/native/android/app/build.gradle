@@ -1,0 +1,53 @@
+plugins { id 'com.android.application' version '8.13.2' }
+
+// Читаем переменные: сначала из окружения (CI), потом из gradle.properties (локально).
+final env = System.getenv()
+final props = new Properties()
+final propsFile = rootProject.file('gradle.properties')
+if (propsFile.exists()) propsFile.withInputStream { props.load(it) }
+final get = { String k -> env[k] ?: props.getProperty(k, '') }
+
+final supabaseUrl = get('SUPABASE_URL')
+final supabasePublishableKey = get('SUPABASE_PUBLISHABLE_KEY')
+if (!supabaseUrl.startsWith('https://')) throw new GradleException('Missing SUPABASE_URL (https://<ref>.supabase.co)')
+if (!supabasePublishableKey.startsWith('sb_publishable_')) throw new GradleException('Missing SUPABASE_PUBLISHABLE_KEY')
+
+// Подпись релиза обязательна (как в Smart Maktab) — unsigned сборки отключены.
+// Файл подписи НЕ в репозитории: лежит в Google Drive (архив BozorTJ-android-signing.zip).
+// На CI ключ подается как env: BOZOR_ANDROID_STORE_FILE — путь к расшифрованному keystore.
+for (String key : ['BOZOR_ANDROID_STORE_FILE','ANDROID_KEYSTORE_PASSWORD','ANDROID_KEY_ALIAS','ANDROID_KEY_PASSWORD','BOZOR_RELEASE_VERSION','BOZOR_ANDROID_VERSION_CODE']) {
+    if (!env[key]?.trim()) throw new GradleException("Missing ${key}; unsigned packages are disabled")
+}
+if (!(env.BOZOR_RELEASE_VERSION ==~ /\d+\.\d+\.\d+/)) throw new GradleException('Use version X.Y.Z')
+if (!(env.BOZOR_ANDROID_VERSION_CODE ==~ /[1-9][0-9]{0,9}/) || Long.parseLong(env.BOZOR_ANDROID_VERSION_CODE) > 2100000000L) throw new GradleException('Invalid Android versionCode')
+if (!file(env.BOZOR_ANDROID_STORE_FILE).isFile()) throw new GradleException('Missing release keystore')
+
+android {
+    namespace 'tj.bozortj.app'
+    compileSdk 36
+    buildToolsVersion '36.0'
+    defaultConfig {
+        applicationId 'tj.bozortj.app'
+        minSdk 24
+        targetSdk 36
+        versionCode Integer.parseInt(env.BOZOR_ANDROID_VERSION_CODE)
+        versionName env.BOZOR_RELEASE_VERSION
+        // Публичные ключи Supabase попадают в приложение (безопасно, защита на сервере — RLS)
+        buildConfigField 'String', 'SUPABASE_URL', '"' + supabaseUrl + '"'
+        buildConfigField 'String', 'SUPABASE_PUBLISHABLE_KEY', '"' + supabasePublishableKey + '"'
+    }
+    signingConfigs {
+        release {
+            storeFile file(env.BOZOR_ANDROID_STORE_FILE)
+            storePassword env.ANDROID_KEYSTORE_PASSWORD
+            keyAlias env.ANDROID_KEY_ALIAS
+            keyPassword env.ANDROID_KEY_PASSWORD
+            storeType 'JKS'
+        }
+    }
+    buildTypes { release { signingConfig signingConfigs.release; debuggable false; minifyEnabled false } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+// Дебаг-вариант не собираем — только релиз (как в Smart Maktab)
+androidComponents { beforeVariants(selector().withBuildType('debug')) { variant -> variant.enable = false } }
+dependencies { implementation 'androidx.webkit:webkit:1.14.0' }
