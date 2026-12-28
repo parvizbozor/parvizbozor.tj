@@ -1,4 +1,5 @@
 name: BozorTJ — Android APK/AAB
+
 on:
   workflow_dispatch:
     inputs:
@@ -18,14 +19,18 @@ on:
         type: string
         default: '1'
         required: true
+
 permissions:
   contents: read
+
 concurrency:
   group: bozortj-release-${{ inputs.format }}
   cancel-in-progress: false
+
 env:
   BOZOR_RELEASE_VERSION: ${{ inputs.release_version }}
   BOZOR_ANDROID_VERSION_CODE: ${{ inputs.android_version_code }}
+
 jobs:
   android:
     runs-on: ubuntu-24.04
@@ -86,7 +91,8 @@ PY
           echo "cert=$cert_sha"
           if [ -z "$cert_sha" ] || [ "${#cert_sha}" -ne 64 ]; then echo "Cannot read certificate SHA256"; exit 1; fi
           if [ "$cert_sha" != "$(printf '%s' "$ANDROID_CERT_SHA256" | tr -d ':' | tr 'A-F' 'a-f')" ]; then
-            echo "Certificate SHA256 does not match ANDROID_CERT_SHA256 variable"; exit 1;
+            echo "Certificate SHA256 does not match ANDROID_CERT_SHA256 variable"
+            exit 1
           fi
       - name: Build signed package
         env:
@@ -97,7 +103,7 @@ PY
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
         run: |
-          cd native/android
+          cd "BozorTJ-program-v3 (1)/BozorTJ/native/android"
           if [ "$BOZOR_FORMAT" = "AAB" ]; then
             gradle --no-daemon :app:bundleRelease
           else
@@ -105,14 +111,15 @@ PY
           fi
       - name: Verify signature
         run: |
+          cd "BozorTJ-program-v3 (1)/BozorTJ"
           if [ "$BOZOR_FORMAT" = "AAB" ]; then
-            jarsigner -J-Duser.language=en -verify native/android/app/build/outputs/bundle/release/app-release.aab
+            jarsigner -J-Duser.language=en -verify "native/android/app/build/outputs/bundle/release/app-release.aab"
           else
-            "$ANDROID_HOME/build-tools/36.0/apksigner" verify --print-certs native/android/app/build/outputs/apk/release/app-release.apk
+            "$ANDROID_HOME/build-tools/36.0/apksigner" verify --print-certs "native/android/app/build/outputs/apk/release/app-release.apk"
           fi
       - uses: actions/upload-artifact@v4
         with:
           name: BozorTJ-${{ inputs.release_version }}-${{ inputs.format }}-signed
-          path: native/android/app/build/outputs/
+          path: "BozorTJ-program-v3 (1)/BozorTJ/native/android/app/build/outputs/"
           if-no-files-found: error
           retention-days: 14
