@@ -7,13 +7,24 @@ import type { NewOrderPayload } from './store'
 import Admin from './admin'
 import Parviz, { ParvizLogin } from './parviz'
 
+type Mode = 'shop' | 'seller' | 'parviz'
+
+// Чтение и запись режима из хэша URL: /#shop, /#seller, /#parviz
+function modeFromHash(): Mode {
+  const h = window.location.hash.replace(/^#/, '')
+  return h === 'seller' || h === 'parviz' ? h : 'shop'
+}
+function hashForMode(m: Mode): string {
+  return m === 'shop' ? '#shop' : m === 'seller' ? '#seller' : '#parviz'
+}
+
 function LogoText({ name }: { name: string }) {
   const m = name.match(/^(.*?)(TJ|ТЈ)$/i)
   return m ? <>{m[1]}<b>{m[2]}</b></> : <>{name}</>
 }
 
 export default function App() {
-  const [mode, setMode] = useState<'shop' | 'seller' | 'parviz'>('shop')
+  const [mode, setMode] = useState<Mode>(() => modeFromHash())
   const [loggedIn, setLoggedIn] = useState(false)
   const [parvizLoggedIn, setParvizLoggedIn] = useState(false)
   const [sellerStoreId, setSellerStoreId] = useState<number>(1)
@@ -78,6 +89,22 @@ export default function App() {
   }, [toast])
 
   const notify = (msg: string) => setToast(msg)
+
+  // Переход между программами: обновляет и состояние, и хэш URL (прямая ссылка)
+  const changeMode = useCallback((m: Mode) => {
+    setMode(m)
+    const next = hashForMode(m)
+    if (window.location.hash !== next) {
+      window.history.replaceState(null, '', next)
+    }
+  }, [])
+
+  // Синхронизация по смене хэша (переоткрытие ссылки, смена программы вручную)
+  useEffect(() => {
+    const onHash = () => setMode(modeFromHash())
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
+  }, [])
 
   // Обновления (демо + live)
   useEffect(() => { store.save('cart', cart) }, [cart])
@@ -155,7 +182,7 @@ export default function App() {
 
   function openSellerPanel(storeId: number) {
     setSellerStoreId(storeId)
-    setMode('seller')
+    changeMode('seller')
     notify('🏪 Открываю панель этого магазина от его имени')
   }
 
@@ -192,9 +219,9 @@ export default function App() {
             ↺ Сбросить
           </button>
           <div className="proto-switch">
-            <button className={mode === 'shop' ? 'on' : ''} onClick={() => setMode('shop')}>📱 BozorTJ · покупатель</button>
-            <button className={mode === 'seller' ? 'on' : ''} onClick={() => setMode('seller')}>🏪 Панель магазина</button>
-            <button className={mode === 'parviz' ? 'on' : ''} onClick={() => setMode('parviz')}>👑 Админ Парвиз</button>
+            <button className={mode === 'shop' ? 'on' : ''} onClick={() => changeMode('shop')}>📱 BozorTJ · покупатель</button>
+            <button className={mode === 'seller' ? 'on' : ''} onClick={() => changeMode('seller')}>🏪 Панель магазина</button>
+            <button className={mode === 'parviz' ? 'on' : ''} onClick={() => changeMode('parviz')}>👑 Админ Парвиз</button>
           </div>
         </div>
       </div>
@@ -235,7 +262,7 @@ export default function App() {
             onStoreChange={(id) => { setSellerStoreId(id); store.loadStoreOrders(id).then(setOrders) }}
             onUpdateStore={updateStore}
             notify={notify}
-            onViewShop={() => setMode('shop')}
+            onViewShop={() => changeMode('shop')}
             onLogout={logoutSeller}
             onSaveProduct={async (prod, isNew) => { await store.saveProduct(prod, isNew); await refresh() }}
             onDeleteProduct={async (id) => { await store.deleteProduct(id); await refresh() }}
@@ -281,7 +308,7 @@ export default function App() {
           orders={orders}
           categories={categories}
           notify={notify}
-          onViewShop={() => setMode('shop')}
+          onViewShop={() => changeMode('shop')}
           onLogout={logoutParviz}
           onUpdateStore={updateStore}
           onOpenSeller={openSellerPanel}
