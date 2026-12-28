@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Category, DemoOrder, Product, Promo, Store, Zone } from './data'
 import { STATUS_FLOW, STATUS_LABELS, effPrice, fmt } from './data'
+import * as store from './store'
 
 export interface NewOrderPayload {
   customer: string
@@ -8,6 +9,7 @@ export interface NewOrderPayload {
   city: string
   address: string
   comment: string
+  email: string
   paymentMethod: 'cash' | 'online_pending'
   items: { productId: number; name: string; qty: number; price: number }[]
   subtotal: number
@@ -31,11 +33,12 @@ interface ShopProps {
   onSetCartQty: (id: number, qty: number) => void
   onClearCart: () => void
   onToggleFav: (id: number) => void
-  onCreateOrder: (p: NewOrderPayload) => number
+  onCreateOrder: (p: NewOrderPayload) => Promise<{ ok: boolean; number: number; paymentCode?: string }>
   notify: (msg: string) => void
+  onRefresh: () => void
 }
 
-type Screen = 'home' | 'detail' | 'cart' | 'checkout' | 'orders' | 'success' | 'catalog'
+type Screen = 'home' | 'detail' | 'cart' | 'checkout' | 'orders' | 'success' | 'catalog' | 'pay'
 type SortKey = 'popular' | 'cheap' | 'expensive' | 'discount'
 
 const SHORT_STATUS = ['Новый', 'Принят', 'Сборка', 'Доставка', 'Готово']
@@ -71,9 +74,18 @@ export default function Shop(props: ShopProps) {
   const [fCity, setFCity] = useState('Душанбе')
   const [fAddress, setFAddress] = useState('')
   const [fComment, setFComment] = useState('')
+  const [fEmail, setFEmail] = useState('')
   const [fPayment, setFPayment] = useState<'cash' | 'online_pending'>('cash')
   const [formError, setFormError] = useState('')
   const [lastOrderNumber, setLastOrderNumber] = useState<number | null>(null)
+  const [paymentCode, setPaymentCode] = useState('')
+  const [payMethod, setPayMethod] = useState<'dcity' | 'amonat' | 'alif' | 'eskhata'>('dcity')
+  const [payReceiptText, setPayReceiptText] = useState('')
+  const [payAmount, setPayAmount] = useState('')
+  const [payBusy, setPayBusy] = useState(false)
+  const [payResult, setPayResult] = useState<'pending' | 'paid' | 'underpaid' | 'rejected' | null>(null)
+  const [payFile, setPayFile] = useState<string>('')
+  const fileRef = useRef<HTMLInputElement>(null)
   const [catalogCat, setCatalogCat] = useState<string | null>(null)
   const [onlyDiscount, setOnlyDiscount] = useState(false)
   const [storeFilter, setStoreFilter] = useState<number | null>(null)
@@ -171,31 +183,83 @@ export default function Shop(props: ShopProps) {
     }
   }
 
-  function confirmOrder() {
+  async function confirmOrder() {
     if (!fName.trim()) return setFormError('Напиши своё имя, пожалуйста.')
     if (fPhone.trim().length < 7) return setFormError('Проверь номер телефона.')
     if (!fAddress.trim()) return setFormError('Укажи адрес доставки.')
     setFormError('')
-    const num = props.onCreateOrder({
-      customer: fName.trim(),
-      phone: fPhone.trim(),
-      city: fCity,
-      address: fAddress.trim(),
-      comment: fComment.trim(),
-      paymentMethod: fPayment,
-      items: cartItems.map((x) => ({ productId: x.product.id, name: x.product.name, qty: x.qty, price: effPrice(x.product) })),
-      subtotal,
-      discount: promoDiscount,
-      promo: appliedPromo?.code,
-      delivery: deliveryCost,
-      total,
-    })
-    setLastOrderNumber(num)
-    props.onClearCart()
-    setAppliedPromo(null)
-    setPromoInput('')
-    setScreen('success')
+    setPayBusy(true)
+    try {
+      const res = await props.onCreateOrder({
+        customer: fName.trim(),
+        phone: fPhone.trim(),
+        city: fCity,
+        address: fAddress.trim(),
+        comment: fComment.trim(),
+        email: fEmail.trim(),
+        paymentMethod: fPayment,
+        items: cartItems.map((x) => ({ productId: x.product.id, name: x.product.name, qty: x.qty, price: effPrice(x.product) })),
+        subtotal,
+        discount: promoDiscount,
+        promo: appliedPromo?.code,
+        delivery: deliveryCost,
+        total,
+      })
+      if (!res.ok) {
+        setFormError('Не удалось создать заказ. Проверь данные и попробуй ещё раз.')
+        return
+      }
+      setLastOrderNumber(res.number)
+      setPaymentCode(res.paymentCode || '')
+      props.onClearCart()
+      setAppliedPromo(null)
+      setPromoInput('')
+      setPayResult(null)
+      setPayReceiptText('')
+      setPayAmount('')
+      setScreen(fPayment === 'online_pending' ? 'pay' : 'success')
+    } catch {
+      setFormError('Ошибка создания заказа. Проверь связь с интернетом.')
+    } finally {
+      setPayBusy(false)
+    }
   }
+
+  async function submitPayment() {
+    if (!lastOrderNumber) return
+    setPayBusy(true)
+    try {
+      const res = await store.submitPayment(lastOrderNumber, payReceiptText, payAmount ? Number(payAmount) : undefined, payMethod, payFile)
+      if (res.ok) {
+        setPayResult(res.status as any)
+        setPayBusy(false)
+        if (res.status === 'paid') {
+          props.notify('✅ Оплата прошла успешно!')
+          props.onRefresh()
+        } else if (res.status === 'underpaid') {
+          props.notify('⚠️ Недоплата — подожди Парвиза')
+        }
+      } else {
+        setPayResult('rejected')
+        setPayBusy(false)
+      }
+    } catch {
+      setPayResult('rejected')
+      setPayBusy(false)
+    }
+  }
+
+  function onPayFile(file: File | null) {
+    if (!file) return
+    const reader = new FileReader()
+    reader.onload = () => setPayFile(String(reader.result || '').split(',')[1] || '')
+    reader.readAsDataURL(file)
+  }
+
+  const payStore = props.stores.find((s) => props.products.some((p) => p.id === cartItems[0]?.product.id && p.storeId === s.id))
+  const payStoreInfo = payStore
+  const payOrder = orders.find((o) => o.number === lastOrderNumber)
+  const payTotal = payOrder?.total ?? total
 
   const renderRow = (p: Product) => {
     const st = storeOf(p)
@@ -531,6 +595,10 @@ export default function Shop(props: ShopProps) {
                 <input placeholder="+992 90 000 00 00" value={fPhone} onChange={(e) => setFPhone(e.target.value)} />
               </div>
               <div className="field">
+                <label>Email (необязательно)</label>
+                <input placeholder="email@example.com — для чужих заказов и проверки" value={fEmail} onChange={(e) => setFEmail(e.target.value)} />
+              </div>
+              <div className="field">
                 <label>Город доставки *</label>
                 <select value={fCity} onChange={(e) => setFCity(e.target.value)}>
                   {zones.map((z) => <option key={z.id} value={z.city}>{z.city} — {z.days}</option>)}
@@ -554,13 +622,12 @@ export default function Shop(props: ShopProps) {
                   <p>Наличными курьеру или переводом после проверки товара.</p>
                 </span>
               </button>
-              <button type="button" className="pay-opt disabled" onClick={() => notify('💳 Онлайн-оплата: твой способ подключим следующим этапом')}>
+              <button type="button" className={`pay-opt ${fPayment === 'online_pending' ? 'on' : ''}`} onClick={() => setFPayment('online_pending')}>
                 <span className="pi">💳</span>
                 <span>
-                  <b>Оплата онлайн картой</b>
-                  <p>Подключим твой готовый способ оплаты, когда ты его расскажешь.</p>
+                  <b>Онлайн-оплата (чек банка)</b>
+                  <p>Переведи на карту и пришли чек — система проверит и активирует заказ.</p>
                 </span>
-                <span className="soon-tag">Скоро</span>
               </button>
 
               <div className="summary">
@@ -590,12 +657,94 @@ export default function Shop(props: ShopProps) {
               <h2>Заказ принят!</h2>
               <p>Спасибо за покупку. Менеджер скоро позвонит<br />и подтвердит заказ.<br />Статус можно смотреть в разделе «Заказы».</p>
               <div className="ord-num">Заказ № {lastOrderNumber}</div>
-              <p style={{ marginTop: 16, fontSize: 11.5 }}>Это дизайн-прототип: заказ показывается<br />только на этом экране, без сервера.</p>
+              {paymentCode && (
+                <div className="note-box" style={{ margin: '14px 0 0', background: '#ecfdf5', borderColor: '#a7f3d0', color: '#065f46' }}>
+                  🔑 <b>Код оплаты:</b> <code>{paymentCode}</code> — привози его в чек или покажи менеджеру.
+                </div>
+              )}
               <div style={{ display: 'flex', gap: 9, marginTop: 22 }}>
                 <button className="btn-outline" onClick={() => setScreen('orders')}>Мои заказы</button>
                 <button className="btn-primary" onClick={() => setScreen('home')}>К покупкам</button>
               </div>
             </div>
+          )}
+
+          {screen === 'pay' && (
+            <>
+              <div className="back-row">
+                <button onClick={() => setScreen('success')}>←</button>
+                <h3>Оплата заказа № {lastOrderNumber}</h3>
+              </div>
+              <div style={{ padding: '0 16px' }}>
+                <div className="note-box">
+                  💳 <b>Заказ {fmt(payTotal)} с.</b> Переведите сумму на карту магазина (детали ниже),<br />
+                  загрузите чек перевода — система сама проверит чек, сумму, карту и статус,<br />
+                  и активирует заказ, если всё совпадёт.
+                </div>
+                <div className="field" style={{ marginTop: 12 }}>
+                  <label>Код оплаты (обязательно)</label>
+                  <input readOnly value={paymentCode} style={{ background: '#f1f5f9' }} />
+                  <small style={{ color: '#94a3b8' }}>Введи этот код в меню перевода — так чек сразу привязится к заказу.</small>
+                </div>
+                {payStoreInfo && (
+                  <div className="field" style={{ marginTop: 12 }}>
+                    <label>Реквизиты продавца</label>
+                    <div style={{ background: '#f8fafc', borderRadius: 10, padding: 12, fontSize: 13, lineHeight: 1.7 }}>
+                      🏪 {payStoreInfo.name}<br />
+                      📍 {payStoreInfo.address || '—'}<br />
+                      📞 {payStoreInfo.phone}
+                    </div>
+                  </div>
+                )}
+                <div className="field" style={{ marginTop: 12 }}>
+                  <label>Банк / способ перевода</label>
+                  <select value={payMethod} onChange={(e) => setPayMethod(e.target.value as any)}>
+                    <option value="dcity">Dushanbe City (510022404)</option>
+                    <option value="amonat">Amanat Bank</option>
+                    <option value="alif">Alif Bank</option>
+                    <option value="eskhata">Eskhata</option>
+                  </select>
+                </div>
+                <div className="field" style={{ marginTop: 12 }}>
+                  <label>Сумма зачисления (с.)</label>
+                  <input type="number" min={0} placeholder={String(payTotal)} value={payAmount} onChange={(e) => setPayAmount(e.target.value)} />
+                </div>
+                <div className="field" style={{ marginTop: 12 }}>
+                  <label>Текст или фото чека</label>
+                  <textarea
+                    placeholder="Скопируй текст чека банка перевода…"
+                    style={{ minHeight: 74 }}
+                    value={payReceiptText}
+                    onChange={(e) => setPayReceiptText(e.target.value)}
+                  />
+                </div>
+                <div className="field" style={{ marginTop: 12 }}>
+                  <label>📷 Загрузить фото чека (необязательно)</label>
+                  <input ref={fileRef} type="file" accept="image/*" capture="environment" style={{ fontSize: 12 }} onChange={(e) => onPayFile(e.target.files?.[0] ?? null)} />
+                </div>
+
+                {payResult === 'paid' && (
+                  <div className="note-box" style={{ background: '#ecfdf5', borderColor: '#a7f3d0', color: '#065f46' }}>✅ Оплата подтверждена! Заказ активирован.</div>
+                )}
+                {payResult === 'underpaid' && (
+                  <div className="note-box" style={{ background: '#fffbeb', borderColor: '#fde68a', color: '#92400e' }}>⚠️ Недоплата. Заказ поставлен в «ожидание» — Парвиз проверит чек.</div>
+                )}
+                {payResult === 'rejected' && (
+                  <div className="note-box" style={{ background: '#fef2f2', borderColor: '#fecaca', color: '#991b1b' }}>❌ Чек не прошёл проверку. Проверьте данные и отправьте чек ещё раз.</div>
+                )}
+                {payResult === 'pending' && (
+                  <div className="note-box" style={{ background: '#eff6ff', borderColor: '#bfdbfe', color: '#1e40af' }}>⏳ Чек принят в обработку. Парвиз примет решение.</div>
+                )}
+
+                <button className="btn-primary" style={{ width: '100%', marginTop: 16 }} disabled={payBusy || (!payReceiptText && !payFile)} onClick={submitPayment}>
+                  {payBusy ? 'Проверка…' : '✅ Отправить чек и проверить'}
+                </button>
+                <div style={{ display: 'flex', gap: 9, marginTop: 12 }}>
+                  <button className="btn-outline" onClick={() => setScreen('orders')}>Статус заказа</button>
+                  <button className="btn-outline" onClick={() => setScreen('home')}>К покупкам</button>
+                </div>
+              </div>
+            </>
           )}
 
           {screen === 'catalog' && (
@@ -681,7 +830,7 @@ export default function Shop(props: ShopProps) {
                 <h3>Мои заказы</h3>
               </div>
               <p style={{ padding: '10px 16px 4px', fontSize: 12, color: '#94a3b8', lineHeight: 1.5 }}>
-                В рабочей версии здесь будут заказы покупателя по его телефону. Сейчас видны все заказы из дизайна и админки.
+                Сюда приходит твой заказ сразу после оформления. Для онлайн-оплаты используй код оплаты на экране оплаты.
               </p>
               <div style={{ height: 8 }} />
               {orders.length === 0 && (
@@ -721,9 +870,14 @@ export default function Shop(props: ShopProps) {
                       </div>
                     </div>
                     <div className="oc-bottom">
-                      <span className={`pill ${o.paymentStatus}`}>{o.paymentStatus === 'paid' ? '✓ Оплачен' : 'Оплата при получении'}</span>
+                      <span className={`pill ${o.paymentStatus}`}>{o.paymentStatus === 'paid' ? '✓ Оплачен' : o.paymentStatus === 'underpaid' ? '⚠ Недоплата' : 'Оплата при получении'}</span>
                       <b style={{ fontSize: 15 }}>Итого: {fmt(o.total)} с.</b>
                     </div>
+                    {(o as any).paymentCode && (
+                      <div style={{ marginTop: 6, fontSize: 11.5, color: '#64748b', display: 'flex', gap: 6 }}>
+                        🔑 Код оплаты: <code style={{ background: '#f1f5f9', padding: '2px 6px', borderRadius: 6 }}>{(o as any).paymentCode}</code>
+                      </div>
+                    )}
                   </div>
                 )
               })}
@@ -738,7 +892,7 @@ export default function Shop(props: ShopProps) {
             🛒<span>Корзина</span>
             {cartCount > 0 && <span className="nb">{cartCount}</span>}
           </button>
-          <button className={screen === 'orders' || screen === 'success' ? 'on' : ''} onClick={() => setScreen('orders')}>📦<span>Заказы</span></button>
+          <button className={screen === 'orders' || screen === 'success' || screen === 'pay' ? 'on' : ''} onClick={() => setScreen('orders')}>📦<span>Заказы</span></button>
         </div>
       </div>
     </div>

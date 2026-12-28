@@ -1,29 +1,11 @@
-import { useEffect, useState } from 'react'
-import type { Category, DemoOrder, Product, Promo, Store, Zone } from './data'
-import { CATEGORIES, SEED_ORDERS, SEED_PRODUCTS, SEED_PROMOS, SEED_STORES, SEED_ZONES } from './data'
+import { useCallback, useEffect, useState } from 'react'
+import type { Category, DemoOrder, Product, Promo, Store, Zone } from './store'
+import * as store from './store'
+import { LIVE } from './store'
 import Shop from './shop'
-import type { NewOrderPayload } from './shop'
+import type { NewOrderPayload } from './store'
 import Admin from './admin'
 import Parviz, { ParvizLogin } from './parviz'
-
-const PREFIX = 'bozortj-design-v3-'
-
-function load<T>(key: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(PREFIX + key)
-    return raw ? (JSON.parse(raw) as T) : fallback
-  } catch {
-    return fallback
-  }
-}
-
-function save(key: string, value: unknown) {
-  try {
-    localStorage.setItem(PREFIX + key, JSON.stringify(value))
-  } catch {
-    /* переполнение (много фото) — дизайн продолжает работать без сохранения */
-  }
-}
 
 function LogoText({ name }: { name: string }) {
   const m = name.match(/^(.*?)(TJ|ТЈ)$/i)
@@ -32,32 +14,62 @@ function LogoText({ name }: { name: string }) {
 
 export default function App() {
   const [mode, setMode] = useState<'shop' | 'seller' | 'parviz'>('shop')
-  const [loggedIn, setLoggedIn] = useState(() => sessionStorage.getItem('bozortj-seller-design') === '1')
-  const [parvizLoggedIn, setParvizLoggedIn] = useState(() => sessionStorage.getItem('bozortj-parviz-design') === '1')
-  const [sellerStoreId, setSellerStoreId] = useState(1)
+  const [loggedIn, setLoggedIn] = useState(false)
+  const [parvizLoggedIn, setParvizLoggedIn] = useState(false)
+  const [sellerStoreId, setSellerStoreId] = useState<number>(1)
   const [toast, setToast] = useState('')
+  const [loading, setLoading] = useState(true)
 
-  const [shopName, setShopName] = useState(() => load('shopName', 'BozorTJ'))
-  const [shopPhone, setShopPhone] = useState(() => load('shopPhone', '+992 90 000 00 00'))
-  const [stores, setStores] = useState<Store[]>(() => load('stores', SEED_STORES))
-  const [categories, setCategories] = useState<Category[]>(() => load('categories', CATEGORIES))
-  const [products, setProducts] = useState<Product[]>(() => load('products', SEED_PRODUCTS))
-  const [orders, setOrders] = useState<DemoOrder[]>(() => load('orders', SEED_ORDERS))
-  const [promos, setPromos] = useState<Promo[]>(() => load('promos', SEED_PROMOS))
-  const [zones, setZones] = useState<Zone[]>(() => load('zones', SEED_ZONES))
-  const [cart, setCart] = useState<Record<number, number>>(() => load('cart', {}))
-  const [favs, setFavs] = useState<number[]>(() => load('favs', []))
+  // Данные из store (Supabase в live-режиме, localStorage — в демо)
+  const [shopName, setShopName] = useState('BozorTJ')
+  const [shopPhone, setShopPhone] = useState('+992 90 000 00 00')
+  const [stores, setStores] = useState<Store[]>([])
+  const [categories, setCategories] = useState<Category[]>([])
+  const [products, setProducts] = useState<Product[]>([])
+  const [orders, setOrders] = useState<DemoOrder[]>([])
+  const [promos, setPromos] = useState<Promo[]>([])
+  const [zones, setZones] = useState<Zone[]>([])
+  const [cart, setCart] = useState<Record<number, number>>({})
+  const [favs, setFavs] = useState<number[]>([])
 
-  useEffect(() => save('shopName', shopName), [shopName])
-  useEffect(() => save('shopPhone', shopPhone), [shopPhone])
-  useEffect(() => save('stores', stores), [stores])
-  useEffect(() => save('categories', categories), [categories])
-  useEffect(() => save('products', products), [products])
-  useEffect(() => save('orders', orders), [orders])
-  useEffect(() => save('promos', promos), [promos])
-  useEffect(() => save('zones', zones), [zones])
-  useEffect(() => save('cart', cart), [cart])
-  useEffect(() => save('favs', favs), [favs])
+  // Загружаем данные
+  const refresh = useCallback(async () => {
+    const [catalog, st, pr] = await Promise.all([
+      store.loadCatalog(),
+      store.loadStores(),
+      store.loadProducts(),
+    ])
+    setCategories(catalog.categories)
+    setZones(catalog.zones)
+    setPromos(catalog.promos)
+    setStores(st)
+    setProducts(pr)
+    // подгружаем заказы по первому магазину
+    const os = await store.loadStoreOrders(st[0]?.id ?? 1)
+    setOrders(os)
+    // разбираем название/телефон покупателя из первого магазина
+    if (st[0]) {
+      setShopName(st[0].name)
+      setShopPhone(st[0].phone)
+    }
+    setLoading(false)
+  }, [])
+
+  useEffect(() => {
+    refresh()
+    // restore session
+    if (store.LIVE) {
+      store.getMyProfile().then((p) => {
+        if (p?.role) {
+          if (p.role === 'super_admin') setParvizLoggedIn(true)
+          else if (p.role === 'seller' || p.role === 'admin') {
+            setLoggedIn(true)
+            if (p.store_id) setSellerStoreId(p.store_id)
+          }
+        }
+      })
+    }
+  }, [refresh])
 
   useEffect(() => {
     if (!toast) return
@@ -67,29 +79,52 @@ export default function App() {
 
   const notify = (msg: string) => setToast(msg)
 
-  function loginSeller() {
-    sessionStorage.setItem('bozortj-seller-design', '1')
-    setLoggedIn(true)
-    notify('👋 Добро пожаловать в панель магазина (дизайн)')
+  // Обновления (демо + live)
+  useEffect(() => { store.save('cart', cart) }, [cart])
+  useEffect(() => { store.save('favs', favs) }, [favs])
+
+  function loginSeller(email: string, password: string) {
+    store.loginSeller(email, password).then((ok) => {
+      if (ok) {
+        setLoggedIn(true)
+        notify('👋 Добро пожаловать в панель магазина')
+      } else {
+        notify('❌ Неверный email или пароль')
+      }
+    })
   }
+
   function logoutSeller() {
-    sessionStorage.removeItem('bozortj-seller-design')
+    store.logoutSeller()
     setLoggedIn(false)
+    notify('Вы вышли из панели магазина')
   }
-  function loginParviz() {
-    sessionStorage.setItem('bozortj-parviz-design', '1')
-    setParvizLoggedIn(true)
-    notify('👑 Добро пожаловать, Парвиз!')
+
+  function loginParviz(email: string, password: string) {
+    store.loginParviz(email, password).then((res) => {
+      if (res.ok) {
+        setParvizLoggedIn(true)
+        notify('👑 Добро пожаловать, Парвиз!')
+      } else {
+        notify('❌ ' + (res.error || 'Неверный доступ'))
+      }
+    })
   }
+
   function logoutParviz() {
-    sessionStorage.removeItem('bozortj-parviz-design')
+    store.logoutParviz()
     setParvizLoggedIn(false)
   }
+
   function updateStore(id: number, patch: Partial<Store>) {
     setStores((prev) => prev.map((s) => (s.id === id ? { ...s, ...patch } : s)))
+    store.adminUpdateStore(id, patch).catch(() => {})
   }
+
   function toggleCategory(slug: string) {
     setCategories((prev) => prev.map((c) => (c.slug === slug ? { ...c, active: c.active === false ? true : false } : c)))
+    const c = categories.find((x) => x.slug === slug)
+    if (c) store.adminToggleCategory(slug, c.active === false ? true : false).catch(() => {})
   }
 
   function addToCart(id: number, qty = 1) {
@@ -107,38 +142,15 @@ export default function App() {
     setFavs((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
   }
 
-  function createOrder(payload: NewOrderPayload): number {
-    const number = orders.reduce((m, o) => Math.max(m, o.number), 1042) + 1
-    const order: DemoOrder = {
-      id: Date.now(),
-      number,
-      customer: payload.customer,
-      phone: payload.phone,
-      city: payload.city,
-      address: payload.address,
-      items: payload.items,
-      subtotal: payload.subtotal,
-      delivery: payload.delivery,
-      discount: payload.discount,
-      promo: payload.promo,
-      total: payload.total,
-      paymentMethod: payload.paymentMethod,
-      paymentStatus: 'unpaid',
-      status: 'new',
-      date: `Сегодня, ${new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}`,
-      comment: payload.comment || undefined,
+  async function createOrder(payload: NewOrderPayload) {
+    const res = await store.createOrder(payload)
+    if (res.ok) {
+      notify(`✅ Заказ №${res.number} создан! Код оплаты: ${res.paymentCode}`)
+      setOrders(await store.loadStoreOrders(sellerStoreId))
+    } else {
+      notify('❌ Не удалось создать заказ')
     }
-    setOrders((prev) => [order, ...prev])
-    setProducts((prev) =>
-      prev.map((p) => {
-        const it = payload.items.find((i) => i.productId === p.id)
-        return it ? { ...p, stock: Math.max(0, p.stock - it.qty) } : p
-      }),
-    )
-    if (payload.promo) {
-      setPromos((prev) => prev.map((x) => (x.code === payload.promo ? { ...x, used: x.used + 1 } : x)))
-    }
-    return number
+    return res
   }
 
   function openSellerPanel(storeId: number) {
@@ -147,25 +159,37 @@ export default function App() {
     notify('🏪 Открываю панель этого магазина от его имени')
   }
 
+  if (loading) {
+    return (
+      <div style={{ padding: 40, textAlign: 'center', color: '#64748b' }}>
+        <div style={{ fontSize: 22, marginBottom: 8 }}>🛒</div>
+        Загружаем BozorTJ…
+        <div style={{ fontSize: 12, marginTop: 6 }}>
+          {LIVE ? ' режим: онлайн (Supabase)' : ' режим: демо (данные в браузере)'}
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div>
       <div className="proto-bar">
         <div className="proto-label">
-          🎨 BozorTJ · дизайн v3 · три программы
-          <span>Сервер не подключён · данные — примеры в браузере · SQL в Supabase сделаешь сам позже</span>
+          🎨 BozorTJ · {LIVE ? '✅ онлайн · Supabase' : 'демо · данные в браузере'}
+          <span>{LIVE ? ' Сервер подключён' : ' Установите ключ Supabase для реального бэкенда'}</span>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <button
             style={{ background: 'transparent', color: '#94a3b8', border: '1px solid #334155', borderRadius: 999, padding: '7px 13px', fontSize: 12, fontWeight: 700 }}
             onClick={() => {
-              if (!window.confirm('Вернуть дизайн к исходным примерам товаров, магазинов и заказов?')) return
-              Object.keys(localStorage).filter((k) => k.startsWith(PREFIX)).forEach((k) => localStorage.removeItem(k))
-              sessionStorage.removeItem('bozortj-seller-design')
-              sessionStorage.removeItem('bozortj-parviz-design')
+              if (!window.confirm('Вернуть данные к исходным примерам?')) return
+              Object.keys(localStorage).filter((k) => k.startsWith(store.PREFIX)).forEach((k) => localStorage.removeItem(k))
+              store.save('cart', {})
+              store.save('favs', [])
               window.location.reload()
             }}
           >
-            ↺ Сбросить дизайн
+            ↺ Сбросить
           </button>
           <div className="proto-switch">
             <button className={mode === 'shop' ? 'on' : ''} onClick={() => setMode('shop')}>📱 BozorTJ · покупатель</button>
@@ -194,6 +218,7 @@ export default function App() {
           onToggleFav={toggleFav}
           onCreateOrder={createOrder}
           notify={notify}
+          onRefresh={refresh}
         />
       ) : mode === 'seller' ? (
         loggedIn ? (
@@ -207,44 +232,44 @@ export default function App() {
             stores={stores}
             categories={categories}
             storeId={sellerStoreId}
-            onStoreChange={setSellerStoreId}
+            onStoreChange={(id) => { setSellerStoreId(id); store.loadStoreOrders(id).then(setOrders) }}
             onUpdateStore={updateStore}
             notify={notify}
             onViewShop={() => setMode('shop')}
             onLogout={logoutSeller}
-            onSaveProduct={(prod, isNew) =>
-              setProducts((prev) => (isNew ? [prod, ...prev] : prev.map((x) => (x.id === prod.id ? prod : x))))
-            }
-            onDeleteProduct={(id) => setProducts((prev) => prev.filter((x) => x.id !== id))}
-            onToggleProduct={(id) => setProducts((prev) => prev.map((x) => (x.id === id ? { ...x, active: !x.active } : x)))}
-            onStockDelta={(id, d) => setProducts((prev) => prev.map((x) => (x.id === id ? { ...x, stock: Math.max(0, x.stock + d) } : x)))}
-            onUpdateOrder={(id, patch) => setOrders((prev) => prev.map((o) => (o.id === id ? { ...o, ...patch } : o)))}
-            onAddPromo={(x) => setPromos((prev) => [{ ...x, id: Date.now(), used: 0 }, ...prev])}
-            onTogglePromo={(id) => setPromos((prev) => prev.map((x) => (x.id === id ? { ...x, active: !x.active } : x)))}
-            onDeletePromo={(id) => setPromos((prev) => prev.filter((x) => x.id !== id))}
-            onUpdateZone={(z) => setZones((prev) => prev.map((x) => (x.id === z.id ? z : x)))}
-            onAddZone={(z) => setZones((prev) => [...prev, { ...z, id: Date.now() }])}
-            onDeleteZone={(id) => setZones((prev) => prev.filter((x) => x.id !== id))}
-            onSaveSettings={(name, phone) => { setShopName(name); setShopPhone(phone) }}
+            onSaveProduct={async (prod, isNew) => { await store.saveProduct(prod, isNew); await refresh() }}
+            onDeleteProduct={async (id) => { await store.deleteProduct(id); await refresh() }}
+            onToggleProduct={async (id) => { await store.toggleProduct(id, true); await refresh() }}
+            onStockDelta={async (id, d) => { await store.stockDelta(id, d); await refresh() }}
+            onUpdateOrder={async (id, patch) => { await store.updateOrderStatus(id, (patch.status as any) ?? '', patch.paymentStatus, patch.deliveryInfo); await refresh() }}
+            onAddPromo={async (x) => { await store.addPromo(x); await refresh() }}
+            onTogglePromo={async (id) => { await store.togglePromo(id); await refresh() }}
+            onDeletePromo={async (id) => { await store.deletePromo(id); await refresh() }}
+            onUpdateZone={async (z) => { await store.saveZone(z); await refresh() }}
+            onAddZone={async (z) => { await store.addZone(z); await refresh() }}
+            onDeleteZone={async (id) => { await store.deleteZone(id); await refresh() }}
+            onSaveSettings={async (name, phone) => { setShopName(name); setShopPhone(phone); await updateStore(sellerStoreId, { name, phone }) }}
           />
         ) : (
           <div className="login-wrap">
-            <form className="login-card" onSubmit={(e) => { e.preventDefault(); loginSeller() }}>
-              <img className="login-icon" src="/bozortj-icon.png" alt="BozorTJ" /><div className="logo" style={{ textAlign: 'center' }}><LogoText name={shopName} /><small>Панель магазина · продавец</small></div>
+            <form className="login-card" onSubmit={(e) => { e.preventDefault(); const f = e.currentTarget; const el = f.elements as any; loginSeller(el.email.value, el.password.value) }}>
+              <img className="login-icon" src="/bozortj-icon.png" alt="BozorTJ" />
+              <div className="logo" style={{ textAlign: 'center' }}><LogoText name={shopName} /><small>Панель магазина · продавец</small></div>
               <h2>Вход для магазина</h2>
-              <p>Здесь владелец магазина добавляет свои товары, фото,<br />скидки и принимает заказы именно своего филиала.</p>
+              <p>Владелец магазина добавляет товары, фото,<br />скидки и принимает заказы своего филиала.</p>
               <div className="field">
                 <label>Email магазина</label>
-                <input defaultValue="admin@bozortj.tj" type="email" required />
+                <input name="email" type="email" required placeholder="magazin@bozortj.tj" />
               </div>
               <div className="field">
                 <label>Пароль</label>
-                <input defaultValue="magazin123" type="password" required />
+                <input name="password" type="password" required placeholder="••••••" />
               </div>
               <button className="btn-primary" style={{ width: '100%', marginTop: 4 }} type="submit">Войти в панель магазина</button>
               <div className="demo-note">
-                ⚠️ Это пока только <b>экран входа в дизайне</b> — кнопка открывает панель сразу.
-                Доступ сюда выдаёт Парвиз в программе «Админ Парвиз» после оплаты магазина.
+                {LIVE
+                  ? '🔐 Авторизация через Supabase. Доступ выдаёт Парвиз в «Админ Парвиз».'
+                  : '⚠️ Демо-режим: введите любые данные. В live-режиме нужны настоящие логин/пароль.'}
               </div>
             </form>
           </div>
@@ -261,6 +286,10 @@ export default function App() {
           onUpdateStore={updateStore}
           onOpenSeller={openSellerPanel}
           onToggleCategory={toggleCategory}
+          onRefresh={refresh}
+          onResetPassword={(email) => store.adminResetPassword(email).then((r) => notify(r.ok ? '✉️ Запрос сброса пароля отправлен' : '❌ ' + (r.error || 'Сброс не удался')))}
+          onAssignSeller={(email, sid) => store.adminAssignSeller(email, sid).then((r) => notify(r.ok ? '✅ Доступ выдан' : '❌ Не удалось выдать доступ'))}
+          onReviewPayment={(id, action, note) => store.adminReviewPayment(id, action, note).then((r) => notify(r.ok ? '✅ Решение принято' : '❌ Не удалось'))}
         />
       ) : (
         <ParvizLogin onLogin={loginParviz} />

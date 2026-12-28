@@ -51,7 +51,9 @@ const PAGE_TITLES: Record<AdminPage, { title: string; sub: string }> = {
 }
 
 const catName = (slug: string, list: Category[]) => list.find((c) => c.slug === slug)?.name || slug
-const payMethodLabel = (m: DemoOrder['paymentMethod']) => (m === 'cash' ? 'При получении' : 'Онлайн (твой способ)')
+const payMethodLabel = (m: DemoOrder['paymentMethod']) => (m === 'cash' ? 'При получении' : 'Онлайн (чек)')
+const payStatusLabel = (s: DemoOrder['paymentStatus']) =>
+  s === 'paid' ? '✓ Оплачен' : s === 'underpaid' ? '⚠ Недоплата' : s === 'pending' ? '⏳ Ожидание' : s === 'refunded' ? '↩ Возвращён' : 'Не оплачен'
 
 export default function Admin(props: AdminProps) {
   const [page, setPage] = useState<AdminPage>('dash')
@@ -549,7 +551,7 @@ function OrdersPage(p: { orders: DemoOrder[]; query: string; onOpen: (id: number
                 <td className="muted" style={{ maxWidth: 220 }}>{o.items.map((i) => `${i.name.split(' ').slice(0, 3).join(' ')} ×${i.qty}`).join(', ')}</td>
                 <td><b>{fmt(o.total)} с.</b></td>
                 <td>
-                  <span className={`pill ${o.paymentStatus}`}>{o.paymentStatus === 'paid' ? '✓ Оплачен' : 'Не оплачен'}</span>
+                  <span className={`pill ${o.paymentStatus}`}>{payStatusLabel(o.paymentStatus)}</span>
                   <div className="muted">{payMethodLabel(o.paymentMethod)}</div>
                 </td>
                 <td><span className={`pill ${o.status}`}>{STATUS_LABELS[o.status]}</span></td>
@@ -586,7 +588,7 @@ function OrderDetailModal(p: { order: DemoOrder; notify: (m: string) => void; on
           <div><div className="k">Способ оплаты</div><div className="v">{payMethodLabel(o.paymentMethod)}</div></div>
           <div>
             <div className="k">Статус оплаты</div>
-            <div className="v"><span className={`pill ${o.paymentStatus}`}>{o.paymentStatus === 'paid' ? '✓ Оплачен' : 'Не оплачен'}</span></div>
+            <div className="v"><span className={`pill ${o.paymentStatus}`}>{payStatusLabel(o.paymentStatus)}</span></div>
           </div>
         </div>
 
@@ -622,10 +624,15 @@ function OrderDetailModal(p: { order: DemoOrder; notify: (m: string) => void; on
         </div>
 
         <div className="modal-actions">
-          {o.paymentStatus === 'unpaid' ? (
-            <button className="btn-primary" onClick={() => { p.onUpdate({ paymentStatus: 'paid' }); p.notify(`💰 Заказ №${o.number} отмечен как оплаченный`) }}>💰 Отметить оплаченным</button>
+          {o.paymentStatus === 'paid' ? (
+            <button className="btn-cancel" onClick={() => { p.onUpdate({ paymentStatus: 'underpaid' }); p.notify('⚠ Заказ №' + o.number + ' поставлен в недоплату') }}>⚠ Отметить недоплатой</button>
           ) : (
-            <button className="btn-cancel" onClick={() => { p.onUpdate({ paymentStatus: 'unpaid' }); p.notify('Статус оплаты изменён на «Не оплачен»') }}>Отметить не оплаченным</button>
+            <>
+              <button className="btn-primary" onClick={() => { p.onUpdate({ paymentStatus: 'paid' }); p.notify(`💰 Заказ №${o.number} отмечен как оплаченный`) }}>💰 Отметить оплаченным</button>
+              {o.paymentStatus === 'unpaid' && (
+                <button className="btn-outline" onClick={() => { p.onUpdate({ paymentStatus: 'pending' }); p.notify('⏳ Заказ №' + o.number + ' — оплата в ожидании') }}>⏳ В ожидании</button>
+              )}
+            </>
           )}
           <button className="btn-cancel" onClick={p.onClose}>Закрыть</button>
         </div>

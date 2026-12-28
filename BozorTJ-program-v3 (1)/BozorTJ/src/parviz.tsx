@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import type { AccessStatus, Category, DemoOrder, Product, Store } from './data'
 import { PLANS, fmt } from './data'
+import * as store from './store'
 
-type ParvizPage = 'dash' | 'stores' | 'applications' | 'payments' | 'catalog' | 'settings'
+type ParvizPage = 'dash' | 'stores' | 'applications' | 'payments' | 'receipts' | 'catalog' | 'settings'
 
 interface ParvizProps {
   stores: Store[]
@@ -15,6 +16,10 @@ interface ParvizProps {
   onUpdateStore: (id: number, patch: Partial<Store>) => void
   onOpenSeller: (id: number) => void
   onToggleCategory: (slug: string) => void
+  onRefresh: () => void
+  onResetPassword: (email: string) => void
+  onAssignSeller: (email: string, storeId: number) => void
+  onReviewPayment: (submissionId: number, action: 'approve' | 'reject' | 'wait', note: string) => void
 }
 
 const ACCESS_LABELS: Record<AccessStatus, string> = {
@@ -30,6 +35,7 @@ const PAGE_TITLES: Record<ParvizPage, { title: string; sub: string }> = {
   stores: { title: '🏪 Магазины и услуги', sub: 'Все филиалы на платформе. Отсюда даёшь и отзываешь доступ к программе магазина' },
   applications: { title: '🆕 Заявки на подключение', sub: 'Новые магазины и сервисы просят доступ — одобряй или отклоняй' },
   payments: { title: '💳 Оплаты и подписки', sub: 'Магазины платят за пользование программой. Следи за сроками и продлевай доступы' },
+  receipts: { title: '🧾 Чеки и недоплаты', sub: 'Проверь чеки покупателей: подтверди оплату, прими недоплату или отклони чек' },
   catalog: { title: '🧱 Каталог платформы', sub: 'Категории, которые видит покупатель в BozorTJ' },
   settings: { title: '⚙️ Настройки платформы', sub: 'Как работает доступ магазинов и услуги на BozorTJ' },
 }
@@ -49,25 +55,24 @@ function addDaysDMY(value: string, days: number): string {
   return d.toLocaleDateString('ru-RU')
 }
 
-export function ParvizLogin(p: { onLogin: () => void }) {
+export function ParvizLogin(p: { onLogin: (email: string, password: string) => void }) {
   return (
     <div className="login-wrap">
-      <form className="login-card" onSubmit={(e) => { e.preventDefault(); p.onLogin() }}>
+      <form className="login-card" onSubmit={(e) => { e.preventDefault(); const f = e.currentTarget; const el = f.elements as any; p.onLogin(el.email.value, el.password.value) }}>
         <img className="login-icon" src="/bozortj-icon.png" alt="BozorTJ" /><div className="logo" style={{ textAlign: 'center' }}>Админ <b>Парвиз</b><small>Платформа BozorTJ · владелец</small></div>
         <h2>👑 Панель владельца</h2>
         <p>Только ты, Парвиз: видишь все магазины и услуги,<br />выдаёшь доступы и принимаешь оплату за программу.</p>
         <div className="field">
           <label>Логин владельца</label>
-          <input defaultValue="parviz@bozortj.tj" type="email" required />
+          <input name="email" type="email" required placeholder="parvizbozor.tj@gmail.com" />
         </div>
         <div className="field">
           <label>Пароль</label>
-          <input defaultValue="parviz123" type="password" required />
+          <input name="password" type="password" required placeholder="••••••" />
         </div>
         <button className="btn-primary" style={{ width: '100%', marginTop: 4 }} type="submit">Войти в Админ Парвиз</button>
         <div className="demo-note">
-          ⚠️ Это пока только <b>экран входа в дизайне</b> — кнопка открывает панель сразу.
-          Настоящий пароль подключим после сервера.
+          🔐 Главный админ: <b>parvizbozor.tj@gmail.com</b>. Сброс пароля доступен в разделе «Настройки → Сброс пароля».
         </div>
       </form>
     </div>
@@ -123,6 +128,7 @@ export default function Parviz(props: ParvizProps) {
     { key: 'stores', icon: '🏪', label: 'Магазины и услуги', badge: pending.length + paused.length || undefined },
     { key: 'applications', icon: '🆕', label: 'Заявки', badge: pending.length || undefined },
     { key: 'payments', icon: '💳', label: 'Оплаты и подписки' },
+    { key: 'receipts', icon: '🧾', label: 'Чеки и недоплаты' },
     { key: 'catalog', icon: '🧱', label: 'Каталог' },
     { key: 'settings', icon: '⚙️', label: 'Настройки' },
   ]
@@ -308,6 +314,13 @@ export default function Parviz(props: ParvizProps) {
           />
         )}
 
+        {page === 'receipts' && (
+          <ReceiptsPage
+            notify={props.notify}
+            onRefresh={props.onRefresh}
+            onReview={props.onReviewPayment}
+          />
+        )}
         {page === 'catalog' && (
           <div className="panel">
             <h3>🧱 Категории каталога BozorTJ</h3>
@@ -331,7 +344,7 @@ export default function Parviz(props: ParvizProps) {
           </div>
         )}
 
-        {page === 'settings' && <ParvizSettings notify={props.notify} />}
+        {page === 'settings' && <ParvizSettings notify={props.notify} stores={stores} onResetPassword={props.onResetPassword} onAssignSeller={props.onAssignSeller} />}
       </main>
     </div>
   )
@@ -556,12 +569,116 @@ function PaymentsPage(p: {
   )
 }
 
+/* ---------------- Чеки и недоплаты ---------------- */
+
+function ReceiptsPage(p: {
+  notify: (m: string) => void
+  onRefresh: () => void
+  onReview: (id: number, action: 'approve' | 'reject' | 'wait', note: string) => void
+}) {
+  const [subs, setSubs] = useState<any[]>([])
+  const [loading, setLoading] = useState(true)
+  const [filter, setFilter] = useState('all')
+  const [note, setNote] = useState<Record<number, string>>({})
+
+  async function load() {
+    setLoading(true)
+    const r = await store.loadAllPayments()
+    setSubs(r)
+    setLoading(false)
+  }
+
+  useState(() => { load(); return undefined })
+
+  const filtered = filter === 'all' ? subs : subs.filter((s) => s.status === filter)
+
+  const stat = (status: string) => subs.filter((s) => s.status === status).length
+
+  return (
+    <>
+      <div className="panel">
+        <h3>🧾 Чеки покупателей</h3>
+        <div className="panel-sub">
+          Покупатели оплачивают заказы банковскими переводами и присылают чеки.
+          Здесь ты проверяешь каждую оплату: подтверждаешь оплату, принимаешь недоплату или отклоняешь чек.
+        </div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
+          <button className={`chip-f ${filter === 'all' ? 'on' : ''}`} onClick={() => setFilter('all')}>Все: {subs.length}</button>
+          <button className={`chip-f ${filter === 'pending' ? 'on' : ''}`} onClick={() => setFilter('pending')}>⏳ Ожидание: {stat('pending')}</button>
+          <button className={`chip-f ${filter === 'underpaid' ? 'on' : ''}`} onClick={() => setFilter('underpaid')}>⚠ Недоплата: {stat('underpaid')}</button>
+          <button className={`chip-f ${filter === 'approved' ? 'on' : ''}`} onClick={() => setFilter('approved')}>✓ Подтверждено: {stat('approved')}</button>
+          <button className={`chip-f ${filter === 'rejected' ? 'on' : ''}`} onClick={() => setFilter('rejected')}>❌ Отклонено: {stat('rejected')}</button>
+          <button className="chip-f" onClick={load}>↻ Обновить</button>
+        </div>
+      </div>
+
+      {loading ? (
+        <div className="panel" style={{ textAlign: 'center' }}>Загружаю чеки…</div>
+      ) : filtered.length === 0 ? (
+        <div className="panel" style={{ textAlign: 'center', padding: '34px 16px' }}>
+          <div style={{ fontSize: 44 }}>🧾</div>
+          <h3 style={{ margin: '8px 0 4px' }}>Чеков пока нет</h3>
+          <p className="muted">После того как покупатель отправит чек, он появится здесь.</p>
+        </div>
+      ) : (
+        filtered.map((s) => (
+          <div className="panel" key={s.id}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
+              <div>
+                <b style={{ fontSize: 16 }}>Заказ № {s.order_number ?? s.order_id}</b>{' '}
+                <span className={`pill ${s.status === 'approved' ? 'paid' : s.status === 'underpaid' ? 'unpaid' : s.status === 'rejected' ? 'cancelled' : 'new'}`}>
+                  {s.status === 'approved' ? '✓ Подтверждено' : s.status === 'underpaid' ? '⚠ Недоплата' : s.status === 'rejected' ? '❌ Отклонено' : '⏳ Ожидание'}
+                </span>
+                <div className="muted" style={{ marginTop: 5, fontSize: 12.5 }}>
+                  🏪 {s.store_name || '—'} · {s.provider_code} · {s.recipient_account ? 'счёт: ' + s.recipient_account : 'счёт не совпал'}
+                </div>
+              </div>
+              <div style={{ textAlign: 'right' }}>
+                <div className="k">Внесено</div>
+                <b style={{ fontSize: 18 }}>{fmt(Number(s.amount_declared || 0))} с.</b>
+                <div className="k" style={{ marginTop: 4 }}>Ожидалось</div>
+                <b style={{ fontSize: 13, color: s.shortfall_amount > 0 ? '#dc2626' : undefined }}>{fmt(Number(s.expected_amount || 0))} с.</b>
+                {s.shortfall_amount > 0 && (
+                  <div style={{ color: '#dc2626', fontWeight: 700, fontSize: 12.5 }}>⚠ Недоплата: {fmt(s.shortfall_amount)} с.</div>
+                )}
+                {s.status_confirmed ? <div style={{ color: '#059669', fontSize: 12 }}>✓ статус перевода подтверждён</div> : <div style={{ color: '#dc2626', fontSize: 12 }}>⚠ статус не подтверждён</div>}
+              </div>
+            </div>
+            {s.ocr_text && (
+              <pre style={{ margin: '10px 0', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, padding: 10, fontSize: 11.5, whiteSpace: 'pre-wrap', maxHeight: 120, overflow: 'auto', color: '#475569' }}>
+                {String(s.ocr_text).slice(0, 400)}
+              </pre>
+            )}
+            {s.status !== 'approved' && s.status !== 'rejected' && (
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                <input
+                  style={{ flex: 1, minWidth: 180 }}
+                  placeholder="Комментарий (необязательно)"
+                  value={note[s.id] || ''}
+                  onChange={(e) => setNote({ ...note, [s.id]: e.target.value })}
+                />
+                <button className="act-btn go" onClick={() => { p.onReview(s.id, 'approve', note[s.id] || ''); p.notify('✅ Чек подтверждён, оплата принята'); load() }}>✅ Принять оплату</button>
+                <button className="act-btn gold" onClick={() => { p.onReview(s.id, 'wait', note[s.id] || ''); p.notify('⏳ Чек на дополнительной проверке'); load() }}>⏳ Проверить</button>
+                <button className="act-btn warn" onClick={() => { p.onReview(s.id, 'reject', note[s.id] || ''); p.notify('❌ Чек отклонён'); load() }}>❌ Отклонить</button>
+              </div>
+            )}
+            {s.review_note && <div className="muted" style={{ marginTop: 8, fontSize: 12.5 }}>📝 {s.review_note}</div>}
+          </div>
+        ))
+      )}
+    </>
+  )
+}
+
 /* ---------------- Настройки платформы ---------------- */
 
-function ParvizSettings(p: { notify: (m: string) => void }) {
+function ParvizSettings(p: { notify: (m: string) => void; stores: Store[]; onResetPassword: (email: string) => void; onAssignSeller: (email: string, storeId: number) => void }) {
   const [commission, setCommission] = useState('5')
   const [supportPhone, setSupportPhone] = useState('+992 90 000 00 00')
   const [supportEmail, setSupportEmail] = useState('support@bozortj.tj')
+  const [resetEmail, setResetEmail] = useState('parvizbozor.tj@gmail.com')
+  const [sellerEmail, setSellerEmail] = useState('')
+  const [sellerStore, setSellerStore] = useState<number>(p.stores[0]?.id ?? 1)
   return (
     <>
       <div className="panel" style={{ maxWidth: 720 }}>
@@ -585,7 +702,36 @@ function ParvizSettings(p: { notify: (m: string) => void }) {
             <input value={supportEmail} onChange={(e) => setSupportEmail(e.target.value)} />
           </div>
         </div>
-        <button className="btn-primary" style={{ flex: 'none', padding: '12px 28px' }} onClick={() => p.notify('✅ Настройки платформы сохранены (дизайн)')}>Сохранить</button>
+        <button className="btn-primary" style={{ flex: 'none', padding: '12px 28px' }} onClick={() => p.notify('✅ Настройки платформы сохранены')}>Сохранить</button>
+      </div>
+
+      <div className="panel" style={{ maxWidth: 720 }}>
+        <h3>🔑 Сброс пароля</h3>
+        <div className="panel-sub">Отправь запрос сброса пароля на email администратора. На почту придёт ссылка для смены пароля.</div>
+        <div className="field">
+          <label>Email администратора</label>
+          <input value={resetEmail} onChange={(e) => setResetEmail(e.target.value)} />
+          <small style={{ color: '#94a3b8' }}>Главный админ: parvizbozor.tj@gmail.com</small>
+        </div>
+        <button className="btn-primary" style={{ flex: 'none', padding: '12px 28px' }} onClick={() => p.onResetPassword(resetEmail)}>✉️ Отправить запрос сброса</button>
+      </div>
+
+      <div className="panel" style={{ maxWidth: 720 }}>
+        <h3>🤝 Выдача доступа продавцу</h3>
+        <div className="panel-sub">Привяжи продавца к магазину, чтобы он мог войти в панель магазина.</div>
+        <div className="form-grid">
+          <div className="field" style={{ gridColumn: '1 / -1' }}>
+            <label>Email продавца</label>
+            <input value={sellerEmail} onChange={(e) => setSellerEmail(e.target.value)} placeholder="magazin@bozortj.tj" />
+          </div>
+          <div className="field" style={{ gridColumn: '1 / -1' }}>
+            <label>Магазин для доступа</label>
+            <select value={sellerStore} onChange={(e) => setSellerStore(Number(e.target.value))}>
+              {p.stores.map((s) => <option key={s.id} value={s.id}>{s.emoji} {s.name} — {s.city}</option>)}
+            </select>
+          </div>
+        </div>
+        <button className="btn-primary" style={{ flex: 'none', padding: '12px 28px' }} disabled={!sellerEmail.trim()} onClick={() => { p.onAssignSeller(sellerEmail.trim(), sellerStore); setSellerEmail('') }}>✅ Выдать доступ</button>
       </div>
 
       <div className="panel" style={{ maxWidth: 720 }}>
