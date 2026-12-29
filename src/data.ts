@@ -9,6 +9,8 @@ export interface Product {
   category: string // slug категории
   storeId: number // магазин/услуга, который продаёт товар
   price: number
+  /** Своя стоимость доставки, сомони. 0 = по городу / по умолчанию магазина. */
+  deliveryPrice?: number
   discount: number // процент скидки, 0 = нет скидки
   discountEnd?: string
   stock: number
@@ -426,6 +428,37 @@ export const SEED_PRODUCTS: Product[] = [
 
 ]
 
+// Фото товаров: настоящие фотографии из коллекции public/catalog (открытые источники,
+// свободная лицензия) — работают и без интернета в приложении Windows/Android.
+// Если для товара фото нет, остаётся ссылка на Unsplash.
+const SEED_LOCAL_PHOTOS: Record<number, string[]> = {
+  1: ['elektronika/phone.webp', 'elektronika/phone-2.webp'],
+  2: ['elektronika/phone-2.webp', 'elektronika/phone-3.webp'],
+  3: ['elektronika/phone-3.webp', 'elektronika/phone.webp'],
+  4: ['elektronika/headphones-2.webp', 'elektronika/headphones.webp'],
+  5: ['elektronika/tv.webp'],
+  7: ['odezhda/sneakers-3.webp', 'odezhda/sneakers-2.webp'],
+  8: ['odezhda/jacket-2.webp', 'odezhda/jacket.webp'],
+  9: ['odezhda/jacket.webp'],
+  12: ['produkty/market.webp', 'produkty/fruits.webp'],
+  14: ['produkty/fruits.webp'],
+  16: ['dom/sofa.webp'],
+  18: ['krasota/perfume.webp', 'krasota/perfume-2.webp'],
+  20: ['deti/toys.webp', 'deti/toys-2.webp'],
+  21: ['odezhda/sneakers-2.webp'],
+  23: ['produkty/vegetables.webp'],
+  27: ['knigi/books.webp', 'knigi/books-2.webp'],
+  28: ['cveti/roses.webp', 'cveti/roses-2.webp'],
+}
+
+for (const product of SEED_PRODUCTS) {
+  const files = SEED_LOCAL_PHOTOS[product.id]
+  if (!files || !files.length) continue
+  product.image = `./catalog/${files[0]}`
+  product.images = files.map((f) => `./catalog/${f}`)
+}
+
+
 export const SEED_ORDERS: DemoOrder[] = [
   {
     id: 101, number: 1042, store_id: 1, customer: 'Акмал Каримов', phone: '+992 90 123 45 67', city: 'Душанбе',
@@ -522,6 +555,8 @@ export interface Store {
   joined: string
   platformIncome: number // доход платформы за месяц с этого магазина (подписка + комиссия), с.
   salesMonth: number // продажи магазина за месяц, с.
+  /** Доставка по умолчанию для новых товаров магазина, сомони (0 = по городу). */
+  deliveryPrice?: number
   // ---- Филиалы (появляются в этапе 3) ----
   /** null = головной магазин, иначе id головного. */
   parentId?: number | null

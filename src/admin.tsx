@@ -64,6 +64,8 @@ interface AdminProps {
   onSavePayment: (storeId: number, data: { bank: string; card: string; holder: string; phone: string; note: string }) => Promise<{ ok: boolean; error?: string }>
   /** Способы оплаты: при получении / онлайн-перевод. */
   onSavePaymentMethods: (storeId: number, cash: boolean, online: boolean) => Promise<{ ok: boolean; error?: string }>
+  /** Доставка по умолчанию для магазина (её получают новые товары). */
+  onSaveDeliveryPrice: (storeId: number, price: number) => Promise<{ ok: boolean; error?: string }>
   // ---- филиалы и склад (этап 3) ----
   headId: number
   stock: Record<number, Record<number, number>>
@@ -364,7 +366,15 @@ export default function Admin(props: AdminProps) {
         )}
 
         {page === 'delivery' && (
-          <DeliveryPage zones={zones} notify={props.notify} onUpdate={props.onUpdateZone} onAdd={props.onAddZone} onDelete={props.onDeleteZone} />
+          <DeliveryPage
+            zones={zones}
+            notify={props.notify}
+            onUpdate={props.onUpdateZone}
+            onAdd={props.onAddZone}
+            onDelete={props.onDeleteZone}
+            store={selectedStore || null}
+            onSaveDefaultDelivery={props.onSaveDeliveryPrice}
+          />
         )}
 
         {page === 'payments' && selectedStore && (
@@ -526,6 +536,11 @@ function ProductFormModal(p: {
   const [specsText, setSpecsText] = useState(() =>
     p.initial ? Object.entries(p.initial.specs).map(([k, v]) => `${k}: ${v}`).join('\n') : 'Экран: \nПамять: \nКамера: ',
   )
+  // Доставка: по умолчанию подставляем настройку магазина, продавец может поменять.
+  const storeDefaultDelivery = Number(p.chain.find((b) => b.id === p.defaultStoreId)?.deliveryPrice || 0)
+  const [delivery, setDelivery] = useState<string>(() =>
+    String(p.initial?.deliveryPrice ?? storeDefaultDelivery ?? 0),
+  )
   const [library, setLibrary] = useState(false)
   const [removedPhotos, setRemovedPhotos] = useState<string[]>([])
   const [error, setError] = useState('')
@@ -580,6 +595,7 @@ function ProductFormModal(p: {
         image: d.images[0] || d.image,
         specs,
         stock: totalStock,
+        deliveryPrice: Math.max(0, Number(delivery) || 0),
       },
       isNew,
       stockByBranch,
@@ -690,6 +706,21 @@ function ProductFormModal(p: {
             <div className="hint">
               Всего: <b>{Object.values(stockByBranch).reduce((sum, v) => sum + Math.max(0, Number(v) || 0), 0)} шт</b>.
               Где 0 — товар там покажет «Нет в наличии».
+            </div>
+          </div>
+          <div className="field">
+            <label>Доставка этого товара, сомони</label>
+            <input
+              type="number"
+              min={0}
+              placeholder="0 — как по городу"
+              value={delivery}
+              onChange={(e) => setDelivery(e.target.value)}
+            />
+            <div className="hint">
+              {storeDefaultDelivery > 0
+                ? `По умолчанию у магазина ${fmt(storeDefaultDelivery)} с. — можно поменять для этого товара.`
+                : '0 — доставка по цене города. Свою сумму задайте, если товар тяжёлый или везёте отдельно.'}
             </div>
           </div>
           <div className="field">
@@ -1197,13 +1228,44 @@ function PromosPage(p: {
 function DeliveryPage(p: {
   zones: Zone[]; notify: (m: string) => void
   onUpdate: (z: Zone) => void; onAdd: (z: Omit<Zone, 'id'>) => void; onDelete: (id: number) => void
+  store?: Store | null
+  onSaveDefaultDelivery?: (storeId: number, price: number) => Promise<{ ok: boolean; error?: string }>
 }) {
   const [city, setCity] = useState('')
   const [cost, setCost] = useState('')
   const [freeFrom, setFreeFrom] = useState('')
   const [days, setDays] = useState('2–3 дня')
+  const [defaultDelivery, setDefaultDelivery] = useState(String(p.store?.deliveryPrice || 0))
+  const [savingDefault, setSavingDefault] = useState(false)
   return (
     <>
+      <div className="panel">
+        <h3>Доставка моего магазина</h3>
+        <div className="panel-sub">
+          Эта сумма автоматически подставится в новый товар. У каждого товара её можно поменять —
+          в форме товара есть поле «Доставка».
+        </div>
+        <div style={{ display: 'flex', gap: 9, flexWrap: 'wrap', alignItems: 'flex-end', marginTop: 10 }}>
+          <div className="field" style={{ maxWidth: 220 }}>
+            <label>Доставка по умолчанию, сомони</label>
+            <input type="number" min={0} value={defaultDelivery} onChange={(e) => setDefaultDelivery(e.target.value)} />
+          </div>
+          <button
+            className="btn-add"
+            disabled={savingDefault || !p.store}
+            onClick={async () => {
+              if (!p.store || !p.onSaveDefaultDelivery) return
+              setSavingDefault(true)
+              const r = await p.onSaveDefaultDelivery(p.store.id, Math.max(0, Number(defaultDelivery) || 0))
+              setSavingDefault(false)
+              p.notify(r.ok ? '🚚 Стоимость доставки сохранена' : `⚠️ ${r.error || 'Не удалось сохранить'}`)
+            }}
+          >
+            {savingDefault ? 'Сохраняем…' : '💾 Сохранить'}
+          </button>
+        </div>
+        <div className="hint">0 — значит доставка считается по городу покупателя (таблица ниже).</div>
+      </div>
       <div className="panel">
         <h3>Города и стоимость доставки</h3>
         <div className="panel-sub">Эти цены покупатель увидит при оформлении. Изменения применяются сразу — проверь после сохранения в магазине.</div>
@@ -1972,7 +2034,7 @@ function PlanPage(p: { store: Store; headStore: Store; notify: (m: string) => vo
           <div className="subs-list">
             {subs.map((s) => (
               <div className="sub-row" key={s.id}>
-                <span className="sub-ic">{s.source === 'manual' ? '🪪' : '🧾'}</span>
+                <span className="sub-ic">{s.source === 'manual' ? '✍️' : '🧾'}</span>
                 <div className="sub-main">
                   <b>{s.planName || s.planCode} · {fmt(s.amount)} с. / {s.days} дн.</b>
                   <small>

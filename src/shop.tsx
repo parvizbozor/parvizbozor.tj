@@ -281,7 +281,10 @@ export default function Shop(props: ShopProps) {
 
   const cityZones = zones.length ? zones : DEFAULT_ZONES
   const zone = cityZones.find((z) => z.city === fCity)
-  const deliveryCost = zone ? (zone.freeFrom != null && subtotal - promoDiscount >= zone.freeFrom ? 0 : zone.cost) : 30
+  const zoneCost = zone ? (zone.freeFrom != null && subtotal - promoDiscount >= zone.freeFrom ? 0 : zone.cost) : 30
+  // Продавец может указать свою сумму доставки у товара — тогда она важнее цены по городу.
+  const productDelivery = cartItems.reduce((sum, x) => sum + Math.max(0, x.product.deliveryPrice || 0) * x.qty, 0)
+  const deliveryCost = productDelivery > 0 ? productDelivery : zoneCost
   const total = subtotal - promoDiscount + deliveryCost
 
   const selected = products.find((p) => p.id === selectedId) || null
@@ -621,6 +624,21 @@ export default function Shop(props: ShopProps) {
   }
 
   const payTotal = payOrder?.total ?? total
+  // Банки для перевода. У банка продавца сразу виден ЕГО номер карты, чтобы не гадать.
+  const payBankOptions = (() => {
+    const banks = [
+      { key: 'dcity', name: 'Dushanbe City' },
+      { key: 'amonat', name: 'Amonat Bank' },
+      { key: 'alif', name: 'Alif Bank' },
+      { key: 'eskhata', name: 'Eskhata' },
+    ]
+    const bankName = (sellerPay?.bank || '').toLowerCase()
+    const num = sellerPay?.card || sellerPay?.payPhone || ''
+    return banks.map((b) => ({
+      key: b.key,
+      label: num && bankName.includes(b.name.split(' ')[0].toLowerCase()) ? `${b.name} — ${num}` : b.name,
+    }))
+  })()
 
   const renderRow = (p: Product) => {
     const st = storeOf(p)
@@ -1135,7 +1153,7 @@ export default function Shop(props: ShopProps) {
                 <div className="sum-row"><span>Товары ({cartCount})</span><b>{fmt(subtotal)} с.</b></div>
                 {promoDiscount > 0 && <div className="sum-row"><span>Промокод {appliedPromo?.code}</span><span className="green">−{fmt(promoDiscount)} с.</span></div>}
                 <div className="sum-row">
-                  <span>Доставка в г. {fCity}</span>
+                  <span>{productDelivery > 0 ? 'Доставка по товарам' : `Доставка в г. ${fCity}`}</span>
                   {deliveryCost === 0 ? <span className="free">Бесплатно</span> : <b>{fmt(deliveryCost)} с.</b>}
                 </div>
                 {zone?.freeFrom != null && deliveryCost > 0 && (
@@ -1237,10 +1255,7 @@ export default function Shop(props: ShopProps) {
                 <div className="field" style={{ marginTop: 12 }}>
                   <label>Банк / способ перевода</label>
                   <select value={payMethod} onChange={(e) => setPayMethod(e.target.value as any)}>
-                    <option value="dcity">Dushanbe City (510022404)</option>
-                    <option value="amonat">Amanat Bank</option>
-                    <option value="alif">Alif Bank</option>
-                    <option value="eskhata">Eskhata</option>
+                    {payBankOptions.map((b) => <option key={b.key} value={b.key}>{b.label}</option>)}
                   </select>
                 </div>
                 <div className="field" style={{ marginTop: 12 }}>

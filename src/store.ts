@@ -1980,6 +1980,26 @@ export async function sellerAddSubcategory(
   return { ok: false, error: categoryErrorText(r?.error) }
 }
 
+/** ДД.ММ.ГГГГ / «—» / пусто → YYYY-MM-DD | null (RPC ждёт дату и падал на «—»). */
+export function isoDate(value?: string | null): string | null {
+  const t = String(value ?? '').trim()
+  if (!t || t === '—' || t === '-') return null
+  if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return t
+  const dmy = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(t)
+  if (dmy) return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`
+  const d = new Date(t)
+  return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10)
+}
+
+/** Стоимость доставки по умолчанию для магазина (её получают новые товары). */
+export async function setStoreDeliveryPrice(storeId: number, price: number): Promise<{ ok: boolean; error?: string }> {
+  if (!(LIVE && supabase)) return { ok: true }
+  const { error } = await supabase.rpc('seller_set_delivery_price', { p_store_id: storeId, p_price: Math.max(0, Number(price) || 0) })
+  if (error) return { ok: false, error: error.message }
+  bustCache('stores', 'chain', 'products:')
+  return { ok: true }
+}
+
 export async function adminUpdateStore(id: number, patch: Partial<Store>): Promise<void> {
   if (LIVE && supabase) {
     const cur = (await loadStores()).find((s) => s.id === id)
@@ -1988,10 +2008,12 @@ export async function adminUpdateStore(id: number, patch: Partial<Store>): Promi
       p_name: patch.name ?? cur.name, p_type: patch.type ?? cur.type, p_city: patch.city ?? cur.city, p_address: patch.address ?? cur.address,
       p_phone: patch.phone ?? cur.phone, p_owner: patch.owner ?? cur.owner, p_emoji: patch.emoji ?? cur.emoji, p_color: patch.color ?? cur.color,
       p_commission: patch.commission ?? cur.commission, p_plan_code: patch.plan ?? cur.plan, p_access: patch.access ?? cur.access,
-      p_paid_until: patch.paidUntil ?? cur.paidUntil, p_platform_income: patch.platformIncome ?? cur.platformIncome, p_sales_month: patch.salesMonth ?? cur.salesMonth,
+      p_paid_until: isoDate(patch.paidUntil ?? cur.paidUntil), p_platform_income: patch.platformIncome ?? cur.platformIncome, p_sales_month: patch.salesMonth ?? cur.salesMonth,
     })
-    if (!r) throw new Error('store_update_failed')
-    if (r.ok === false) throw new Error(r.error === 'forbidden' ? FORBIDDEN_HINT : (r.error || 'store_update_failed'))
+    if (!r) throw new Error('Не удалось сохранить магазин. Проверьте интернет и попробуйте ещё раз.')
+    if (r.ok === false && r.error) {
+      throw new Error(r.error === 'forbidden' ? FORBIDDEN_HINT : 'Не удалось сохранить магазин. Попробуйте ещё раз.')
+    }
     bustCache('stores', 'chain')
   }
 }

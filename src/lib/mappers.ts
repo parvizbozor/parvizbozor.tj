@@ -186,6 +186,7 @@ export function toStore(row: Row, plans: Map<string, number> = new Map()): Store
     joined: toDateDMY(row.joined ?? row.created_at, '—'),
     platformIncome: num(row.platform_income ?? row.platformIncome),
     salesMonth: num(row.sales_month ?? row.salesMonth),
+    deliveryPrice: num(row.delivery_price ?? row.deliveryPrice),
     // Филиалы (этап 3): головной магазин → parentId = null.
     parentId: row.parent_id === null || row.parent_id === undefined ? null : num(row.parent_id),
     isBranch: bool(row.is_branch),
@@ -214,6 +215,7 @@ export function toProduct(row: Row): Product {
     category: text(row.category),
     storeId: num(row.store_id ?? row.storeId),
     price: num(row.price),
+    deliveryPrice: num(row.delivery_price ?? row.deliveryPrice),
     discount: num(row.discount),
     discountEnd: row.discount_end ? toDateDMY(row.discount_end) : (row.discountEnd ? String(row.discountEnd) : undefined),
     stock: num(row.stock),
