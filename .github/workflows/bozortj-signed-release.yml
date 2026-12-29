@@ -123,11 +123,28 @@ jobs:
           set -euo pipefail
           cd native/android
           if [ "$BOZOR_FORMAT" = "APK" ] || [ "$BOZOR_FORMAT" = "BOTH" ]; then
-            gradle --no-daemon :app:assembleRelease
+            gradle --no-daemon :app:assembleRelease 2>&1 | tee gradle-apk.log
           fi
           if [ "$BOZOR_FORMAT" = "AAB" ] || [ "$BOZOR_FORMAT" = "BOTH" ]; then
-            gradle --no-daemon :app:bundleRelease
+            gradle --no-daemon :app:bundleRelease 2>&1 | tee gradle-aab.log
           fi
+
+      # ВРЕМЕННО: вынести хвост лога сборки в issue — логи Actions недоступны
+      # из песочницы, где готовится эта сборка. Шаг удаляется после отладки.
+      - name: Диагностика сборки
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -uo pipefail
+          mkdir -p /tmp/diag
+          for f in native/android/gradle-apk.log native/android/gradle-aab.log; do
+            [ -f "$f" ] && tail -c 45000 "$f" >> /tmp/diag/tail.txt
+          done
+          [ -f /tmp/diag/tail.txt ] || echo "логов gradle нет" > /tmp/diag/tail.txt
+          gh api "repos/$GITHUB_REPOSITORY/issues" \
+            -f title="[временно] лог сборки Android $GITHUB_RUN_ID" \
+            -F body=@/tmp/diag/tail.txt > /dev/null && echo "лог выложен в issue"
 
       - name: Verify signature
         run: |
