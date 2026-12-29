@@ -2043,6 +2043,36 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('чек: покупателю видно, если ушло на другой номер', /payResult === 'mismatch'/.test(shop29))
 }
 
+// 30. Оплата ищет заказ по id, а не по номеру (номер 1001 ≠ id 16).
+{
+  const store30 = readRel('src/store.ts')
+  const shop30 = readRel('src/shop.tsx')
+  const mig30 = readRel('supabase/migrations/030_payment_by_id_or_number.sql')
+
+  check(
+    'оплата: заказ отдаёт id вместе с номером',
+    /id\?: number/.test(store30) && /number: data\.number, id: Number\(\(data as any\)\.id/.test(store30),
+  )
+  check(
+    'оплата: чек уходит на id заказа',
+    /const \[lastOrderId, setLastOrderId\]/.test(shop30) && /setLastOrderId\(res\.id/.test(shop30) && /store\.submitPayment\(\s*payOrderId/.test(shop30),
+  )
+  check(
+    'оплата: без id заказа не молчим, а подсказываем',
+    /Заказ не найден — откройте «Статус заказа»/.test(shop30),
+  )
+  check(
+    'оплата: база находит заказ по id или номеру',
+    /create or replace function public\.order_by_id_or_number/.test(mig30) &&
+      /where o\.id = p_value or o\.number = p_value/.test(mig30) &&
+      /v_order := public\.order_by_id_or_number\(p_order_id\)/.test(mig30),
+  )
+  check(
+    'оплата: чек по номеру заказа тоже открывается',
+    /create or replace function public\.get_order_receipt/.test(mig30) && /public\.order_by_id_or_number\(p_order_id\)/.test(mig30),
+  )
+}
+
 // ============ Итог ============
 
 console.log(`\n${failed === 0 ? '✅' : '❌'} Проверок пройдено: ${passed}, провалено: ${failed}`)

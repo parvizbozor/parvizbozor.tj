@@ -47,7 +47,7 @@ interface ShopProps {
   onSetCartQty: (id: number, qty: number) => void
   onClearCart: () => void
   onToggleFav: (id: number) => void
-  onCreateOrder: (p: NewOrderPayload) => Promise<{ ok: boolean; number: number; paymentCode?: string; error?: string }>
+  onCreateOrder: (p: NewOrderPayload) => Promise<{ ok: boolean; number: number; id?: number; paymentCode?: string; error?: string }>
   notify: (msg: string) => void
   onRefresh: () => void | Promise<void>
 }
@@ -139,6 +139,8 @@ export default function Shop(props: ShopProps) {
   const [fPayment, setFPayment] = useState<'cash' | 'online_pending'>('cash')
   const [formError, setFormError] = useState('')
   const [lastOrderNumber, setLastOrderNumber] = useState<number | null>(null)
+  /** id строки заказа в базе — именно он нужен оплате (номер заказа ≠ id). */
+  const [lastOrderId, setLastOrderId] = useState<number | null>(null)
   const [payMethod, setPayMethod] = useState<'dcity' | 'amonat' | 'alif' | 'eskhata'>('dcity')
   const [payReceiptText, setPayReceiptText] = useState('')
   const [payAmount, setPayAmount] = useState('')
@@ -478,6 +480,7 @@ export default function Shop(props: ShopProps) {
         return
       }
       setLastOrderNumber(res.number)
+      setLastOrderId(res.id && res.id > 0 ? res.id : res.number)
       props.onClearCart()
       setAppliedPromo(null)
       setPromoInput('')
@@ -497,7 +500,11 @@ export default function Shop(props: ShopProps) {
   }
 
   async function submitPayment() {
-    if (!lastOrderNumber) return
+    const payOrderId = lastOrderId || lastOrderNumber
+    if (!payOrderId) {
+      props.notify('⚠️ Заказ не найден — откройте «Статус заказа» и попробуйте снова')
+      return
+    }
     if (!payReceiptText.trim() && !payFile && !payPhoto) {
       props.notify('⚠️ Пришлите текст перевода или фото чека')
       return
@@ -509,7 +516,7 @@ export default function Shop(props: ShopProps) {
       if (payPhoto) receiptUrl = await store.uploadOrderReceipt(payStoreInfo?.id || 0, payPhoto)
 
       const res = await store.submitPayment(
-        lastOrderNumber,
+        payOrderId,
         payReceiptText,
         payAmount ? Number(payAmount) : undefined,
         payMethod,
