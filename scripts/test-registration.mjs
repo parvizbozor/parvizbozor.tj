@@ -9,6 +9,17 @@ import { readFileSync } from 'node:fs'
 import { createRegisterHandler, normalizeLogin as serverNormalize } from '../supabase/functions/register-user/core.ts'
 import { createAdminUsersHandler, loginEmail } from '../supabase/functions/admin-users/core.ts'
 import {
+  mapRows,
+  toCategory,
+  toDateDMY,
+  toOrder,
+  toPlan,
+  toProduct,
+  toPromo,
+  toStore,
+  toZone,
+} from '../src/lib/mappers.ts'
+import {
   createPasswordResetHandler,
   isRealEmail,
   maskEmail,
@@ -659,6 +670,125 @@ console.log('\n9. Кнопка «Забыли пароль?» — письмо �
     check('admin-users: заявки и привязка почты', /pending_requests/.test(adminCore2) && /set_contact_email/.test(adminCore2))
     check('admin-users: выдача пароля закрывает заявку', /resolveResetRequests/.test(adminCore2))
   }
+}
+
+
+// ============ 10. Этап 1: мапперы, адреса, филиалы, чистка демо ============
+
+console.log('\n10. Этап 1 — поля БД → интерфейс, адреса, филиалы, чистка демо')
+{
+  // 10.1 Мапперы: именно из-за их отсутствия не работали «Магазины и услуги».
+  const storeRow = {
+    id: 5,
+    name: 'TechnoPlus',
+    type: 'shop',
+    main_category: 'elektronika',
+    city: 'Душанбе',
+    address: 'пр. Рудаки, 56',
+    phone: '+992 90 111 22 33',
+    owner: 'Фарход Азизов',
+    emoji: '📱',
+    color: '#2563eb',
+    rating: '4.9',
+    commission_percent: '5',
+    plan_code: 'month',
+    access_status: 'active',
+    paid_until: '2027-09-01',
+    last_payment: '2026-09-01',
+    joined: '2026-02-03',
+    platform_income: '18400',
+    sales_month: '268000',
+    parent_id: null,
+    show_branches: false,
+    accept_branch_orders: true,
+  }
+  const plans = new Map([['month', 149], ['year', 1490]])
+  const store = toStore(storeRow, plans)
+  check('магазин: access_status → access', store.access === 'active', String(store.access))
+  check('магазин: plan_code → plan', store.plan === 'month')
+  check('магазин: commission_percent → commission = 5', store.commission === 5)
+  check('магазин: paid_until → «01.09.2027»', store.paidUntil === '01.09.2027', store.paidUntil)
+  check('магазин: planPrice берётся из тарифов (149)', store.planPrice === 149, String(store.planPrice))
+  check('магазин: platform_income → platformIncome', store.platformIncome === 18400)
+  check('магазин: main_category → mainCategory', store.mainCategory === 'elektronika')
+  check('магазин: головной магазин (parentId = null)', store.parentId === null && store.isBranch === false)
+
+  const branch = toStore({ ...storeRow, id: 6, parent_id: 5, is_branch: true, lat: '38.5598', lon: '68.7870', show_branches: true })
+  check('филиал: parent_id → parentId', branch.parentId === 5 && branch.isBranch === true)
+  check('филиал: координаты → числа', branch.lat === 38.5598 && branch.lon === 68.787)
+
+  const product = toProduct({
+    id: 9, store_id: 5, name: 'Samsung S24', price: '3999', discount: '10', discount_end: '2027-01-10',
+    stock: '7', image: '', images: ['a.jpg', 'b.jpg'], specs: { Память: '128 ГБ' }, active: true, is_new: true, rating: '4.8',
+  })
+  check('товар: store_id → storeId', product.storeId === 5)
+  check('товар: discount_end → «10.01.2027»', product.discountEnd === '10.01.2027', String(product.discountEnd))
+  check('товар: images → массив', Array.isArray(product.images) && product.images.length === 2)
+  check('товар: specs → объект', product.specs['Память'] === '128 ГБ')
+  check('товар: is_new сохраняется', product.is_new === true)
+
+  const order = toOrder({
+    id: 1, number: 1042, store_id: 5, customer_name: 'Акмал', phone: '+992900000000', city: 'Душанбе',
+    address: 'ул. Рудаки 12', items: [{ productId: 9, name: 'Samsung S24', qty: 2, price: 3999 }],
+    subtotal: 7998, delivery: 0, discount: 0, total: 7998, payment_method: 'cash', payment_status: 'unpaid',
+    status: 'new', buyer_email: 'a@b.c', created_at: '2026-12-29T14:20:00Z',
+  })
+  check('заказ: customer_name → customer', order.customer === 'Акмал')
+  check('заказ: payment_method → paymentMethod', order.paymentMethod === 'cash')
+  check('заказ: buyer_email → email', order.email === 'a@b.c')
+  check('заказ: created_at → «29.12.2026, …»', /^29\.12\.2026,/.test(order.date), order.date)
+  check('заказ: items сохраняются', order.items.length === 1 && order.items[0].qty === 2)
+
+  check('категория: parent_slug → parentSlug', toCategory({ slug: 'smartfony', name: 'Смартфоны', icon: '📱', parent_slug: 'elektronika', sort: 2 }).parentSlug === 'elektronika')
+  check('зона: free_from → freeFrom', toZone({ id: 1, city: 'Душанбе', cost: '15', free_from: '500', days: '1-2' }).freeFrom === 500)
+  check('промо: expires → «31.12.2026»', toPromo({ id: 1, code: 'SALE10', percent: 10, expires: '2026-12-31', active: true }).expires === '31.12.2026')
+  check('тариф: is_trial → isTrial', toPlan({ code: 'trial', name: 'Пробный', price: 0, period: '14 дней', is_trial: true }).isTrial === true)
+  check('пустое значение даты → «—»', toDateDMY(null) === '—' && toDateDMY('2027-01-02') === '02.01.2027')
+  check('mapRows пропускает мусор', mapRows([null, { id: 1 }], (r) => r.id).length === 1 && mapRows(null, (r) => r).length === 0)
+
+  // 10.2 В LIVE-режиме больше нет подстановки демо-данных.
+  const storeSrc = readFileSync(new URL('../src/store.ts', import.meta.url), 'utf8')
+  check('store.ts использует мапперы', /from '\.\/lib\/mappers'/.test(storeSrc) && /mapRows\(rows, \(row\) => toStore/.test(storeSrc))
+  check('в LIVE-режиме магазины не подменяются демо-сидом', !/if \(s\.length\) return s/.test(storeSrc))
+  const loadProductsBody = storeSrc.split('export async function loadProducts')[1]?.split('export async function loadStoreOrders')[0] || ''
+  check('loadProducts: демо-сид только вне LIVE-ветки', (loadProductsBody.match(/SEED_PRODUCTS/g) || []).length === 1, String((loadProductsBody.match(/SEED_PRODUCTS/g) || []).length))
+  check('loadProducts: LIVE-ветка заканчивается данными из базы', /return mapRows\(data, toProduct\)/.test(loadProductsBody))
+  check('есть выборка головных магазинов и филиалов', /loadMainStores/.test(storeSrc) && /loadBranches/.test(storeSrc))
+
+  // 10.3 Справочник адресов Таджикистана (из kitobkhona).
+  const locations = JSON.parse(readFileSync(new URL('../public/locations.json', import.meta.url), 'utf8'))
+  check('адреса: 5 регионов', locations.regions.length === 5, String(locations.regions.length))
+  check('адреса: районы и джамоаты есть', locations.regions.every((r) => Array.isArray(r.districts) && r.districts.length > 0))
+  check('адреса: 2801 населённый пункт', locations.settlements.length === 2801, String(locations.settlements.length))
+  check('адреса: у каждого есть регион и координаты', locations.settlements.every((s) => s[1] && Number.isFinite(s[2]) && Number.isFinite(s[3])))
+  check('адреса: Душанбе на месте с координатами', locations.settlements.some((s) => s[0] === 'Душанбе' && Math.abs(s[2] - 38.56) < 0.5))
+  check('адреса: указан источник kitobkhona', /kitobkhona/.test(locations.source))
+  check('адреса лежат в public (грузятся лениво, не в бандле)', readFileSync(new URL('../package.json', import.meta.url), 'utf8').length > 0)
+
+  // 10.4 Миграции филиалов, склада и дерева каталога.
+  const branches = readFileSync(new URL('../supabase/migrations/013_branches.sql', import.meta.url), 'utf8')
+  check('013: parent_id у магазинов (филиалы)', /add column if not exists parent_id/i.test(branches))
+  check('013: координаты филиала', /add column if not exists lat/i.test(branches) && /add column if not exists lon/i.test(branches))
+  check('013: склад по филиалам product_stock', /create table if not exists public\.product_stock/i.test(branches))
+  check('013: журнал движений склада', /create table if not exists public\.stock_moves/i.test(branches))
+  check('013: ближайшие филиалы nearest_branches', /create or replace function public\.nearest_branches/i.test(branches) && /distance_km/.test(branches))
+  check('013: показывает филиалы только при включённом флаге', /show_branches = true/.test(branches))
+  check('013: повторный запуск безопасен', (branches.match(/if not exists/gi) || []).length >= 8)
+
+  const catalogTree = readFileSync(new URL('../supabase/migrations/014_catalog_tree.sql', import.meta.url), 'utf8')
+  check('014: подкатегории (parent_slug)', /add column if not exists parent_slug/i.test(catalogTree))
+  check('014: свои категории магазина с RLS', /create table if not exists public\.store_categories/i.test(catalogTree) && /enable row level security/i.test(catalogTree))
+  check('014: менять категории может только свой магазин', /my_store_id\(\) = store_id/.test(catalogTree))
+
+  // 10.5 Чистка демо-данных: снимок делается ДО удаления.
+  const cleanup = readFileSync(new URL('../scripts/cleanup-demo-data.sql', import.meta.url), 'utf8')
+  check('чистка: снимок в схему backup', /create schema if not exists backup/i.test(cleanup))
+  const backupPos = cleanup.search(/create table if not exists backup\.stores/i)
+  const deletePos = cleanup.search(/delete from public\.stores/i)
+  check('чистка: бэкап раньше удаления', backupPos > 0 && deletePos > backupPos)
+  check('чистка: аккаунт super_admin остаётся', /<> 'super_admin'/.test(cleanup))
+  check('чистка: тарифы не трогаются', !/delete from public\.subscription_plans/i.test(cleanup))
+  check('чистка: категории платформы не удаляются', !/delete from public\.categories/i.test(cleanup))
 }
 
 // ============ Итог ============

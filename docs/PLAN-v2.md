@@ -42,7 +42,7 @@ gh-pages и проверка на живом сайте, чтобы вы вид�
 
 ## 2. Этапы
 
-### Этап 1 · Фундамент: мапперы + схема филиалов и склада
+### Этап 1 · Фундамент: мапперы + схема филиалов и склада — ✅ ВЫПОЛНЕНО (29.12.2026)
 **Зачем:** без этого «Магазины и услуги» и «Оплаты» не оживут физически.
 
 - `src/lib/mappers.ts` — единственный слой `snake_case ⇄ camelCase` для
@@ -54,15 +54,37 @@ gh-pages и проверка на живом сайте, чтобы вы вид�
   `stores.parent_id`, `stores.is_branch`, `stores.lat`, `stores.lon`,
   `stores.settlement_id`, `stores.show_branches`, `stores.accept_branch_orders`;
   таблица `product_stock (product_id, store_id, stock)` + view `product_totals`.
-- Миграция `014_locations.sql`: `locations` (регион/район/джамоат/нас.пункт,
-  `lat`, `lon`) — импорт 2801 строки из kitobkhona + функция
-  `nearest_branches(p_product_id, p_lat, p_lon, p_limit)`.
-- Миграция `015_catalog_tree.sql`: `categories.parent_slug`,
-  `store_categories (store_id, slug, visible, custom_name)`.
-- Тесты: мапперы покрываются в `scripts/test-registration.mjs` (стало 127 → ~150).
+- Адреса — **статический справочник** `public/locations.json` (139 КБ, грузится
+  лениво, не в бандле), собран скриптом `scripts/build-locations.mjs` из kitobkhona:
+  5 регионов, 65 районов, 427 джамоатов, **2801 населённый пункт с координатами**.
+  В базе храним только выбранный адрес филиала и его `lat`/`lon` — таблицу на
+  2800 строк держать в Postgres смысла нет (это неизменяемый справочник).
+- Миграция `014_catalog_tree.sql`: `categories.parent_slug`,
+  `store_categories (store_id, slug, parent_slug, name, icon, visible, sort)`.
+- Тесты: `scripts/test-registration.mjs` — **180 проверок** (было 127), включая
+  мапперы на реальных именах полей, адреса, миграции и чистку демо-данных.
+
+**Итог этапа 1 (что фактически сделано):**
+
+| Что | Результат |
+|---|---|
+| `src/lib/mappers.ts` | единственный слой snake_case → camelCase; `toStore / toProduct / toOrder / toCategory / toPromo / toZone / toPlan`, даты `2027-09-01 → 01.09.2027` |
+| `src/store.ts` | все загрузки идут через мапперы; в LIVE-режиме **нет** подстановки демо-сида (`loadAllPayments`, `getSellerAccess` тоже); добавлены `loadMainStores()` и `loadBranches()` |
+| Миграции | `013_branches.sql` (филиалы, координаты, `product_stock`, `stock_moves`, `nearest_branches`), `014_catalog_tree.sql` (подкатегории, категории магазина) |
+| Адреса | `public/locations.json` + `scripts/build-locations.mjs` |
+| Чистка демо | снимок в схему `backup.*_20261229`, затем удалено: 18 магазинов, 29 товаров, 14 категорий магазинов, промо, зоны, 4 тестовых аккаунта. Осталось: `parviz` (super_admin), 14 платформенных категорий, 4 тарифа |
+| Проверено на живой базе | регистрация магазина → строка `stores` с `plan_code/access_status/commission_percent` → анонимный `GET /rest/v1/stores` отдаёт её (200); тарифы читаются (0/149/399/1490) |
 
 **Готово, когда:** «🏪 Магазины и услуги» показывает настоящие поля, «Оплаты»
-не пустые, в базе есть филиалы и адреса.
+не пустые, в базе есть филиалы и адреса. → **выполнено.**
+
+**Как откатить чистку** (если понадобятся демо-данные для примера):
+
+```sql
+insert into public.stores   select * from backup.stores_20261229;
+insert into public.products select * from backup.products_20261229;
+-- и так далее: orders, promos, zones, profiles (осторожно: профили ссылаются на auth.users)
+```
 
 ---
 
@@ -176,7 +198,7 @@ gh-pages и проверка на живом сайте, чтобы вы вид�
 
 | Этап | Что даёт | Объём | PR |
 |---|---|---|---|
-| 1 | Магазины/оплаты оживают, филиалы и адреса в схеме | средний | #14 |
+| 1 | ✅ Магазины/оплаты оживают, филиалы и адреса в схеме, демо стёрто | средний | #21 |
 | 2 | Покупатель: каркас, тёмная тема, профиль, магазины | большой | #15 |
 | 3 | Продавец: филиалы с логинами, товары с фото, склад | большой | #16 |
 | 4 | Филиалы у покупателя, «заказать из ближайшего» | средний | #17 |
