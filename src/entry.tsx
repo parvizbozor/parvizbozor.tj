@@ -9,6 +9,7 @@
 // ссылке parviz.html, по адресу index.html?admin=1 или пятью быстрыми нажатиями
 // по логотипу BozorTJ.
 import { useEffect, useRef, useState } from 'react'
+import { PRIVACY_URL, TERMS_URL } from './lib/legal'
 import { createRoot } from 'react-dom/client'
 import { hideBoot } from './lib/boot'
 import './index.css'
@@ -179,6 +180,10 @@ function Entry() {
       <DesktopDownload compact />
       <div className="pick-foot">
         BozorTJ · маркетплейс Таджикистана · выбор запоминается, поменять можно здесь
+      </div>
+      <div className="pick-foot" style={{ display: 'flex', gap: 14, justifyContent: 'center', flexWrap: 'wrap', paddingBottom: 18 }}>
+        <a href={PRIVACY_URL} style={{ color: '#1d4ed8', fontWeight: 700 }}>Политика конфиденциальности</a>
+        <a href={TERMS_URL} style={{ color: '#1d4ed8', fontWeight: 700 }}>Пользовательское соглашение</a>
       </div>
     </div>
   )
