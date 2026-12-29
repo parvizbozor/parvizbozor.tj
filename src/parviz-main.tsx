@@ -1,6 +1,7 @@
 // Самостоятельная программа BozorTJ · Админ Парвиз (parviz)
 import { useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { hideBoot } from './lib/boot'
 import './index.css'
 import './sea-theme.css'
 import './program.css'
@@ -197,3 +198,4 @@ export default function ParvizApp() {
 initTheme()
 
 createRoot(document.getElementById('root')!).render(<ParvizApp />)
+hideBoot()

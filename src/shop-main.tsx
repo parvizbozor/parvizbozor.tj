@@ -2,6 +2,7 @@
 import { Icon } from './icons'
 import { useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { hideBoot } from './lib/boot'
 import './index.css'
 import './sea-theme.css'
 import './shop-sea.css'
@@ -161,3 +162,4 @@ export default function ShopApp() {
 }
 
 createRoot(document.getElementById('root')!).render(<ShopApp />)
+hideBoot()

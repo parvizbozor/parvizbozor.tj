@@ -85,17 +85,17 @@ to{opacity:1;transform:translateY(0)}
 .benefit-row div{text-align:center;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);box-shadow:var(--shadow-sm);background:#ffffffad;border:1px solid #ffffffbf;border-radius:14px;flex-direction:column;flex:1;align-items:center;gap:2px;padding:8px 4px 7px;display:flex}
 .benefit-row .bi{font-size:17px}
 .benefit-row span{color:#334155;font-size:10px;font-weight:800;line-height:1.2}
-.cat-row{scrollbar-width:none;gap:7px;padding:11px 13px 2px;display:flex;overflow-x:auto}
-.cat-row::-webkit-scrollbar{display:none}
+.cat-chips{scrollbar-width:none;gap:7px;padding:11px 13px 2px;display:flex;overflow-x:auto}
+.cat-chips::-webkit-scrollbar{display:none}
 .cat-chip{background:0 0;border:0;flex-direction:column;flex:none;align-items:center;gap:4px;width:66px;display:flex}
 .cat-chip .cat-ic{-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);width:48px;height:48px;box-shadow:var(--shadow-sm);background:#ffffffbf;border:1px solid #fffc;border-radius:16px;place-items:center;font-size:22px;transition:all .18s;display:grid}
-.cat-row .cat-chip:nth-child(2) .cat-ic{background:linear-gradient(140deg,#dbeafef2,#bfdbfebf)}
-.cat-row .cat-chip:nth-child(3) .cat-ic{background:linear-gradient(140deg,#ffedd5f2,#fed7aabf)}
-.cat-row .cat-chip:nth-child(4) .cat-ic{background:linear-gradient(140deg,#dcfce7f2,#bbf7d0bf)}
-.cat-row .cat-chip:nth-child(5) .cat-ic{background:linear-gradient(140deg,#fef3c7f2,#fde68ab3)}
-.cat-row .cat-chip:nth-child(6) .cat-ic{background:linear-gradient(140deg,#fce7f3f2,#fbcfe8bf)}
-.cat-row .cat-chip:nth-child(7) .cat-ic{background:linear-gradient(140deg,#cffafef2,#a5f3fcb3)}
-.cat-row .cat-chip:nth-child(8) .cat-ic{background:linear-gradient(140deg,#ede9fef2,#ddd6febf)}
+.cat-chips .cat-chip:nth-child(2) .cat-ic{background:linear-gradient(140deg,#dbeafef2,#bfdbfebf)}
+.cat-chips .cat-chip:nth-child(3) .cat-ic{background:linear-gradient(140deg,#ffedd5f2,#fed7aabf)}
+.cat-chips .cat-chip:nth-child(4) .cat-ic{background:linear-gradient(140deg,#dcfce7f2,#bbf7d0bf)}
+.cat-chips .cat-chip:nth-child(5) .cat-ic{background:linear-gradient(140deg,#fef3c7f2,#fde68ab3)}
+.cat-chips .cat-chip:nth-child(6) .cat-ic{background:linear-gradient(140deg,#fce7f3f2,#fbcfe8bf)}
+.cat-chips .cat-chip:nth-child(7) .cat-ic{background:linear-gradient(140deg,#cffafef2,#a5f3fcb3)}
+.cat-chips .cat-chip:nth-child(8) .cat-ic{background:linear-gradient(140deg,#ede9fef2,#ddd6febf)}
 .cat-chip span{color:#475569;text-align:center;font-size:10px;font-weight:700;line-height:1.15}
 .cat-chip:hover .cat-ic{transform:translateY(-2px)}
 .cat-chip.on .cat-ic{background:var(--grad);border-color:#0000;box-shadow:0 8px 18px #7c3aed66}
@@ -372,12 +372,12 @@ table.tbl{border-collapse:collapse;width:100%;font-size:13px}
 @keyframes shine{60%,to{left:130%}
 }
 .deal-card:hover{box-shadow:var(--shadow-md);transform:translateY(-2px)}
-.cat-row .cat-chip:nth-child(9) .cat-ic{background:linear-gradient(140deg,#e2e8f0f2,#cbd5e1bf)}
-.cat-row .cat-chip:nth-child(10) .cat-ic{background:linear-gradient(140deg,#d1fae5f2,#a7f3d0bf)}
-.cat-row .cat-chip:nth-child(11) .cat-ic{background:linear-gradient(140deg,#ffedd5f2,#fed7aabf)}
-.cat-row .cat-chip:nth-child(12) .cat-ic{background:linear-gradient(140deg,#e0f2fef2,#bae6fdbf)}
-.cat-row .cat-chip:nth-child(13) .cat-ic{background:linear-gradient(140deg,#fef9c3f2,#fef08ab3)}
-.cat-row .cat-chip:nth-child(14) .cat-ic{background:linear-gradient(140deg,#ffe4e6f2,#fecdd3bf)}
+.cat-chips .cat-chip:nth-child(9) .cat-ic{background:linear-gradient(140deg,#e2e8f0f2,#cbd5e1bf)}
+.cat-chips .cat-chip:nth-child(10) .cat-ic{background:linear-gradient(140deg,#d1fae5f2,#a7f3d0bf)}
+.cat-chips .cat-chip:nth-child(11) .cat-ic{background:linear-gradient(140deg,#ffedd5f2,#fed7aabf)}
+.cat-chips .cat-chip:nth-child(12) .cat-ic{background:linear-gradient(140deg,#e0f2fef2,#bae6fdbf)}
+.cat-chips .cat-chip:nth-child(13) .cat-ic{background:linear-gradient(140deg,#fef9c3f2,#fef08ab3)}
+.cat-chips .cat-chip:nth-child(14) .cat-ic{background:linear-gradient(140deg,#ffe4e6f2,#fecdd3bf)}
 .catalog-grid{grid-template-columns:repeat(3,1fr);gap:8px;padding:2px 13px 12px;display:grid}
 .catalog-tile{cursor:pointer;background:var(--glass);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:var(--shadow-sm);border:1px solid #ffffffd9;border-radius:18px;flex-direction:column;align-items:center;gap:4px;padding:13px 6px 10px;transition:transform .16s,box-shadow .16s;animation:.3s both fadeUp;display:flex}
 .catalog-tile:hover{box-shadow:var(--shadow-md);transform:translateY(-2px)}
@@ -688,7 +688,7 @@ to{background-position:-40% 0}
 .branch-mini b{font-size:12.5px}
 .branch-mini small{color:var(--gray);font-size:11px}
 .cat-group{border:1px solid var(--line);background:var(--card);border-radius:16px;margin-bottom:10px;padding:6px 10px}
-.cat-row{border-bottom:1px solid var(--line);align-items:center;gap:9px;padding:8px 4px;display:flex}
+.cat-row{border-bottom:1px solid var(--line);align-items:center;gap:9px;padding:8px 4px;display:flex;overflow:visible;min-width:0}
 .cat-row:last-child{border-bottom:0}
 .cat-row.child{background:#94a3b80d;padding-left:26px}
 .cat-row.off{opacity:.55}
@@ -697,8 +697,10 @@ to{background-position:-40% 0}
 .cat-row-main b{font-size:13px;font-weight:850}
 .cat-row-main small{color:var(--gray);font-size:11px}
 .cat-list{flex-direction:column;display:flex}
-.cat-grid{grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:9px;display:grid}
-.cat-chip-card{border:1px solid var(--line);background:var(--card);border-radius:14px;align-items:center;gap:7px;padding:9px 10px;display:flex}
+.cat-grid{grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:9px;display:grid}
+.cat-chip-card{border:1px solid var(--line);background:var(--card);border-radius:14px;align-items:center;gap:8px;padding:10px 11px;display:flex;flex-wrap:wrap;min-width:0}
+.cat-chip-card .act-btn{flex:1 0 100%;justify-content:center}
+.cat-chip-card b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cat-chip-card b{flex:1;font-size:12.5px;font-weight:850}
 .cat-chip-card small{display:none}
 .cat-chip-card.off{opacity:.55}

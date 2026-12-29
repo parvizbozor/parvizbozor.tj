@@ -532,6 +532,80 @@ export async function saveStoreSettings(
   return { ok: true, storeId }
 }
 
+/**
+ * Реквизиты магазина для покупателей: куда переводить деньги за заказ.
+ * Заполняет продавец в настройках, видит покупатель на экране оплаты.
+ */
+export interface StorePaymentDetails {
+  storeId: number
+  name: string
+  city: string
+  address: string
+  phone: string
+  bank: string
+  card: string
+  holder: string
+  payPhone: string
+  note: string
+}
+
+const DEMO_STORE_PAYMENT: Record<number, StorePaymentDetails> = {}
+
+export async function loadStorePayment(storeId: number): Promise<StorePaymentDetails | null> {
+  if (!storeId) return null
+  if (LIVE && supabase) {
+    const r = await rpc<Record<string, unknown>>('get_store_payment', { p_store_id: storeId })
+    if (!r) return null
+    return {
+      storeId: Number(r.store_id ?? storeId),
+      name: String(r.name ?? ''),
+      city: String(r.city ?? ''),
+      address: String(r.address ?? ''),
+      phone: String(r.phone ?? ''),
+      bank: String(r.bank ?? ''),
+      card: String(r.card ?? ''),
+      holder: String(r.holder ?? ''),
+      payPhone: String(r.pay_phone ?? ''),
+      note: String(r.note ?? ''),
+    }
+  }
+  return DEMO_STORE_PAYMENT[storeId] || null
+}
+
+export async function saveStorePaymentDetails(input: {
+  storeId: number
+  bank?: string
+  card?: string
+  holder?: string
+  phone?: string
+  note?: string
+}): Promise<{ ok: boolean; error?: string }> {
+  if (!(LIVE && supabase)) {
+    DEMO_STORE_PAYMENT[input.storeId] = {
+      storeId: input.storeId, name: 'Магазин', city: '', address: '', phone: '',
+      bank: input.bank || '', card: input.card || '', holder: input.holder || '',
+      payPhone: input.phone || '', note: input.note || '',
+    }
+    return { ok: true }
+  }
+  const r = await rpc<{ ok?: boolean; error?: string }>('seller_save_payment_details', {
+    p_store_id: input.storeId,
+    p_bank: input.bank || '',
+    p_card: input.card || '',
+    p_holder: input.holder || '',
+    p_phone: input.phone || '',
+    p_note: input.note || '',
+  })
+  if (r?.ok) {
+    bustCache('stores', 'chain')
+    return { ok: true }
+  }
+  if (r?.error === 'empty_requisites') return { ok: false, error: 'Укажите номер карты или номер кошелька — иначе покупателю некуда платить.' }
+  if (r?.error === 'forbidden') return { ok: false, error: FORBIDDEN_HINT }
+  if (r?.error === 'no_store') return { ok: false, error: 'Сначала создайте магазин — реквизиты привязаны к нему.' }
+  return { ok: false, error: 'Не удалось сохранить реквизиты. Попробуйте ещё раз.' }
+}
+
 /** Филиалы головного магазина (без самого головного). */
 export async function loadBranchesOf(storeId: number): Promise<Store[]> {
   const chain = await loadMyChain()

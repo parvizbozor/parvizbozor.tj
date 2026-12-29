@@ -10,6 +10,7 @@
 // по логотипу BozorTJ.
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { hideBoot } from './lib/boot'
 import './index.css'
 import './sea-theme.css'
 import './program.css'
@@ -37,7 +38,7 @@ const CHOICES: { role: AppRole; ic: string; title: string; text: string }[] = [
 ]
 
 /** Сколько ждём перед автозапуском, чтобы успеть нажать «Сменить программу». */
-const AUTO_OPEN_DELAY = 1200
+const AUTO_OPEN_DELAY = 700
 
 function query(name: string): string {
   try {
@@ -90,6 +91,25 @@ function Entry() {
       taps.current = []
       setAdminVisible(true)
     }
+  }
+
+  // Автозапуск: показываем заставку «открываем программу», а не выбор роли —
+  // иначе экран выбора мигал на мгновение перед входом.
+  if (autoOpening && saved && !changing) {
+    return (
+      <div className="pick-wrap">
+        <div className="pick-head">
+          <img src="./bozortj-icon.png" alt="BozorTJ" onClick={tapLogo} style={{ cursor: 'pointer' }} />
+          <h1>Bozor<b>TJ</b></h1>
+          <p>Открываем программу «{roleTitle(saved)}»…</p>
+        </div>
+        <div className="boot-open"><span /></div>
+        <div className="pick-actions">
+          <button className="pick-ghost" onClick={change}>Сменить программу</button>
+        </div>
+        <div className="pick-foot">BozorTJ · маркетплейс Таджикистана</div>
+      </div>
+    )
   }
 
   const picked = CHOICES.find((c) => c.role === choice) || null
@@ -165,3 +185,4 @@ function Entry() {
 }
 
 createRoot(document.getElementById('root')!).render(<Entry />)
+hideBoot()
