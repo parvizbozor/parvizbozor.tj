@@ -122,15 +122,20 @@ export default function Shop(props: ShopProps) {
           setAccMsg({ type: 'err', text: 'Заполни все поля: имя, фамилия, телефон, логин и пароль.' }); setAccBusy(false); return
         }
         const r = await store.registerBuyer(aLogin.trim(), aPassword, `${aName.trim()} ${aSurname.trim()}`, aPhone.trim())
-        if (!r.ok) { setAccMsg({ type: 'err', text: 'Регистрация не прошла. Проверь логин и пароль.' }); setAccBusy(false); return }
+        if (!r.ok) { setAccMsg({ type: 'err', text: r.error || 'Регистрация не прошла. Попробуй ещё раз.' }); setAccBusy(false); return }
         const p = await store.getBuyerProfile()
-        if (p) { setBuyer(p); setFName(p.fullName.split(' ')[0] || p.fullName); setFPhone(p.phone); setFEmail(p.email) }
-        setAccMsg({ type: 'ok', text: '✅ Аккаунт создан! Теперь ты в своей учётке.' })
-        setAccMode('login')
+        if (p) {
+          setBuyer(p); setFName(p.fullName.split(' ')[0] || p.fullName); setFPhone(p.phone); setFEmail(p.email)
+          setAccMsg({ type: 'ok', text: '✅ Аккаунт создан! Теперь ты в своей учётке.' })
+        } else {
+          setAccMode('login')
+          setAccMsg({ type: 'ok', text: '✅ Аккаунт создан! Войди с этим логином и паролем.' })
+        }
+        setAPassword('')
       } else if (accMode === 'login') {
         if (!aLogin.trim() || !aPassword.trim()) { setAccMsg({ type: 'err', text: 'Введи логин и пароль.' }); setAccBusy(false); return }
         const r = await store.buyerLogin(aLogin.trim(), aPassword)
-        if (!r.ok) { setAccMsg({ type: 'err', text: 'Неверный логин или пароль.' }); setAccBusy(false); return }
+        if (!r.ok) { setAccMsg({ type: 'err', text: r.error || 'Неверный логин или пароль.' }); setAccBusy(false); return }
         const p = await store.getBuyerProfile()
         if (p) { setBuyer(p); setFName(p.fullName.split(' ')[0] || p.fullName); setFPhone(p.phone); setFEmail(p.email) }
         setAccMsg({ type: 'ok', text: '✅ Вы вошли в аккаунт.' })

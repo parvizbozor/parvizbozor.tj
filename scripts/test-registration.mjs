@@ -1,0 +1,446 @@
+#!/usr/bin/env node
+// Проверка системы регистрации BozorTJ без интернета и без Supabase.
+// Подменяем Supabase фальшивым сервером (fetch) и прогоняем реальные
+// Edge Functions (core.ts) и реальный клиентский модуль src/lib/login.ts.
+//
+// Запуск: npm run test:registration   (или node scripts/test-registration.mjs)
+
+import { readFileSync } from 'node:fs'
+import { createRegisterHandler, normalizeLogin as serverNormalize } from '../supabase/functions/register-user/core.ts'
+import { createAdminUsersHandler, loginEmail } from '../supabase/functions/admin-users/core.ts'
+import { normalizeLogin as clientNormalize, loginToEmail, displayLogin, authErrorMessage } from '../src/lib/login.ts'
+
+const SUPABASE_URL = 'https://fake.supabase.co'
+const SERVICE_KEY = 'service-role-key'
+const PUBLIC_KEY = 'sb_publishable_test'
+
+let passed = 0
+let failed = 0
+const failures = []
+
+function check(name, condition, extra = '') {
+  if (condition) {
+    passed += 1
+    console.log(`  ✅ ${name}`)
+  } else {
+    failed += 1
+    failures.push(name)
+    console.log(`  ❌ ${name}${extra ? ` — ${extra}` : ''}`)
+  }
+}
+
+function jsonResponse(status, body) {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+}
+
+// ============ Фальшивый Supabase ============
+
+function createFakeSupabase(options = {}) {
+  const state = {
+    users: [], // { id, email, password, user_metadata, aud, identities }
+    profiles: [], // { user_id, email, login, role, full_name, phone, store_id }
+    stores: [], // { id, name, city, access_status, plan_code, owner_user_id }
+    calls: [],
+    failRpcOnce: options.failRpcOnce || false,
+    failSignIn: options.failSignIn || false,
+    nextUserId: 1,
+  }
+
+  const nowUsers = () => state.users
+
+  const fetchImpl = async (url, init = {}) => {
+    const parsed = new URL(url)
+    const method = (init.method || 'GET').toUpperCase()
+    let body = {}
+    if (init.body) {
+      try {
+        body = JSON.parse(init.body)
+      } catch {
+        body = {}
+      }
+    }
+    const headers = init.headers || {}
+    state.calls.push({ path: parsed.pathname + parsed.search, method, body, headers })
+
+    // --- Admin API: создать пользователя ---
+    if (parsed.pathname === '/auth/v1/admin/users' && method === 'POST') {
+      const email = String(body.email || '').toLowerCase()
+      if (!email || !body.password) return jsonResponse(400, { message: 'anonymous sign-ins are disabled' })
+      if (nowUsers().some((u) => u.email === email)) {
+        return jsonResponse(422, { message: 'A user with this email address has already been registered' })
+      }
+      const user = {
+        id: `00000000-0000-4000-8000-${String(state.nextUserId).padStart(12, '0')}`,
+        email,
+        password: body.password,
+        // GoTrue сам так заполняет: именно этого не делала старая ручная вставка
+        aud: 'authenticated',
+        role: 'authenticated',
+        user_metadata: body.user_metadata || {},
+        identities: [{ provider: 'email' }],
+      }
+      state.nextUserId += 1
+      state.users.push(user)
+      return jsonResponse(200, { id: user.id, email: user.email, aud: user.aud, user_metadata: user.user_metadata })
+    }
+
+    // --- Admin API: список пользователей ---
+    if (parsed.pathname === '/auth/v1/admin/users' && method === 'GET') {
+      return jsonResponse(200, {
+        users: state.users.map((u) => ({ id: u.id, email: u.email })),
+      })
+    }
+
+    // --- Admin API: обновить/удалить пользователя ---
+    const adminUserMatch = parsed.pathname.match(/^\/auth\/v1\/admin\/users\/([^/]+)$/)
+    if (adminUserMatch) {
+      const id = decodeURIComponent(adminUserMatch[1])
+      const index = state.users.findIndex((u) => u.id === id)
+      if (method === 'DELETE') {
+        if (index >= 0) state.users.splice(index, 1)
+        return jsonResponse(200, {})
+      }
+      if (method === 'PUT') {
+        if (index < 0) return jsonResponse(404, { message: 'User not found' })
+        if (body.password) state.users[index].password = body.password
+        return jsonResponse(200, { id, email: state.users[index].email })
+      }
+      if (method === 'GET') {
+        if (index < 0) return jsonResponse(404, { message: 'User not found' })
+        return jsonResponse(200, { id, email: state.users[index].email })
+      }
+    }
+
+    // --- Логин по паролю (GoTrue) ---
+    if (parsed.pathname === '/auth/v1/token' && method === 'POST') {
+      if (state.failSignIn) return jsonResponse(400, { error: 'invalid_grant', message: 'Invalid login credentials' })
+      const email = String(body.email || '').toLowerCase()
+      const user = state.users.find((u) => u.email === email)
+      if (!user || user.password !== body.password) {
+        return jsonResponse(400, { error: 'invalid_grant', message: 'Invalid login credentials' })
+      }
+      return jsonResponse(200, {
+        access_token: `access-${user.id}`,
+        refresh_token: `refresh-${user.id}`,
+        token_type: 'bearer',
+        expires_in: 3600,
+        user: { id: user.id, email: user.email, aud: user.aud },
+      })
+    }
+
+    // --- RPC ---
+    if (parsed.pathname.startsWith('/rest/v1/rpc/')) {
+      const fn = parsed.pathname.replace('/rest/v1/rpc/', '')
+
+      if (fn === 'check_login_exists') {
+        const login = String(body.p_login || '').toLowerCase()
+        return jsonResponse(200, { ok: true, exists: state.profiles.some((p) => (p.login || '').toLowerCase() === login) })
+      }
+
+      if (fn === 'service_register_account') {
+        if (state.failRpcOnce) {
+          state.failRpcOnce = false
+          return jsonResponse(400, { code: 'P0001', message: 'boom' })
+        }
+        if (headers.apikey !== SERVICE_KEY) {
+          return jsonResponse(401, { message: 'permission denied' })
+        }
+        const user = state.users.find((u) => u.id === body.p_user_id)
+        if (!user) return jsonResponse(400, { message: 'user_id_required' })
+        const login = String(body.p_login || '').toLowerCase()
+        if (state.profiles.some((p) => p.login === login && p.user_id !== body.p_user_id)) {
+          return jsonResponse(400, { message: 'login_taken' })
+        }
+        let storeId = null
+        if (body.p_role === 'seller' && body.p_store_name) {
+          storeId = state.stores.length + 1
+          state.stores.push({
+            id: storeId,
+            name: body.p_store_name,
+            city: body.p_city,
+            access_status: 'trial',
+            plan_code: 'trial',
+            owner_user_id: body.p_user_id,
+          })
+        }
+        let profile = state.profiles.find((p) => p.user_id === body.p_user_id)
+        if (!profile) {
+          profile = { user_id: body.p_user_id, email: user.email }
+          state.profiles.push(profile)
+        }
+        Object.assign(profile, {
+          login,
+          email: user.email,
+          role: body.p_role,
+          full_name: body.p_full_name,
+          phone: body.p_phone,
+          store_id: storeId ?? profile.store_id ?? null,
+        })
+        return jsonResponse(200, {
+          ok: true,
+          user_id: body.p_user_id,
+          login,
+          email: user.email,
+          role: body.p_role,
+          store_id: storeId,
+        })
+      }
+
+      if (fn === 'get_my_profile') {
+        const auth = String(headers.Authorization || '')
+        const token = auth.replace(/^Bearer\s+/i, '')
+        const tokenUser = state.users.find((u) => `access-${u.id}` === token)
+        if (!tokenUser) return jsonResponse(200, { profile: null, email: '' })
+        const profile = state.profiles.find((p) => p.user_id === tokenUser.id) || null
+        return jsonResponse(200, {
+          profile: profile ? { ...profile, id: profile.user_id } : null,
+          email: tokenUser.email,
+        })
+      }
+
+      return jsonResponse(404, { message: `unknown rpc ${fn}` })
+    }
+
+    return jsonResponse(404, { message: `unknown path ${parsed.pathname}` })
+  }
+
+  return { fetchImpl, state }
+}
+
+const env = { supabaseUrl: SUPABASE_URL, serviceKey: SERVICE_KEY, publicKey: PUBLIC_KEY }
+
+function post(handler, path, body, headers = {}) {
+  return handler(
+    new Request(`${SUPABASE_URL}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify(body),
+    }),
+  )
+}
+
+// ============ 1. Логин ↔ email (клиент и сервер должны совпадать) ============
+
+console.log('\n1. Нормализация логина (клиент и Edge Function одинаково)')
+{
+  const cases = ['Farhod.A', '+992 90 123-45-67', '901234567', 'magazin_faraz', 'my-shop', 'buyer.one']
+  let same = true
+  for (const value of cases) {
+    const c = clientNormalize(value)
+    const s = serverNormalize(value)
+    if (c.email !== s.email || c.handle !== s.handle || c.valid !== s.valid) {
+      same = false
+      console.log(`     расхождение на «${value}»: ${c.email} ≠ ${s.email}`)
+    }
+  }
+  check('клиент и сервер дают одинаковый email для всех логинов', same)
+  check('телефон +992 90 123-45-67 → 901234567@bozortj.local', loginToEmail('+992 90 123-45-67') === '901234567@bozortj.local')
+  check('телефон 901234567 → 901234567@bozortj.local', loginToEmail('901234567') === '901234567@bozortj.local')
+  check('логин Farhod.A → farhod.a@bozortj.local', loginToEmail('Farhod.A') === 'farhod.a@bozortj.local')
+  check('реальный email Парвиза не меняется', loginToEmail('parvizbozor.tj@gmail.com') === 'parvizbozor.tj@gmail.com')
+  check('displayLogin убирает служебный домен', displayLogin('farhod.a@bozortj.local') === 'farhod.a')
+  check('короткий логин отклоняется', clientNormalize('ab').valid === false)
+  check('пробел в логине отклоняется', clientNormalize('my shop!').valid === false)
+  check('текст ошибки login_taken понятен', /занят/i.test(authErrorMessage('login_taken')))
+}
+
+// ============ 2. Регистрация покупателя ============
+
+console.log('\n2. Регистрация покупателя через Edge Function register-user')
+const registerHandler = createRegisterHandler({ env, fetchImpl: null })
+{
+  const fake = createFakeSupabase()
+  const handler = createRegisterHandler({ env, fetchImpl: fake.fetchImpl })
+  const res = await post(handler, '/functions/v1/register-user', {
+    action: 'register',
+    login: 'Farhod.A',
+    password: 'секрет123',
+    full_name: 'Фарход Ахмедов',
+    phone: '+992 90 111 22 33',
+    role: 'buyer',
+  })
+  const data = await res.json()
+
+  check('ответ 200', res.status === 200, `получили ${res.status} ${JSON.stringify(data).slice(0, 120)}`)
+  check('регистрация ok', data.ok === true)
+  check('email служебный', data.email === 'farhod.a@bozortj.local')
+  check('сессия выдана сразу', !!data.session?.access_token)
+  check('в Auth создан ровно один пользователь', fake.state.users.length === 1)
+  check('пользователь создан официальным Admin API (aud=authenticated)', fake.state.users[0]?.aud === 'authenticated')
+  check('у пользователя есть identity (вход будет работать)', fake.state.users[0]?.identities?.length === 1)
+  check('профиль записан с ролью buyer', fake.state.profiles[0]?.role === 'buyer')
+  check('профиль привязан к auth-пользователю', fake.state.profiles[0]?.user_id === fake.state.users[0]?.id)
+  check('магазин покупателю не создаётся', fake.state.stores.length === 0)
+  const rpcCall = fake.state.calls.find((c) => c.path.includes('service_register_account'))
+  check('RPC вызвана с сервисным ключом', rpcCall?.headers?.apikey === SERVICE_KEY)
+  check('пароль ушёл в Admin API как есть', fake.state.users[0]?.password === 'секрет123')
+}
+
+// ============ 3. Регистрация продавца ============
+
+console.log('\n3. Регистрация продавца (создаётся магазин с пробным доступом)')
+{
+  const fake = createFakeSupabase()
+  const handler = createRegisterHandler({ env, fetchImpl: fake.fetchImpl })
+  const res = await post(handler, '/functions/v1/register-user', {
+    action: 'register',
+    login: 'magazin_faraz',
+    password: '123456',
+    full_name: 'Фарход Ахмедов',
+    phone: '+992901112233',
+    role: 'seller',
+    store_name: 'Электроника Фараз',
+    city: 'Худжанд',
+  })
+  const data = await res.json()
+  check('ответ 200', res.status === 200)
+  check('магазин создан', fake.state.stores.length === 1)
+  check('название магазина сохранено', fake.state.stores[0]?.name === 'Электроника Фараз')
+  check('город сохранён', fake.state.stores[0]?.city === 'Худжанд')
+  check('пробный доступ', fake.state.stores[0]?.access_status === 'trial' && fake.state.stores[0]?.plan_code === 'trial')
+  check('магазин привязан к продавцу', fake.state.stores[0]?.owner_user_id === fake.state.users[0]?.id)
+  check('store_id вернулся клиенту', data.store_id === 1)
+  check('вход после регистрации работает', !!data.session?.access_token)
+}
+
+// ============ 4. Ошибки регистрации ============
+
+console.log('\n4. Понятные ошибки')
+{
+  const fake = createFakeSupabase()
+  const handler = createRegisterHandler({ env, fetchImpl: fake.fetchImpl })
+  const base = { login: 'buyer.one', password: '123456', full_name: 'Тест Тестов', phone: '+992900000000', role: 'buyer' }
+
+  const dup1 = await post(handler, '/functions/v1/register-user', base)
+  check('первая регистрация успешна', dup1.status === 200)
+  const dup2 = await post(handler, '/functions/v1/register-user', base)
+  const dupData = await dup2.json()
+  check('повторный логин → 409 login_already_exists', dup2.status === 409 && dupData.error === 'login_already_exists', JSON.stringify(dupData))
+  check('второй аккаунт не создан', fake.state.users.length === 1)
+
+  const shortPass = await post(handler, '/functions/v1/register-user', { ...base, login: 'buyer.two', password: '123' })
+  check('короткий пароль → password_too_short', shortPass.status === 400 && (await shortPass.json()).error === 'password_too_short')
+
+  const badLogin = await post(handler, '/functions/v1/register-user', { ...base, login: 'ab' })
+  check('короткий логин → invalid_login', badLogin.status === 400 && (await badLogin.json()).error === 'invalid_login')
+
+  const noName = await post(handler, '/functions/v1/register-user', { ...base, login: 'buyer.three', full_name: '' })
+  check('без имени → full_name_required', noName.status === 400 && (await noName.json()).error === 'full_name_required')
+
+  const sellerNoStore = await post(handler, '/functions/v1/register-user', { ...base, login: 'shop.one', role: 'seller' })
+  check('продавец без названия магазина → store_name_required', sellerNoStore.status === 400 && (await sellerNoStore.json()).error === 'store_name_required')
+
+  const badRole = await post(handler, '/functions/v1/register-user', { ...base, login: 'buyer.four', role: 'super_admin' })
+  check('роль super_admin через регистрацию не выдаётся', badRole.status === 400 && (await badRole.json()).error === 'bad_role')
+}
+
+// ============ 5. Сессия и откат ============
+
+console.log('\n5. Сессия и откат при сбое')
+{
+  // GoTrue не смог выдать токен — аккаунт остаётся, клиент войдёт вручную.
+  const fake = createFakeSupabase({ failSignIn: true })
+  const handler = createRegisterHandler({ env, fetchImpl: fake.fetchImpl })
+  const res = await post(handler, '/functions/v1/register-user', {
+    action: 'register', login: 'buyer.session', password: '123456', full_name: 'Тест Тестов', phone: '', role: 'buyer',
+  })
+  const data = await res.json()
+  check('ответ 201 без сессии', res.status === 201 && data.session === null, JSON.stringify(data))
+  check('аккаунт всё равно создан', fake.state.users.length === 1)
+
+  // RPC упала — auth-пользователь удаляется (нет «полу-аккаунтов»).
+  const fake2 = createFakeSupabase({ failRpcOnce: true })
+  const handler2 = createRegisterHandler({ env, fetchImpl: fake2.fetchImpl })
+  const res2 = await post(handler2, '/functions/v1/register-user', {
+    action: 'register', login: 'buyer.rollback', password: '123456', full_name: 'Тест Тестов', phone: '', role: 'buyer',
+  })
+  check('сбой RPC → 500', res2.status === 500)
+  check('созданный пользователь откатан', fake2.state.users.length === 0)
+
+  // Нет ключей — явная ошибка, а не «тихий» провал.
+  const noEnv = createRegisterHandler({ env: { supabaseUrl: '', serviceKey: '', publicKey: '' }, fetchImpl: fake2.fetchImpl })
+  const res3 = await post(noEnv, '/functions/v1/register-user', { action: 'register', login: 'buyer.env', password: '123456', full_name: 'Тест Тестов' })
+  check('без ключей → missing_supabase_env', res3.status === 500 && (await res3.json()).error === 'missing_supabase_env')
+
+  // Проверка логина + служебный GET.
+  const fake3 = createFakeSupabase()
+  const handler3 = createRegisterHandler({ env, fetchImpl: fake3.fetchImpl })
+  const free = await post(handler3, '/functions/v1/register-user', { action: 'check_login', login: 'buyer.free' })
+  check('check_login: свободен', (await free.json()).exists === false)
+  await post(handler3, '/functions/v1/register-user', { action: 'register', login: 'buyer.free', password: '123456', full_name: 'Тест Тестов' })
+  const taken = await post(handler3, '/functions/v1/register-user', { action: 'check_login', login: 'buyer.free' })
+  check('check_login: занят', (await taken.json()).exists === true)
+  const health = await registerHandler(new Request(`${SUPABASE_URL}/functions/v1/register-user`))
+  check('GET /register-user отвечает ok', health.status === 200 && (await health.json()).ok === true)
+}
+
+// ============ 6. Сброс пароля (только Парвиз) ============
+
+console.log('\n6. Сброс пароля через admin-users')
+{
+  const fake = createFakeSupabase()
+  const register = createRegisterHandler({ env, fetchImpl: fake.fetchImpl })
+  await post(register, '/functions/v1/register-user', {
+    action: 'register', login: 'magazin_faraz', password: '123456', full_name: 'Фарход Ахмедов', phone: '', role: 'seller', store_name: 'Фараз',
+  })
+  await post(register, '/functions/v1/register-user', {
+    action: 'register', login: 'buyer.one', password: '123456', full_name: 'Покупатель', phone: '', role: 'buyer',
+  })
+  // Парвиз (super_admin) уже есть в базе фальшивого Supabase
+  fake.state.users.push({ id: 'super-1', email: 'parvizbozor.tj@gmail.com', password: 'parvizpass', aud: 'authenticated', identities: [{}] })
+  fake.state.profiles.push({ user_id: 'super-1', email: 'parvizbozor.tj@gmail.com', login: 'parviz', role: 'super_admin', store_id: null })
+
+  const handler = createAdminUsersHandler({ env, fetchImpl: fake.fetchImpl })
+
+  const noAuth = await post(handler, '/functions/v1/admin-users', { action: 'reset_password', login: 'buyer.one', password: 'newpass1' })
+  check('без JWT → 401', noAuth.status === 401)
+
+  const asBuyer = await post(handler, '/functions/v1/admin-users', { action: 'reset_password', login: 'buyer.one', password: 'newpass1' }, { Authorization: 'Bearer access-00000000-0000-4000-8000-000000000002' })
+  check('buyer не может сбрасывать пароли → 403', asBuyer.status === 403, `получили ${asBuyer.status}`)
+
+  const asAdmin = await post(handler, '/functions/v1/admin-users', { action: 'reset_password', login: 'buyer.one', password: 'newpass1' }, { Authorization: 'Bearer access-super-1' })
+  const adminData = await asAdmin.json()
+  check('Парвиз может сбросить пароль → 200', asAdmin.status === 200, JSON.stringify(adminData))
+  const buyerUser = fake.state.users.find((u) => u.email === 'buyer.one@bozortj.local')
+  check('пароль покупателя реально изменён', buyerUser?.password === 'newpass1')
+
+  const unknown = await post(handler, '/functions/v1/admin-users', { action: 'reset_password', login: 'нет_такого', password: 'newpass1' }, { Authorization: 'Bearer access-super-1' })
+  check('неизвестный логин → 404 login_not_found', unknown.status === 404 && (await unknown.json()).error === 'login_not_found')
+
+  const generated = await post(handler, '/functions/v1/admin-users', { action: 'reset_password', login: 'magazin_faraz' }, { Authorization: 'Bearer access-super-1' })
+  const genData = await generated.json()
+  check('без пароля выдаётся временный пароль', generated.status === 200 && typeof genData.temporary_password === 'string' && genData.temporary_password.length >= 6)
+  check('временный пароль тоже сохранён', fake.state.users.find((u) => u.email === 'magazin_faraz@bozortj.local')?.password === genData.temporary_password)
+  check('loginEmail на сервере совпадает с клиентом', loginEmail('+992 90 123-45-67') === loginToEmail('+992 90 123-45-67'))
+}
+
+// ============ 7. Проверка SQL-миграции ============
+
+console.log('\n7. Миграция 007_registration_service.sql')
+{
+  const sql = readFileSync(new URL('../supabase/migrations/007_registration_service.sql', import.meta.url), 'utf8')
+  check('создаёт service_register_account', /create or replace function public\.service_register_account/i.test(sql))
+  check('закрывает service_register_account от anon', /revoke all on function public\.service_register_account[\s\S]*?from anon, authenticated/i.test(sql))
+  check('выдаёт execute только service_role', /grant execute on function public\.service_register_account[\s\S]*?to service_role/i.test(sql))
+  check('исправляет триггер handle_new_user', /create or replace function public\.handle_new_user/i.test(sql))
+  check('добавляет is_super_admin', /create or replace function public\.is_super_admin/i.test(sql))
+  check('закрывает admin_reset_login_password от анонима', /revoke all on function public\.admin_reset_login_password\(text, text\) from[^']*anon/i.test(sql))
+  check('закрывает login_by_login от анонима', /revoke all on function public\.login_by_login\(text, text\) from[^']*anon/i.test(sql))
+  check('защищает get_all_orders', /get_all_orders[\s\S]{0,200}is_super_admin/i.test(sql))
+  check('защищает заказы магазина (get_store_orders)', /get_store_orders[\s\S]{0,200}can_manage_store/i.test(sql))
+  check('защищает товары (upsert_product)', /if not public\.can_manage_store\(p_store_id\) then[\s\S]{0,80}forbidden/i.test(sql))
+  check('не вставляет пользователей напрямую в auth.users', !/insert\s+into\s+auth\.users/i.test(sql))
+
+  const configToml = readFileSync(new URL('../supabase/config.toml', import.meta.url), 'utf8')
+  check('config.toml: register-user без verify_jwt', /\[functions\.register-user\][\s\S]*?verify_jwt = false/i.test(configToml))
+  check('config.toml: admin-users с verify_jwt', /\[functions\.admin-users\][\s\S]*?verify_jwt = true/i.test(configToml))
+}
+
+// ============ Итог ============
+
+console.log(`\n${failed === 0 ? '✅' : '❌'} Проверок пройдено: ${passed}, провалено: ${failed}`)
+if (failed > 0) {
+  console.log('Провалы:')
+  for (const name of failures) console.log(` - ${name}`)
+  process.exit(1)
+}

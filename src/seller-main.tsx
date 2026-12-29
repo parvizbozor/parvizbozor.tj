@@ -66,12 +66,14 @@ export default function SellerApp() {
   const notify = (msg: string) => setToast(msg)
 
   function loginSeller(login: string, password: string) {
-    store.loginSeller(login, password).then((ok) => {
-      if (ok) {
+    store.loginSeller(login, password).then((result) => {
+      if (result.ok) {
         setLoggedIn(true)
+        if (result.storeId) setStoreId(result.storeId)
+        refresh()
         notify('👋 Добро пожаловать в панель магазина')
       } else {
-        notify('❌ Неверный логин или пароль')
+        notify('❌ ' + (result.error || 'Неверный логин или пароль'))
       }
     })
   }
@@ -182,10 +184,11 @@ function SellerLogin({ onLogin, onNotify }: { onLogin: (login: string, password:
           setMsg({ type: 'err', text: 'Заполни все поля: логин, пароль, имя, телефон и название магазина.' }); setBusy(false); return
         }
         const r = await store.registerSeller(login.trim(), password, fullName.trim(), phone.trim(), storeName.trim(), city)
-        if (!r.ok) { setMsg({ type: 'err', text: 'Регистрация не прошла. Проверь логин и пароль.' }); setBusy(false); return }
-        setMsg({ type: 'ok', text: '✅ Магазин зарегистрирован! Теперь войдите в панель.' })
+        if (!r.ok) { setMsg({ type: 'err', text: r.error || 'Регистрация не прошла. Попробуй ещё раз.' }); setBusy(false); return }
+        setMsg({ type: 'ok', text: '✅ Магазин зарегистрирован! Открываем панель…' })
+        onNotify('✅ Магазин создан')
         setMode('login')
-        onNotify('✅ Магазин создан — войдите в панель')
+        onLogin(login.trim(), password)
       }
     } catch {
       setMsg({ type: 'err', text: 'Ошибка. Проверь связь с интернетом.' })

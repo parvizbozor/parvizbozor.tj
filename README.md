@@ -52,9 +52,46 @@ npm run dev      # http://localhost:5173
 ### Режим онлайн (Supabase)
 
 1. В Supabase создайте proyekt, заполните `SUPABASE_URL` и `SUPABASE_PUBLISHABLE_KEY` в `src/config.ts` (или `.env.local`).
-2. Выполните миграцию: откройте `supabase/migrations/001_init.sql` → Supabase → SQL Editor → вставьте и выполните.
-3. Загрузите Edge Function: `supabase/functions/verify-payment-receipt/index.ts`. Задайте секреты `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `OCR_SPACE_API_KEY` (необязательно, для OCR).
-4. Регистрируйте `parvizbozor.tj@gmail.com` как главного админа (беруть из `profiles` по email `super_admin`).
+2. Выполните миграции по порядку в Supabase → **SQL Editor**:
+   `001_init.sql`, `002_auth.sql`, `003_seed.sql`, `004_login_auth.sql`,
+   `005_login_auth_fix.sql`, `006_login_auth_fix.sql`, **`007_registration_service.sql`**.
+   (`007` обязательно — без неё регистрация не работает.)
+3. Разверните Edge Functions (флаги JWT уже прописаны в `supabase/config.toml`):
+   ```bash
+   supabase link --project-ref <ваш-project-ref>
+   supabase functions deploy register-user --no-verify-jwt
+   supabase functions deploy admin-users
+   supabase functions deploy verify-payment-receipt --no-verify-jwt
+   ```
+   Секреты `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` Supabase подставляет сам;
+   `OCR_SPACE_API_KEY` — по желанию (распознавание чеков).
+4. Войдите в `parviz.html` под `parvizbozor.tj@gmail.com` (аккаунт создайте в
+   Supabase → Authentication → Users). Роль `super_admin` присваивается
+   автоматически по email — триггером из миграции `007`.
+
+### Регистрация и вход
+
+- Покупатель и продавец регистрируются **по логину** (можно по номеру телефона,
+  например `+992 90 123-45-67` → логин `901234567`), пароль от 6 символов.
+- Внутри Supabase Auth логин превращается в служебный адрес
+  `<логин>@bozortj.local` — пользователь его не видит.
+- Аккаунт создаёт Edge Function `register-user` через официальный Admin API
+  Supabase (та же схема, что в проекте **SmartMaktab**). Прямая запись в
+  `auth.users` больше не используется — именно она ломала вход.
+- Продавцу при регистрации сразу создаётся магазин с пробным доступом.
+- Пароль забывшего покупателя/магазина меняет Парвиз в своей панели
+  (Настройки → «Сброс пароля магазина / покупателя») — это делает Edge Function
+  `admin-users` и только для `super_admin`.
+
+Полная инструкция, список исправленных причин и чек-лист проверки —
+[`docs/REGISTRATION.md`](docs/REGISTRATION.md).
+
+### Тесты
+
+```bash
+npm run test:registration   # 66 проверок регистрации/входа без интернета
+npm run build               # сборка
+```
 
 ### Режимы
 
@@ -63,9 +100,13 @@ npm run dev      # http://localhost:5173
 
 ## 🔐 Главный админ
 
-**`parvizbozor.tj@gmail.com`** — супер-админ. Для входа и сброса пароля:
-- Вход: логин `parvizbozor.tj@gmail.com` + пароль (из Supabase Auth).
-- Сброс: панель **Админ Парвиз → Настройки → Сброс пароля** (отправляет ссылку на email).
+**`parvizbozor.tj@gmail.com`** — супер-админ (роль выдаётся автоматически по email).
+Для входа и сброса пароля:
+- Вход: `parviz.html` → email `parvizbozor.tj@gmail.com` + пароль из Supabase Auth.
+- Сброс: панель **Админ Парвиз → Настройки → Сброс пароля** (письмо на email)
+  или Supabase → Authentication → Users → Reset password.
+- Пароль магазина/покупателя (по логину) меняется там же — Настройки →
+  «Сброс пароля магазина / покупателя».
 
 ## 💳 Оплата
 

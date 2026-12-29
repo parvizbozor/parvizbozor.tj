@@ -5,6 +5,7 @@
 // Программы получают одинаковый API и работают в любом режиме.
 
 import { supabase, rpc, select, invokeFunction, isOnline } from './lib/supabase'
+import { authErrorMessage, displayLogin, loginToEmail, normalizeLogin, normalizePhone } from './lib/login'
 import type { Category, DemoOrder, Promo, Product, Store, Zone } from './data'
 
 export type { Category, DemoOrder, Promo, Product, Store, Zone }
@@ -158,12 +159,40 @@ export async function getSellerAccess(storeId: number): Promise<{ allowed: boole
   return { allowed: true, store: load('stores', SEED_STORES).find((s) => s.id === storeId) || null }
 }
 
-export async function loginSeller(login: string, password: string): Promise<boolean> {
+export interface LoginResult {
+  ok: boolean
+  error?: string
+  role?: string
+  storeId?: number | null
+  /** Аккаунт создан, но сессию выдать не удалось — нужно войти вручную. */
+  needsLogin?: boolean
+}
+
+/** Вход по логину — штатный Supabase Auth (как в SmartMaktab). */
+async function signInByLogin(login: string, password: string): Promise<LoginResult> {
+  if (!supabase) return { ok: false, error: authErrorMessage('network_error') }
+  const email = loginToEmail(login)
+  const { error } = await supabase.auth.signInWithPassword({ email, password })
+  if (error) return { ok: false, error: authErrorMessage(error.message) }
+  return { ok: true }
+}
+
+export async function loginSeller(login: string, password: string): Promise<LoginResult> {
   if (LIVE && supabase) {
-    const r = await rpc<{ ok: boolean; error?: string }>('login_by_login', { p_login: login, p_password: password })
-    return !!r?.ok
+    const result = await signInByLogin(login, password)
+    if (!result.ok) return result
+    const profile = await getMyProfile()
+    if (!profile) {
+      await supabase.auth.signOut()
+      return { ok: false, error: 'Профиль не найден. Напиши Парвизу — он проверит аккаунт.' }
+    }
+    if (profile.role === 'buyer' || profile.role === 'pending') {
+      await supabase.auth.signOut()
+      return { ok: false, error: 'Это аккаунт покупателя. В панель магазина входят продавцы.' }
+    }
+    return { ok: true, role: profile.role, storeId: profile.store_id }
   }
-  return login.length > 0
+  return login.length > 0 ? { ok: true } : { ok: false, error: authErrorMessage('bad_password') }
 }
 
 export async function logoutSeller(): Promise<void> {
@@ -173,7 +202,14 @@ export async function logoutSeller(): Promise<void> {
 export async function getMyProfile(): Promise<{ email: string; login: string; role: string; store_id: number | null } | null> {
   if (LIVE && supabase) {
     const r = await rpc<{ profile: any; email: string }>('get_my_profile')
-    if (r?.profile) return { email: r.email, login: r.profile.login, role: r.profile.role, store_id: r.profile.store_id }
+    if (r?.profile) {
+      return {
+        email: r.email || r.profile.email || '',
+        login: displayLogin(r.profile.login || r.email || ''),
+        role: r.profile.role,
+        store_id: r.profile.store_id,
+      }
+    }
   }
   return null
 }
@@ -255,39 +291,126 @@ export interface BuyerProfile {
   phone: string
 }
 
-export async function registerBuyer(login: string, password: string, fullName: string, phone: string): Promise<{ ok: boolean; error?: string }> {
-  if (LIVE && supabase) {
-    // 1) создаём аккаунт по логину (внутри Supabase — синтетический email, пользователь его не видит)
-    const r = await rpc<{ ok: boolean; error?: string }>('register_by_login', {
-      p_login: login, p_password: password, p_full_name: fullName, p_phone: phone, p_role: 'buyer',
+/** Код ошибки из Edge Function (supabase-js кладёт тело ответа в error.context). */
+async function functionErrorCode(error: unknown): Promise<string> {
+  const ctx = (error as { context?: Response })?.context
+  if (ctx && typeof ctx.clone === 'function') {
+    try {
+      const body = await ctx.clone().json()
+      const code = body?.error || body?.message
+      if (code) return authErrorMessage(String(code))
+    } catch {
+      /* тело не JSON — читаем сообщение ниже */
+    }
+  }
+  const message = (error as { message?: string })?.message || ''
+  if (/failed to send|non-2xx|networkerror|load failed/i.test(message)) {
+    return authErrorMessage('functions_not_deployed')
+  }
+  return message ? authErrorMessage(message) : authErrorMessage('register_failed')
+}
+
+interface RegisterInput {
+  login: string
+  password: string
+  fullName: string
+  phone: string
+  role: 'buyer' | 'seller'
+  storeName?: string
+  city?: string
+}
+
+/**
+ * Регистрация по логину — через Edge Function «register-user» (как в SmartMaktab).
+ * Функция сервисным ключом создаёт аккаунт в Supabase Auth, пишет профиль
+ * (и магазин продавцу) и возвращает сессию. Здесь мы её сразу применяем.
+ */
+async function registerAccount(input: RegisterInput): Promise<LoginResult> {
+  if (!LIVE || !supabase) return { ok: false, error: authErrorMessage('missing_supabase_env') }
+
+  const parsed = normalizeLogin(input.login)
+  if (!parsed.valid) return { ok: false, error: authErrorMessage(parsed.error || 'invalid_login') }
+  if (input.password.length < 6) return { ok: false, error: authErrorMessage('password_too_short') }
+  if (input.fullName.trim().length < 2) return { ok: false, error: authErrorMessage('full_name_required') }
+  if (input.role === 'seller' && (input.storeName || '').trim().length < 2) {
+    return { ok: false, error: authErrorMessage('store_name_required') }
+  }
+
+  let data: {
+    ok?: boolean
+    error?: string
+    role?: string
+    store_id?: number | null
+    email?: string
+    session?: { access_token?: string; refresh_token?: string } | null
+  } | null = null
+  let failure: unknown = null
+
+  try {
+    const response = await supabase.functions.invoke('register-user', {
+      body: {
+        action: 'register',
+        login: parsed.handle,
+        password: input.password,
+        full_name: input.fullName.trim(),
+        phone: normalizePhone(input.phone),
+        role: input.role,
+        store_name: (input.storeName || '').trim(),
+        city: (input.city || '').trim() || 'Душанбе',
+      },
     })
-    if (!r?.ok) return { ok: false, error: r?.error || 'register_failed' }
-    // 2) вход по логину, чтобы получить токен
-    await buyerLogin(login, password)
-    return { ok: true }
+    data = response.data
+    failure = response.error
+  } catch (error) {
+    failure = error
+  }
+
+  if (failure && !data) return { ok: false, error: await functionErrorCode(failure) }
+  if (!data || data.ok !== true) {
+    return { ok: false, error: authErrorMessage(data?.error || 'register_failed') }
+  }
+
+  // Аккаунт создан. Пробуем сразу войти — обычным путём Supabase Auth.
+  const email = data.email || parsed.email
+  const { error: signError } = await supabase.auth.signInWithPassword({ email, password: input.password })
+  if (signError) {
+    const session = data.session
+    if (session?.access_token && session?.refresh_token) {
+      const { error: setError } = await supabase.auth.setSession({
+        access_token: session.access_token,
+        refresh_token: session.refresh_token,
+      })
+      if (!setError) return { ok: true, role: data.role, storeId: data.store_id ?? null }
+    }
+    // Аккаунт рабочий — просто не удалось автоматически войти.
+    return { ok: true, needsLogin: true, role: data.role, storeId: data.store_id ?? null }
+  }
+
+  return { ok: true, role: data.role, storeId: data.store_id ?? null }
+}
+
+export async function registerBuyer(login: string, password: string, fullName: string, phone: string): Promise<LoginResult> {
+  if (LIVE) {
+    return registerAccount({ login, password, fullName, phone, role: 'buyer' })
   }
   // демо: храним в localStorage
-  save('buyer', { email: login, login, fullName, phone, role: 'buyer' })
+  const parsed = normalizeLogin(login)
+  save('buyer', { email: parsed.email || login, login: parsed.handle || login, fullName, phone, role: 'buyer' })
   return { ok: true }
 }
 
-export async function buyerLogin(login: string, password: string): Promise<{ ok: boolean; error?: string }> {
+export async function buyerLogin(login: string, password: string): Promise<LoginResult> {
   if (LIVE && supabase) {
-    // вход через RPC по логину; затем подписываемся в Supabase, чтобы получить JWT
-    const r = await rpc<{ ok: boolean; error?: string; role?: string; email?: string }>('login_by_login', { p_login: login, p_password: password })
-    if (!r?.ok) return { ok: false, error: r?.error || 'login_failed' }
-    const email = `${login.toLowerCase()}@bozortj.local`
-    // супер-админ (Парвиз) подписывается по реальному email
-    const isSuper = r.role === 'super_admin'
-    const { error } = await supabase.auth.signInWithPassword({
-      email: isSuper ? r.email || email : email,
-      password,
-    })
-    if (error) return { ok: false, error: error.message }
-    return { ok: true }
+    const result = await signInByLogin(login, password)
+    if (!result.ok) return result
+    const profile = await getMyProfile()
+    if (profile && profile.role === 'seller') {
+      return { ok: true, role: profile.role, storeId: profile.store_id }
+    }
+    return { ok: true, role: profile?.role || 'buyer', storeId: profile?.store_id ?? null }
   }
   const b = load<BuyerProfile | null>('buyer', null)
-  return { ok: !!b && b.login === login }
+  return { ok: !!b && b.login === login, error: b && b.login === login ? undefined : authErrorMessage('bad_password') }
 }
 
 export async function buyerLogout(): Promise<void> {
@@ -299,9 +422,10 @@ export async function getBuyerProfile(): Promise<BuyerProfile | null> {
   if (LIVE && supabase) {
     const r = await rpc<{ profile: any; email: string }>('get_my_profile')
     if (r?.profile) {
+      const email = r.email || r.profile.email || ''
       return {
-        email: r.email,
-        login: r.profile.login || '',
+        email,
+        login: displayLogin(r.profile.login || email),
         role: r.profile.role || 'buyer',
         fullName: r.profile.full_name || r.profile.display_name || '',
         phone: r.profile.phone || '',
@@ -314,15 +438,9 @@ export async function getBuyerProfile(): Promise<BuyerProfile | null> {
 
 // ============ Продавец: регистрация ============
 
-export async function registerSeller(login: string, password: string, fullName: string, phone: string, storeName: string, city: string): Promise<{ ok: boolean; error?: string }> {
-  if (LIVE && supabase) {
-    // регистрация по логину: создаёт auth-аккаунт + профиль + пробный магазин
-    const r = await rpc<{ ok: boolean; error?: string }>('register_by_login', {
-      p_login: login, p_password: password, p_full_name: fullName, p_phone: phone,
-      p_role: 'seller', p_store_name: storeName, p_city: city,
-    })
-    if (!r?.ok) return { ok: false, error: r?.error || 'register_failed' }
-    return { ok: true }
+export async function registerSeller(login: string, password: string, fullName: string, phone: string, storeName: string, city: string): Promise<LoginResult> {
+  if (LIVE) {
+    return registerAccount({ login, password, fullName, phone, role: 'seller', storeName, city })
   }
   // демо: храним продавца + магазин
   save('seller', { email: login, login, fullName, phone, storeName, city, role: 'seller' })
@@ -424,7 +542,7 @@ export async function submitPayment(orderId: number, receiptText: string, amount
 export async function loginParviz(email: string, password: string): Promise<{ ok: boolean; role?: string; error?: string }> {
   if (LIVE && supabase) {
     const { error } = await supabase.auth.signInWithPassword({ email, password })
-    if (error) return { ok: false, error: error.message }
+    if (error) return { ok: false, error: authErrorMessage(error.message) }
     const profile = await getMyProfile()
     if (profile?.role !== 'super_admin') return { ok: false, error: 'not_super_admin' }
     return { ok: true, role: profile.role }
@@ -462,29 +580,39 @@ export async function adminResetPassword(email: string): Promise<{ ok: boolean; 
   if (LIVE && supabase) {
     // Сброс пароля Парвиза через Supabase Auth (email-based, только для супер-админа)
     const chk = await rpc<{ exists: boolean }>('check_email_exists', { p_email: email })
-    if (!chk?.exists) return { ok: false, error: 'email_not_found' }
+    if (!chk?.exists) return { ok: false, error: authErrorMessage('email_not_found') }
     const { error } = await supabase.auth.resetPasswordForEmail(email)
-    if (error) return { ok: false, error: error.message }
+    if (error) return { ok: false, error: authErrorMessage(error.message) }
     return { ok: true }
   }
   return { ok: true }
 }
 
-// Сброс пароля по логину — для магазинов/покупателей (Парвиз делает из панели)
-export async function adminResetLoginPassword(login: string, newPassword: string): Promise<{ ok: boolean; error?: string }> {
+// Сброс пароля по логину — для магазинов/покупателей (Парвиз делает из панели).
+// Идёт через Edge Function «admin-users»: она проверяет, что вызывающий —
+// super_admin, и меняет пароль официальным Admin API Supabase.
+// Старое SQL-RPC было доступно анониму и позволяло угнать любой аккаунт.
+export async function adminResetLoginPassword(login: string, newPassword: string): Promise<{ ok: boolean; error?: string; temporaryPassword?: string }> {
   if (LIVE && supabase) {
-    const r = await rpc<{ ok: boolean; error?: string }>('admin_reset_login_password', {
-      p_login: login, p_new_password: newPassword,
-    })
-    if (r) return r
+    try {
+      const { data, error } = await supabase.functions.invoke('admin-users', {
+        body: { action: 'reset_password', login, password: newPassword || '' },
+      })
+      if (error && !data) return { ok: false, error: await functionErrorCode(error) }
+      if (!data?.ok) return { ok: false, error: authErrorMessage(data?.error || 'reset_password_failed') }
+      return { ok: true, temporaryPassword: data.temporary_password }
+    } catch (e) {
+      return { ok: false, error: await functionErrorCode(e) }
+    }
   }
   return { ok: true }
 }
 
-export async function adminAssignSeller(login: string, storeId: number, role = 'seller'): Promise<{ ok: boolean }> {
+export async function adminAssignSeller(login: string, storeId: number, role = 'seller'): Promise<{ ok: boolean; error?: string }> {
   if (LIVE && supabase) {
-    const r = await rpc<{ ok: boolean }>('admin_assign_seller_by_login', { p_login: login, p_store_id: storeId, p_role: role })
-    if (r) return r
+    const r = await rpc<{ ok: boolean; error?: string }>('admin_assign_seller_by_login', { p_login: login, p_store_id: storeId, p_role: role })
+    if (r) return { ok: !!r.ok, error: r.error ? authErrorMessage(r.error) : undefined }
+    return { ok: false, error: authErrorMessage('forbidden') }
   }
   return { ok: true }
 }
