@@ -174,8 +174,9 @@ jobs:
             [ -f "$f" ] && tail -c 45000 "$f" >> /tmp/diag/tail.txt
           done
           [ -f /tmp/diag/tail.txt ] || echo "логов gradle нет" > /tmp/diag/tail.txt
+          head -c 60000 /tmp/diag/tail.txt > /tmp/diag/part.txt
           gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/comments" \
-            -F body=@/tmp/diag/tail.txt > /dev/null && echo "лог выложен комментарием к коммиту"
+            -f body="$(cat /tmp/diag/part.txt)" > /dev/null && echo "лог выложен комментарием к коммиту"
 
       - name: Verify signature
         run: |
