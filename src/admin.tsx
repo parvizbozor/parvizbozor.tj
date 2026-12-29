@@ -897,6 +897,11 @@ function OrderDetailModal(p: {
             <div style={{ fontSize: 13, color: '#334155' }}>
               Сумма: <b>{fmt(receipt.amount)} с.</b> · {receipt.createdAt} · {receipt.status === 'approved' ? 'принят' : receipt.status === 'underpaid' ? 'недоплата' : 'на проверке'}
             </div>
+            {receipt.note && (
+              <div style={{ marginTop: 6, fontSize: 12, color: '#9a3412', background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 8, padding: '6px 8px' }}>
+                ⚠️ {receipt.note}
+              </div>
+            )}
             {receipt.url ? (
               <a href={receipt.url} target="_blank" rel="noreferrer" style={{ display: 'inline-block', marginTop: 8 }}>
                 <img src={receipt.url} alt="чек" style={{ maxWidth: 220, borderRadius: 10, border: '1px solid #e2e8f0' }} />
@@ -1189,8 +1194,13 @@ function PaymentsPage(p: {
             <input value={pay.holder} onChange={(e) => setPay({ ...pay, holder: e.target.value })} placeholder="САИДШОП" />
           </div>
           <div className="field">
-            <label>Телефон кошелька</label>
+            <label>Телефон кошелька (DC / по номеру)</label>
             <input value={pay.phone} onChange={(e) => setPay({ ...pay, phone: e.target.value })} placeholder="+992 90 000 00 00" inputMode="tel" />
+            <div className="hint">
+              {pay.phone.trim()
+                ? <>Покупатель увидит: <b>{store.prettyWallet(pay.phone)}</b> · копирование: <b>{store.walletForTransfer(pay.phone)}</b> — +992 подставится сам.</>
+                : <>Можно писать «+992…» или просто «20 680 06 00» — сохраним цифрами и добавим 992 автоматически.</>}
+            </div>
           </div>
         </div>
         <div className="field">
