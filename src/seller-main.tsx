@@ -243,9 +243,6 @@ function SellerLogin({ onLogin, onNotify }: { onLogin: (login: string, password:
         <p className="hint" style={{ textAlign: 'center', marginTop: 10 }}>
           Забыли пароль? Напишите владельцу Парвизу — он сбросит его из админ-панели.
         </p>
-        <div style={{ textAlign: 'center', marginTop: 8 }}>
-          <a href="./index.html" style={{ fontSize: 12, color: '#94a3b8' }}>← На главную</a>
-        </div>
       </form>
     </div>
   )
