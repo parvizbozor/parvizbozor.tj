@@ -7,6 +7,7 @@ import './index.css'
 import './sea-theme.css'
 import './program.css'
 import * as store from './store'
+import AccessLockScreen from './components/access-lock'
 import { useCacheRefresh } from './lib/use-cache-refresh'
 import { setCacheScope } from './lib/cache'
 import { LIVE } from './store'
@@ -162,7 +163,11 @@ export default function SellerApp() {
 
   function updateStore(id: number, patch: Partial<Store>) {
     setStores((prev) => prev.map((s) => (s.id === id ? { ...s, ...patch } : s)))
-    store.adminUpdateStore(id, patch).catch(() => notify('⚠️ Не удалось сохранить изменения магазина'))
+    store.adminUpdateStore(id, patch)
+      .catch((err) => {
+        notify('⚠️ ' + ((err as Error)?.message || 'Не удалось сохранить изменения магазина'))
+        refresh()
+      })
   }
 
   async function saveProduct(prod: Product, isNew: boolean, stockByBranch?: Record<number, number>) {
@@ -302,6 +307,29 @@ export default function SellerApp() {
     )
   }
 
+  // Головной магазин текущей точки: тариф и доступ считаются по нему.
+  const currentStore = stores.find((s) => s.id === storeId) || stores[0] || null
+  const headStore = currentStore
+    ? (currentStore.parentId ? stores.find((s) => s.id === currentStore.parentId) || currentStore : currentStore)
+    : null
+
+  // Магазин закрыт: пауза (тариф не оплачен), блокировка или заявка на проверке.
+  // Показываем понятный экран с тарифом и оплатой — вместо пустых разделов.
+  if (loggedIn && currentStore && headStore && ['paused', 'blocked', 'pending'].includes(headStore.access)) {
+    return (
+      <>
+        {toast && <div className="toast">{toast}</div>}
+        <AccessLockScreen
+          store={currentStore}
+          headStore={headStore}
+          notify={notify}
+          onUnlocked={() => { refresh(); notify('✅ Доступ открыт — добро пожаловать!') }}
+          onLogout={logoutSeller}
+        />
+      </>
+    )
+  }
+
   // Вошёл, но магазина нет (регистрация не дошла до создания или это аккаунт владельца платформы):
   // вместо пустых разделов показываем понятный экран «создать магазин».
   if (loggedIn && !stores.length) {
@@ -354,6 +382,7 @@ export default function SellerApp() {
           onAddZone={addZone}
           onDeleteZone={deleteZone}
           onSaveSettings={saveSettings}
+          onSaveDeliveryPrice={(id, price) => store.setStoreDeliveryPrice(id, price)}
           onSavePayment={(storeId, data) => store.saveStorePaymentDetails({ storeId, ...data })}
           headId={headId}
           stock={stockMap}

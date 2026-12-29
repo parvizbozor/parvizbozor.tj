@@ -493,7 +493,7 @@ function StoresPage(p: {
                 </td>
                 <td>
                   <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', maxWidth: 238 }}>
-                    <button className="act-btn" onClick={() => setCard(s)}>🪪 Карточка</button>
+                    <button className="act-btn" onClick={() => setCard(s)}>📇 Карточка</button>
                     {s.access === 'pending' && (
                       <>
                         <button className="act-btn go" onClick={() => p.onApproveTrial(s)}>✅ Дать доступ</button>
@@ -666,7 +666,7 @@ function StoreCardModal(p: {
             <h4>📚 История подписок</h4>
             {subs.slice(0, 6).map((x) => (
               <div className="branch-mini" key={x.id}>
-                <span>{x.source === 'manual' ? '🪪' : '🧾'}</span>
+                <span>{x.source === 'manual' ? '✍️' : '🧾'}</span>
                 <div>
                   <b>{x.planName || x.planCode} · {fmt(x.amount)} с. / {x.days} дн.</b>
                   <small>{x.startsOn} → {x.endsOn} · {x.source === 'manual' ? 'выдал Парвиз' : x.source === 'receipt' ? 'по чеку' : x.source}</small>

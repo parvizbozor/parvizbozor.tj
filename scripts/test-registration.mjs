@@ -1724,10 +1724,16 @@ console.log('\n19. Дизайн продавца и админки, одно п�
 
   // 21.5 Готовая коллекция фото (как обложки в kitobkhona).
   const catalogDir = new URL('../public/catalog/', import.meta.url)
-  const catalogFiles = readdirSync(catalogDir).filter((f) => f.endsWith('.webp'))
-  check('коллекция: фото лежат в репозитории', catalogFiles.length >= 10)
+  // Фото разложены по папкам категорий: catalog/elektronika, catalog/dom и т.д.
+  const catalogFiles = readdirSync(catalogDir, { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory()
+      ? readdirSync(new URL(`${entry.name}/`, catalogDir)).filter((f) => f.endsWith('.webp')).map((f) => `${entry.name}/${f}`)
+      : (entry.name.endsWith('.webp') ? [entry.name] : []),
+  )
+  const catalogFolders = readdirSync(catalogDir, { withFileTypes: true }).filter((e) => e.isDirectory()).length
+  check('коллекция: фото лежат в репозитории и разложены по папкам', catalogFiles.length >= 30 && catalogFolders >= 6)
   const catalogBytes = catalogFiles.reduce((sum, f) => sum + statSync(new URL(f, catalogDir)).size, 0)
-  check('коллекция: вся подборка лёгкая (< 300 КБ)', catalogBytes < 300 * 1024, `${Math.round(catalogBytes / 1024)} КБ`)
+  check('коллекция: вся подборка лёгкая (< 2 МБ)', catalogBytes < 2 * 1024 * 1024, `${Math.round(catalogBytes / 1024)} КБ`)
   check('коллекция: поиск по словам', /export function searchLibraryPhotos/.test(photoLib) && /телефон/.test(photoLib) && /куртка/.test(photoLib))
   check('коллекция: выбор из формы товара', /<PhotoLibraryModal/.test(adminTs21) && /photo-library-grid/.test(readRel('src/components/photo-library.tsx')))
 
@@ -1934,6 +1940,37 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('уведомления: счётчик гаснет после открытия', /markNotificationsRead\(\)\.then\(\(\) => \{ setUnread\(0\)/.test(admin25))
   check('тёмная тема: время заказа видно', /\.order-time \{[^}]*color: var\(--gray\)/.test(readRel('src/program.css')) === false && /\.order-time\{display:flex[^}]*color:var\(--gray\)/.test(readRel('src/program.css')))
   check('тёмная тема: подписи «Оформлен/Принят/Получен» читаемы', /\.order-time b\{color:var\(--ink\)/.test(readRel('src/program.css')) && /\.oc-when b \{ color: var\(--ink\)/.test(readRel('src/index.css')))
+
+  // ============ 26. Доставка товара, пауза/блок, реквизиты, фото ============
+  const mig26 = readRel('supabase/migrations/026_delivery_price_and_pause_fix.sql')
+  const store26 = readRel('src/store.ts')
+  const admin26 = readRel('src/admin.tsx')
+  const shop26 = readRel('src/shop.tsx')
+  const parviz26 = readRel('src/parviz.tsx')
+  const seller26 = readRel('src/seller-main.tsx')
+  const lock26 = readRel('src/components/access-lock.tsx')
+  const css26 = readRel('src/index.css')
+  const lib26 = readRel('src/lib/photo-library.ts')
+  const data26 = readRel('src/data.ts')
+
+  check('пауза/блок: дата приходит текстом и разбирается безопасно', /safe_date/.test(mig26) && /p_paid_until text/.test(mig26) && /public\.safe_date\(p_paid_until\)/.test(mig26))
+  check('пауза/блок: владелец платформы может менять любой магазин', /is_platform_owner\(\) or exists/.test(mig26))
+  check('пауза/блок: статус проверяется по списку, мусор не ломает сохранение', /not in \('pending', ?'trial', ?'active', ?'paused', ?'blocked'\)/.test(mig26))
+  check('пауза/блок: клиент отправляет дату в ISO, а не «—»', /export function isoDate/.test(store26) && /p_paid_until: isoDate\(/.test(store26))
+  check('пауза/блок: продавцу понятный экран с телефоном поддержки', /SUPPORT_PHONE/.test(lock26) && /907 97 22 95/.test(lock26) && /AccessLockScreen/.test(seller26))
+  check('пауза/блок: после оплаты программа открывается сама', /setInterval\(tick, 20000\)/.test(lock26) && /onUnlocked/.test(lock26))
+  check('пауза/блок: в блокировке видно тариф и способы оплаты', /lock-plan/.test(lock26) && /lock-cards/.test(lock26))
+
+  check('доставка: сумма у товара и по умолчанию у магазина', /add column if not exists delivery_price/.test(mig26) && /seller_set_delivery_price/.test(mig26))
+  check('доставка: поле в форме товара подставляет настройку магазина', /Доставка этого товара/.test(admin26) && /storeDefaultDelivery/.test(admin26))
+  check('доставка: настройка на странице «Доставка»', /Доставка по умолчанию/.test(admin26) && /onSaveDeliveryPrice/.test(admin26))
+  check('доставка: покупатель видит сумму по товарам', /productDelivery/.test(shop26) && /Доставка по товарам/.test(shop26))
+
+  check('реквизиты: читаемы в тёмной теме', /--pr-ink/.test(css26) && /\.pay-req \.pr-row b \{ font-size: 13px; color: var\(--pr-ink\)/.test(css26))
+  check('реквизиты: у банка продавца виден его номер карты', /payBankOptions/.test(shop26) && /sellerPay\?\.card/.test(shop26))
+  check('иконки: 🪪 не используется (не рисуется в Windows)', !/🪪/.test(admin26) && !/🪪/.test(parviz26))
+  check('фото: коллекция разложена по папкам категорий', /elektronika\/phone\.webp/.test(lib26) && /cveti\/roses\.webp/.test(lib26))
+  check('фото: товары демо берут локальные фото', /SEED_LOCAL_PHOTOS/.test(data26) && /\.\/catalog\//.test(data26))
 
 // ============ Итог ============
 

@@ -126,7 +126,11 @@ export default function ParvizApp() {
 
   function updateStore(id: number, patch: Partial<Store>) {
     setStores((prev) => prev.map((s) => (s.id === id ? { ...s, ...patch } : s)))
-    store.adminUpdateStore(id, patch).catch((e) => notify('⚠️ ' + ((e as Error)?.message || 'Не удалось сохранить магазин')))
+    store.adminUpdateStore(id, patch)
+      .catch((e) => {
+        notify('⚠️ ' + ((e as Error)?.message || 'Не удалось сохранить магазин'))
+        refresh()
+      })
   }
 
   function toggleCategory(slug: string) {
