@@ -111,6 +111,8 @@ BozorTJ сделан по этой же схеме, но проще: ролей 
 | `010_password_reset.sql` | `profiles.contact_email` (настоящая почта для сброса) + таблица заявок `password_reset_requests` с RLS (видит только `super_admin`) |
 | `011_table_grants.sql` | **главная причина «не работает»**: выданы права на таблицы ролям `anon`/`authenticated`/`service_role` (до этого PostgREST отдавал 403 `permission denied`, и приложение уходило в демо-режим) |
 | `012_rls_no_recursion.sql` | `my_role()` / `my_store_id()` (`SECURITY DEFINER`) и переписанные политики — убрана ошибка `500 infinite recursion detected in policy for relation "profiles"` |
+| `013_branches.sql` | филиалы (`stores.parent_id`, `is_branch`), адрес и координаты филиала, склад по филиалам (`product_stock`, `stock_moves`), ближайшие филиалы `nearest_branches()` |
+| `014_catalog_tree.sql` | подкатегории (`categories.parent_slug`) и свои категории магазина (`store_categories` с RLS) |
 
 Проверка на живой базе (вызов от имени `anon`):
 

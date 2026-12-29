@@ -28,6 +28,9 @@ export interface Category {
   name: string
   icon: string
   active?: boolean // false = Парвиз скрыл категорию из каталога
+  /** Подкатегория: slug родителя (этап 5 — дерево каталога). */
+  parentSlug?: string
+  sort?: number
 }
 
 export interface DemoOrder {
@@ -509,6 +512,18 @@ export interface Store {
   joined: string
   platformIncome: number // доход платформы за месяц с этого магазина (подписка + комиссия), с.
   salesMonth: number // продажи магазина за месяц, с.
+  // ---- Филиалы (появляются в этапе 3) ----
+  /** null = головной магазин, иначе id головного. */
+  parentId?: number | null
+  isBranch?: boolean
+  /** Координаты для «ближайшего филиала» (из справочника адресов). */
+  lat?: number | null
+  lon?: number | null
+  settlementId?: number | null
+  /** Показывать филиалы покупателям (включает продавец). */
+  showBranches?: boolean
+  /** Разрешить заказы из филиала. */
+  acceptBranchOrders?: boolean
 }
 
 export const SEED_STORES: Store[] = [

@@ -6,6 +6,7 @@
 
 import { supabase, rpc, select, invokeFunction, isOnline, PASSWORD_RECOVERY_LINK, AUTH_LINK_ERROR } from './lib/supabase'
 import { authErrorMessage, displayLogin, loginToEmail, normalizeLogin, normalizePhone } from './lib/login'
+import { mapRows, toCategory, toOrder, toPlan, toProduct, toPromo, toStore, toZone } from './lib/mappers'
 import type { Category, DemoOrder, Promo, Product, Store, Zone } from './data'
 
 export type { Category, DemoOrder, Promo, Product, Store, Zone }
@@ -45,13 +46,34 @@ export interface CartState {
 }
 
 // ============ Просмотр/загрузка данных ============
+//
+// ВАЖНО: строки из базы приходят в snake_case, а интерфейс работает в camelCase.
+// Поэтому всё, что приходит из Supabase, проходит через src/lib/mappers.ts.
+// И второе правило: в LIVE-режиме НЕТ подстановки демо-данных. Если база пуста —
+// возвращаем пусто, и интерфейс честно показывает «пока нет данных».
+// Демо-сид остаётся только для работы без Supabase (npm run dev без ключей).
+
+/** Тарифы: `code → цена` — чтобы подставить магазину его `planPrice`. */
+async function loadPlanPrices(): Promise<Map<string, number>> {
+  const prices = new Map<string, number>()
+  if (!(LIVE && supabase)) return prices
+  const rows = await select<Record<string, unknown>>('subscription_plans', '*')
+  for (const plan of mapRows(rows, toPlan)) prices.set(plan.code, plan.price)
+  return prices
+}
 
 export async function loadCatalog(): Promise<{ categories: Category[]; zones: Zone[]; promos: Promo[] }> {
   if (LIVE && supabase) {
-    const cat = await select<Category>('categories', '*')
-    const zn = await select<Zone>('zones', '*')
-    const pm = await select<Promo>('promos', '*')
-    if (cat.length) return { categories: cat, zones: zn, promos: pm }
+    const [cat, zn, pm] = await Promise.all([
+      select('categories', '*'),
+      select('zones', '*'),
+      select('promos', '*'),
+    ])
+    return {
+      categories: mapRows(cat, toCategory).filter((c) => c.slug),
+      zones: mapRows(zn, toZone).filter((z) => z.city),
+      promos: mapRows(pm, toPromo).filter((p) => p.code),
+    }
   }
   return {
     categories: load('categories', CATEGORIES),
@@ -62,20 +84,40 @@ export async function loadCatalog(): Promise<{ categories: Category[]; zones: Zo
 
 export async function loadStores(): Promise<Store[]> {
   if (LIVE && supabase) {
-    const s = await select<Store>('stores', '*')
-    if (s.length) return s
+    const [rows, prices] = await Promise.all([select('stores', '*'), loadPlanPrices()])
+    return mapRows(rows, (row) => toStore(row, prices)).filter((store) => store.id > 0)
   }
   return load('stores', SEED_STORES)
+}
+
+/** Только головные магазины (филиалы показываются внутри своего магазина). */
+export async function loadMainStores(): Promise<Store[]> {
+  const all = await loadStores()
+  return all.filter((store) => !store.parentId)
+}
+
+/** Филиалы конкретного магазина. */
+export async function loadBranches(storeId: number): Promise<Store[]> {
+  const all = await loadStores()
+  return all.filter((store) => store.parentId === storeId || store.id === storeId)
 }
 
 export async function loadProducts(filter = '', storeId = 0): Promise<Product[]> {
   if (LIVE && supabase) {
     if (storeId) {
-      const r = await rpc<Product[]>('get_store_products', { p_store_id: storeId })
-      if (r && r.length) return r
+      const r = await rpc<unknown>('get_store_products', { p_store_id: storeId })
+      const byStore = mapRows(r, toProduct)
+      if (byStore.length) return byStore
     }
-    const r = await rpc<Product[]>('get_products', { p_category: filter, p_store: storeId })
-    if (r && r.length) return r
+    const r = await rpc<unknown>('get_products', { p_category: filter, p_store: storeId })
+    const fromRpc = mapRows(r, toProduct)
+    if (fromRpc.length) return fromRpc
+    // RPC может вернуть пусто и на «нет товаров», и на ошибку — уточняем запросом.
+    let query = supabase.from('products').select('*').eq('active', true)
+    if (storeId) query = query.eq('store_id', storeId)
+    if (filter) query = query.eq('category', filter)
+    const { data } = await query
+    return mapRows(data, toProduct)
   }
   const all = load<Product[]>('products', SEED_PRODUCTS)
   return all.filter((p) => (filter ? p.category === filter : true) && (!storeId || p.storeId === storeId))
@@ -83,20 +125,22 @@ export async function loadProducts(filter = '', storeId = 0): Promise<Product[]>
 
 export async function loadStoreOrders(storeId: number): Promise<DemoOrder[]> {
   if (LIVE && supabase) {
-    const r = await rpc<DemoOrder[]>('get_store_orders', { p_store_id: storeId })
-    if (r && r.length) return r
-    // rpc может вернуть [] если магазин пуст — проверяем через select
+    const r = await rpc<unknown>('get_store_orders', { p_store_id: storeId })
+    const fromRpc = mapRows(r, toOrder)
+    if (fromRpc.length) return fromRpc
     const { data } = await supabase.from('orders').select('*').eq('store_id', storeId)
-    if (data && data.length) return data as DemoOrder[]
-    return []
+    return mapRows(data, toOrder)
   }
   return load<DemoOrder[]>('orders', SEED_ORDERS).filter((o) => (o as any).store_id === storeId)
 }
 
 export async function loadAllOrders(): Promise<DemoOrder[]> {
   if (LIVE && supabase) {
-    const r = await rpc<DemoOrder[]>('get_all_orders')
-    if (r) return r
+    const r = await rpc<unknown>('get_all_orders')
+    const fromRpc = mapRows(r, toOrder)
+    if (fromRpc.length) return fromRpc
+    const rows = await select('orders', '*')
+    return mapRows(rows, toOrder)
   }
   return load<DemoOrder[]>('orders', SEED_ORDERS)
 }
@@ -124,7 +168,8 @@ export interface PaymentSubmission {
 export async function loadAllPayments(): Promise<PaymentSubmission[]> {
   if (LIVE && supabase) {
     const r = await rpc<any[]>('get_all_payments')
-    if (r) return r as PaymentSubmission[]
+    // В LIVE-режиме демо-чеков быть не может: пусто — значит пусто.
+    return Array.isArray(r) ? (r as PaymentSubmission[]) : []
   }
   // демо: нет реальных чеков — показываем недоплату как условный чек
   const orders = load<DemoOrder[]>('orders', SEED_ORDERS)
@@ -159,7 +204,9 @@ function props_store_name(storeId: number): string {
 export async function getSellerAccess(storeId: number): Promise<{ allowed: boolean; store: Store | null }> {
   if (LIVE && supabase) {
     const r = await rpc<{ allowed: boolean; store: Store | null }>('get_seller_access', { p_store_id: storeId })
-    if (r) return r
+    if (r) return { allowed: !!r.allowed, store: r.store ? toStore(r.store as unknown as Record<string, unknown>) : null }
+    // RPC не ответил (или магазина нет) — в LIVE не подставляем демо-магазин.
+    return { allowed: false, store: null }
   }
   return { allowed: true, store: load('stores', SEED_STORES).find((s) => s.id === storeId) || null }
 }
