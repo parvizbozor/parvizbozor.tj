@@ -1325,6 +1325,9 @@ console.log('\n16. Этап 7 — дизайн, переключатель те�
   check('день: таблицы и поля читаются', /:root\[data-theme="light"\] \.admin-shell \.tbl th/.test(sea) && /:root\[data-theme="light"\] \.admin-shell input:not/.test(sea))
   check('ночь: контраст мелких подписей', /:root\[data-theme="dark"\] \.admin-shell \.empty-hint/.test(sea) && /:root\[data-theme="dark"\] \.admin-shell \.note-box/.test(sea))
   check('обе темы: подсказки и пустые состояния', /\.admin-shell \.empty-hint \{/.test(sea))
+  check('ночь: экраны входа панелей читаются', /:root\[data-theme="dark"\] \.login-card h2[\s\S]{0,200}-webkit-text-fill-color: #042a3f/.test(sea))
+  check('ночь: поля входа не «светлое на светлом»', /:root\[data-theme="dark"\] \.login-card \.field input[\s\S]{0,160}background:#ffffff; color:#0b2b3c/.test(sea))
+  check('ночь: фон экрана входа морской', /:root\[data-theme="dark"\] \.login-wrap \{[\s\S]{0,200}#04101f/.test(sea))
 
   // 16.4 Переключатель «день / ночь» в панелях продавца и Парвиза.
   const toggle = readFileSync(new URL('../src/components/theme-toggle.tsx', import.meta.url), 'utf8')

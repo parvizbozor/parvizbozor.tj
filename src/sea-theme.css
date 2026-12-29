@@ -182,3 +182,21 @@ body { -webkit-tap-highlight-color: transparent; }
   .modal-actions { flex-wrap: wrap; }
   .modal-actions > button { flex: 1 1 auto; }
 }
+
+/* ---------- экраны входа панелей: светлое стекло читается и в ночной теме ---------- */
+:root[data-theme="dark"] .login-wrap { background: radial-gradient(circle at 80% 10%, rgba(31,209,196,.18), transparent 45%), linear-gradient(170deg,#04101f,#08345c 60%,#0a5d78); }
+:root[data-theme="dark"] .login-card { background: rgba(255,255,255,.95); border-color: rgba(255,255,255,.7); color:#0b2b3c; }
+:root[data-theme="dark"] .login-card h2,
+:root[data-theme="dark"] .login-card .logo,
+:root[data-theme="dark"] .login-card .login-title { color:#042a3f; -webkit-text-fill-color: #042a3f; }
+:root[data-theme="dark"] .login-card > p { color:#42627a; }
+:root[data-theme="dark"] .login-card .field label { color:#42627a; }
+:root[data-theme="dark"] .login-card .field input,
+:root[data-theme="dark"] .login-card .field select,
+:root[data-theme="dark"] .login-card .field textarea { background:#ffffff; color:#0b2b3c; border-color: rgba(9,64,91,.2); }
+:root[data-theme="dark"] .login-card .field input::placeholder { color:#8296a6; }
+:root[data-theme="dark"] .login-card .note-box { background:#fff8dc; border-color:#f3d98a; color:#7c4a03; }
+:root[data-theme="dark"] .login-card .login-warn { background:#fff7ed; border-color:#fed7aa; color:#9a3412; }
+:root[data-theme="dark"] .login-card .demo-note { background:#fffbeb; border-color:#fde68a; color:#92400e; }
+:root[data-theme="dark"] .login-card .btn-primary { background: linear-gradient(90deg,#22c8e0,#2fd9b6); color:#042a3f; }
+:root[data-theme="dark"] .login-card a { color:#0e7490; }
