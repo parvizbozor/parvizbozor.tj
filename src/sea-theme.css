@@ -1,0 +1,184 @@
+.ui-ic { width:22px; height:22px; flex:none; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+.bottom-nav, :root[data-theme="dark"] .bottom-nav { margin:0 10px 10px; padding:6px; border-radius:30px; border:1px solid rgba(255,255,255,.4); background:linear-gradient(rgba(127,233,255,.18),rgba(10,106,154,.18)); backdrop-filter:blur(12px) saturate(180%); box-shadow:inset 0 2px 1px rgba(255,255,255,.45), inset 0 -8px 18px rgba(42,212,255,.25), 0 8px 26px rgba(0,183,255,.3); }
+.bottom-nav button { color:#64748b; border-radius:24px; padding:6px 0; transition:background .3s, color .3s, box-shadow .3s; }
+:root[data-theme="dark"] .bottom-nav button { color:#dbeafe; }
+.bottom-nav button.on, :root[data-theme="dark"] .bottom-nav button.on { color:#042a3f; background:linear-gradient(rgba(213,248,255,.95),rgba(79,224,255,.75)); box-shadow:inset 0 2px 2px #fff, 0 0 16px rgba(79,224,255,.7); }
+.bottom-nav button.on::before { content:none; }
+.admin-side, .admin-side.parviz { background:linear-gradient(180deg,#04101f,#08345c 60%,#0a5d78); }
+.side-nav button .ui-ic { width:20px; height:20px; }
+.side-nav button.on { background:linear-gradient(120deg,rgba(79,224,255,.35),rgba(55,230,192,.2)); box-shadow:inset 0 1px 1px rgba(255,255,255,.6), 0 6px 18px rgba(0,183,255,.3); }
+:root[data-theme="dark"] .admin-main { background:linear-gradient(170deg,#04101f,#08345c 60%,#0a4560); color:#eef6ff; }
+:root[data-theme="dark"] .admin-top h1 { color:#fff; }
+:root[data-theme="dark"] .admin-top .sub, :root[data-theme="dark"] .admin-main .panel-sub, :root[data-theme="dark"] .admin-main .sl, :root[data-theme="dark"] .admin-main .tbl th, :root[data-theme="dark"] .admin-main .tbl .muted { color:#b9d3ea; }
+
+/* Панели продавца и владельца: морское стекло в любой теме */
+.admin-shell { --ink:#eef6ff; --gray:#b9d3ea; --line:rgba(255,255,255,.18); --card:#0c3556; --card-soft:rgba(255,255,255,.08); --glass:rgba(255,255,255,.1); color:#eef6ff; }
+.admin-shell .admin-main { background:radial-gradient(circle at 90% 90%,rgba(31,209,196,.3),transparent 45%),linear-gradient(170deg,#04101f,#08345c 60%,#0a5d78); color:#eef6ff; }
+.admin-shell .stat-card, .admin-shell .panel { background:linear-gradient(160deg,rgba(255,255,255,.16),rgba(255,255,255,.06)); border-color:rgba(255,255,255,.28); color:#eef6ff; }
+.admin-shell .admin-top h1 { color:#fff; }
+.admin-shell .admin-top .sub, .admin-shell .panel-sub, .admin-shell .sl, .admin-shell .tbl th, .admin-shell .tbl .muted { color:#b9d3ea; }
+.admin-shell .tbl td, .admin-shell .tbl th { border-color:rgba(255,255,255,.14); }
+.admin-shell .tbl tbody tr.clickable:hover { background:rgba(255,255,255,.08); }
+.admin-shell .top-search, .admin-shell .chip-f, .admin-shell .btn-outline { background:rgba(255,255,255,.1); border-color:rgba(255,255,255,.3); color:#eef6ff; }
+.admin-shell .top-search input { color:#fff; }
+.admin-shell .chip-f.on, .admin-shell .btn-primary { background:linear-gradient(90deg,#4fe0ff,#37e6c0); color:#042a3f; }
+.admin-shell .modal { background:#0c3556; color:#eef6ff; }
+.admin-shell input:not([type=checkbox]):not([type=radio]), .admin-shell select, .admin-shell textarea { background-color:#0c3556; color:#fff; border-color:rgba(255,255,255,.25); }
+.admin-shell .top-search input { background:transparent; }
+.admin-shell { min-height:100vh; } .admin-shell .admin-side { top:0; height:100vh; }
+
+/* ============================================================
+   Продолжение морского дизайна (этап 7)
+   Дневной режим панелей в той же палитре + читаемость в обеих
+   темах, переключатель «день / ночь», мобильное меню.
+   ============================================================ */
+
+/* ---------- дневной режим: морская пена вместо глубокой воды ---------- */
+:root[data-theme="light"] .admin-shell {
+  --ink:#0b2b3c; --gray:#42627a; --line:rgba(9,64,91,.16);
+  --card:#ffffff; --card-soft:rgba(255,255,255,.74); --glass:rgba(255,255,255,.86);
+  color:#0b2b3c;
+}
+:root[data-theme="light"] .admin-shell .admin-main {
+  background:
+    radial-gradient(circle at 92% 88%, rgba(31,209,196,.22), transparent 46%),
+    radial-gradient(circle at 4% 4%, rgba(79,224,255,.18), transparent 40%),
+    linear-gradient(165deg,#f4fcff,#e6f6fb 55%,#dceff7);
+  color:#0b2b3c;
+}
+:root[data-theme="light"] .admin-shell .stat-card,
+:root[data-theme="light"] .admin-shell .panel {
+  background: linear-gradient(160deg, rgba(255,255,255,.97), rgba(255,255,255,.78));
+  border-color: rgba(255,255,255,.95);
+  color:#0b2b3c;
+  box-shadow: 0 10px 26px rgba(8,52,92,.10);
+}
+:root[data-theme="light"] .admin-shell .admin-top h1 { color:#042a3f; }
+:root[data-theme="light"] .admin-shell .admin-top .sub,
+:root[data-theme="light"] .admin-shell .panel-sub,
+:root[data-theme="light"] .admin-shell .sl,
+:root[data-theme="light"] .admin-shell .tbl th,
+:root[data-theme="light"] .admin-shell .tbl .muted,
+:root[data-theme="light"] .admin-shell .hint { color:#42627a; }
+:root[data-theme="light"] .admin-shell .tbl td,
+:root[data-theme="light"] .admin-shell .tbl th { border-color: rgba(9,64,91,.12); }
+:root[data-theme="light"] .admin-shell .tbl tbody tr.clickable:hover { background: rgba(20,184,166,.08); }
+:root[data-theme="light"] .admin-shell .top-search,
+:root[data-theme="light"] .admin-shell .chip-f,
+:root[data-theme="light"] .admin-shell .btn-outline,
+:root[data-theme="light"] .admin-shell .btn-view-shop,
+:root[data-theme="light"] .admin-shell .store-bar select,
+:root[data-theme="light"] .admin-shell .icon-act {
+  background: rgba(255,255,255,.92); border-color: rgba(9,64,91,.16); color:#0b2b3c;
+}
+:root[data-theme="light"] .admin-shell .top-search input { color:#0b2b3c; }
+:root[data-theme="light"] .admin-shell .top-search input::placeholder { color:#7d94a6; }
+:root[data-theme="light"] .admin-shell .chip-f.on,
+:root[data-theme="light"] .admin-shell .btn-primary { background: linear-gradient(90deg,#22c8e0,#2fd9b6); color:#042a3f; border-color: transparent; }
+:root[data-theme="light"] .admin-shell .btn-add { background: linear-gradient(90deg,#22c8e0,#2fd9b6); color:#042a3f; box-shadow: 0 8px 20px rgba(34,200,224,.35); }
+:root[data-theme="light"] .admin-shell .modal { background:#ffffff; color:#0b2b3c; }
+:root[data-theme="light"] .admin-shell input:not([type=checkbox]):not([type=radio]),
+:root[data-theme="light"] .admin-shell select,
+:root[data-theme="light"] .admin-shell textarea { background-color:#ffffff; color:#0b2b3c; border-color: rgba(9,64,91,.2); }
+:root[data-theme="light"] .admin-shell .store-bar { background: rgba(255,255,255,.9); border-color: rgba(255,255,255,.95); color:#0b2b3c; }
+:root[data-theme="light"] .admin-shell .note-box { background: rgba(255,248,220,.95); border-color:#f3d98a; color:#7c4a03; }
+:root[data-theme="light"] .admin-shell .my-pay-row,
+:root[data-theme="light"] .admin-shell .sub-row,
+:root[data-theme="light"] .admin-shell .pay-card,
+:root[data-theme="light"] .admin-shell .cat-group,
+:root[data-theme="light"] .admin-shell .cat-chip-card,
+:root[data-theme="light"] .admin-shell .plan-edit-card,
+:root[data-theme="light"] .admin-shell .stat-mini-row > div { background:#ffffff; border-color: rgba(9,64,91,.14); color:#0b2b3c; }
+:root[data-theme="light"] .admin-shell .cat-row.child { background: rgba(20,184,166,.07); }
+:root[data-theme="light"] .admin-shell .auto-check,
+:root[data-theme="light"] .admin-shell .receipt-check,
+:root[data-theme="light"] .admin-shell .receipt-pre { background: rgba(9,64,91,.05); color:#0b2b3c; }
+
+/* ---------- ночной режим: контраст мелких подписей ---------- */
+:root[data-theme="dark"] .admin-shell .note-box { background: rgba(255,236,179,.14); border-color: rgba(255,213,110,.42); color:#ffe9b0; }
+:root[data-theme="dark"] .admin-shell .auto-check,
+:root[data-theme="dark"] .admin-shell .receipt-check { color:#eef6ff; }
+:root[data-theme="dark"] .admin-shell .rc-warn { color:#ffd48a; }
+:root[data-theme="dark"] .admin-shell .empty-hint,
+:root[data-theme="dark"] .admin-shell .hint { color:#a9c6db; }
+:root[data-theme="dark"] .admin-shell .store-bar { background: rgba(255,255,255,.1); border-color: rgba(255,255,255,.2); color:#eef6ff; }
+:root[data-theme="dark"] .admin-shell .store-bar select { background: #0c3556; color:#eef6ff; border-color: rgba(255,255,255,.24); }
+:root[data-theme="dark"] .admin-shell .plan-badge { background: rgba(79,224,255,.2); color:#bdf3ff; }
+:root[data-theme="dark"] .admin-shell .link-name,
+:root[data-theme="dark"] .admin-shell .t-prod { color:#eef6ff; }
+
+/* одинаково в обеих темах: подписи и цифры внутри «стекла» */
+.admin-shell .panel-sub, .admin-shell .tbl .muted, .admin-shell .sl { line-height: 1.45; }
+.admin-shell .tbl td { font-variant-numeric: tabular-nums; }
+.admin-shell .empty-hint { padding: 14px 4px; font-size: 12.5px; font-weight: 650; line-height: 1.5; }
+
+/* ---------- переключатель «день / ночь» ---------- */
+.theme-btn {
+  display:inline-flex; align-items:center; gap:6px; cursor:pointer;
+  border:1.5px solid rgba(255,255,255,.32); background: rgba(255,255,255,.12);
+  color:#eef6ff; font-size:12.5px; font-weight:800; padding: 8px 12px; border-radius: 12px;
+  transition: background .18s, border-color .18s, transform .15s;
+}
+.theme-btn:hover { border-color:#4fe0ff; transform: translateY(-1px); }
+.theme-btn:active { transform: scale(.97); }
+.theme-btn .tb-ic { font-size: 14px; line-height: 1; }
+:root[data-theme="light"] .theme-btn { background: rgba(255,255,255,.92); border-color: rgba(9,64,91,.16); color:#0b2b3c; }
+:root[data-theme="light"] .theme-btn:hover { border-color:#22c8e0; }
+
+/* ---------- мобильное меню панелей ---------- */
+.menu-btn { display:none; border:1.5px solid rgba(255,255,255,.32); background: rgba(255,255,255,.12); color:#eef6ff; width:38px; height:38px; border-radius:12px; place-items:center; cursor:pointer; }
+.menu-btn .ui-ic { width:19px; height:19px; }
+:root[data-theme="light"] .menu-btn { background: rgba(255,255,255,.92); border-color: rgba(9,64,91,.16); color:#0b2b3c; }
+.side-backdrop { display:none; }
+
+@media (max-width: 760px) {
+  .admin-shell { display:block; min-height: 100dvh; }
+  .menu-btn { display:grid; }
+  .side-backdrop { display:block; position: fixed; inset: 0; z-index: 75; background: rgba(4,16,31,.52); backdrop-filter: blur(2px); }
+  .admin-side, .admin-side.parviz {
+    display:flex; position: fixed; left:0; top:0; bottom:0; z-index: 80;
+    width: min(84vw, 292px); height: 100dvh; padding: 16px 12px calc(16px + env(safe-area-inset-bottom, 0px));
+    transform: translateX(-102%); transition: transform .28s cubic-bezier(.4,1.3,.5,1);
+    border-right: 1px solid rgba(255,255,255,.14); border-radius: 0 20px 20px 0;
+    overflow-y: auto; scrollbar-width: none;
+  }
+  .admin-side::-webkit-scrollbar { display:none; }
+  .admin-side.open, .admin-side.parviz.open { transform: none; }
+  .admin-main { padding: 14px 12px calc(26px + env(safe-area-inset-bottom, 0px)); }
+  .admin-top { gap: 8px; }
+  .admin-top h1 { font-size: 19px; }
+  .top-search { order: 3; width: 100%; min-width: 0; margin-left: 0; }
+  .admin-top .btn-view-shop { order: 4; }
+  .stat-row { grid-template-columns: 1fr 1fr; gap: 9px; }
+  .panel { padding: 13px 13px; border-radius: 16px; }
+  .plan-edit-grid, .cat-grid { grid-template-columns: 1fr; }
+  .pay-cards.admin .pay-card { flex-wrap: wrap; }
+  .bell-drop { width: min(92vw, 340px); right: -6px; }
+  .tbl { font-size: 12px; }
+}
+
+/* ---------- аккуратный скролл и «безопасные» края ---------- */
+body { -webkit-tap-highlight-color: transparent; }
+.admin-shell ::-webkit-scrollbar { width: 0; height: 0; }
+.admin-shell { scrollbar-width: none; -ms-overflow-style: none; }
+.admin-main { padding-bottom: calc(34px + env(safe-area-inset-bottom, 0px)); }
+.admin-shell .modal { max-height: calc(100dvh - 32px); overflow-y: auto; }
+@media (prefers-reduced-motion: reduce) {
+  .admin-side, .theme-btn, .bottom-nav button { transition: none !important; }
+}
+
+/* ---------- телефоны 360–430px: широкие таблицы прокручиваются ---------- */
+@media (max-width: 760px) {
+  .admin-main .panel { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .admin-main .tbl { min-width: 480px; }
+  .admin-shell .tbl th { white-space: nowrap; }
+  .admin-top .theme-btn, .admin-top .bell-btn, .admin-top .menu-btn { flex: none; }
+  .admin-top .theme-btn .tb-text { display: none; }
+  .admin-top .theme-btn { width: 38px; height: 38px; justify-content: center; padding: 0; }
+  .store-bar { padding: 10px 12px; }
+  .store-bar select { margin-left: 0; width: 100%; max-width: none; }
+  .plan-edit-grid, .cat-grid, .stat-mini-row, .form-grid { grid-template-columns: 1fr; }
+  .modal { padding: 16px 14px; border-radius: 20px; }
+  .modal-actions { flex-wrap: wrap; }
+  .modal-actions > button { flex: 1 1 auto; }
+}

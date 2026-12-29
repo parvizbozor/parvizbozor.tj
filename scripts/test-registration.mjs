@@ -950,7 +950,7 @@ console.log('\n11. Этап 2 — каркас экрана, тема, проф�
   const shopMain = readFileSync(new URL('../src/shop-main.tsx', import.meta.url), 'utf8')
   check('каркас включён только у покупателя', /classList\.add\('app-viewport'\)/.test(shopMain))
   check('загрузка показывает скелетон, а не текст', /skel-card/.test(shopMain))
-  check('админка и продавец не уходят в тёмную сами', /initTheme\(\{ systemDefault: false \}\)/.test(readFileSync(new URL('../src/seller-main.tsx', import.meta.url), 'utf8')))
+  check('панели следуют системной теме и дают переключатель', /initTheme\(\)/.test(readFileSync(new URL('../src/seller-main.tsx', import.meta.url), 'utf8')) && /ThemeToggle/.test(readFileSync(new URL('../src/admin.tsx', import.meta.url), 'utf8')))
 }
 
 
@@ -1289,6 +1289,68 @@ console.log('\n15. Этап 6 — реквизиты, автопроверка �
   check('стили: история подписок', /\.sub-row/.test(css6) && /\.sub-main/.test(css6))
   check('стили: звонок и выпадающий список', /\.bell-btn/.test(css6) && /\.bell-drop/.test(css6) && /\.bell-item\.unread/.test(css6))
   check('стили: тёмная тема для платежей', /:root\[data-theme="dark"\] \.pay-card/.test(css6) && /:root\[data-theme="dark"\] \.bell-drop/.test(css6))
+}
+
+// ============ 16. Этап 7: морской дизайн, день/ночь, мобильная приёмка ============
+
+console.log('\n16. Этап 7 — дизайн, переключатель темы, мобильная вёрстка')
+{
+  // 16.1 Иконки дизайна вместо эмодзи в навигации.
+  const icons = readFileSync(new URL('../src/icons.tsx', import.meta.url), 'utf8')
+  check('дизайн: набор иконок (SVG) есть', /export function Icon/.test(icons) && /className="ui-ic"/.test(icons))
+  check('дизайн: иконки покрывают всё меню', ['🏠', '🧱', '🛒', '📦', '📊', '🏬', '🏪', '🎁', '🚚', '💳', '🧾', '⚙️'].every((e) => icons.includes(`'${e}'`)))
+  const adminD = readFileSync(new URL('../src/admin.tsx', import.meta.url), 'utf8')
+  const parvizD = readFileSync(new URL('../src/parviz.tsx', import.meta.url), 'utf8')
+  const shopD = readFileSync(new URL('../src/shop.tsx', import.meta.url), 'utf8')
+  const shopMainD = readFileSync(new URL('../src/shop-main.tsx', import.meta.url), 'utf8')
+  check('дизайн: меню продавца на иконках', /import \{ Icon \} from '\.\/icons'/.test(adminD) && /<Icon e=\{n\.icon\} \/> \{n\.label\}/.test(adminD))
+  check('дизайн: меню Парвиза на иконках', /<Icon e=\{n\.icon\} \/> \{n\.label\}/.test(parvizD))
+  check('дизайн: нижняя навигация покупателя на иконках', /<Icon e='🏠' \/><span>Главная<\/span>/.test(shopD) && /<Icon e='🛒' \/><span>Корзина<\/span>/.test(shopD))
+  check('дизайн: скелетон навигации тоже на иконках', /<Icon e='📦' \/>/.test(shopMainD))
+  check('дизайн: старые эмодзи-иконки из меню убраны', !/>🏠<span>Главная/.test(shopD) && !/\{n\.icon\} \{n\.label\}/.test(adminD))
+
+  // 16.2 Морская тема подключена во всех трёх программах.
+  const sea = readFileSync(new URL('../src/sea-theme.css', import.meta.url), 'utf8')
+  for (const [name, file] of [['покупателя', '../src/shop-main.tsx'], ['продавца', '../src/seller-main.tsx'], ['Парвиза', '../src/parviz-main.tsx']]) {
+    const src = readFileSync(new URL(file, import.meta.url), 'utf8')
+    check(`дизайн: морская тема в программе ${name}`, /import '\.\/sea-theme\.css'/.test(src))
+  }
+  check('дизайн: морское стекло нижней навигации', /\.bottom-nav[\s\S]{0,400}backdrop-filter:blur/.test(sea))
+  check('дизайн: морской сайдбар панелей', /\.admin-side, \.admin-side\.parviz \{ background:linear-gradient/.test(sea))
+  check('дизайн: стеклянные панели и карточки', /\.admin-shell \.stat-card, \.admin-shell \.panel \{/.test(sea))
+
+  // 16.3 Продолжение дизайна: дневной режим в той же палитре.
+  check('день: светлые токены панелей', /:root\[data-theme="light"\] \.admin-shell \{[\s\S]{0,300}--ink:#0b2b3c/.test(sea))
+  check('день: морская пена вместо глубокой воды', /:root\[data-theme="light"\] \.admin-shell \.admin-main \{[\s\S]{0,300}linear-gradient\(165deg,#f4fcff/.test(sea))
+  check('день: таблицы и поля читаются', /:root\[data-theme="light"\] \.admin-shell \.tbl th/.test(sea) && /:root\[data-theme="light"\] \.admin-shell input:not/.test(sea))
+  check('ночь: контраст мелких подписей', /:root\[data-theme="dark"\] \.admin-shell \.empty-hint/.test(sea) && /:root\[data-theme="dark"\] \.admin-shell \.note-box/.test(sea))
+  check('обе темы: подсказки и пустые состояния', /\.admin-shell \.empty-hint \{/.test(sea))
+
+  // 16.4 Переключатель «день / ночь» в панелях продавца и Парвиза.
+  const toggle = readFileSync(new URL('../src/components/theme-toggle.tsx', import.meta.url), 'utf8')
+  check('тема: кнопка переключения есть', /export default function ThemeToggle/.test(toggle) && /useTheme\(\)/.test(toggle) && /onClick=\{toggle\}/.test(toggle))
+  check('тема: подпись «День / Ночь»', /'День' : 'Ночь'/.test(toggle))
+  check('тема: кнопка в шапке панели продавца', /<ThemeToggle \/>/.test(adminD))
+  check('тема: кнопка в шапке админки Парвиза', /<ThemeToggle \/>/.test(parvizD))
+  check('тема: стили кнопки в обеих темах', /\.theme-btn \{/.test(sea) && /:root\[data-theme="light"\] \.theme-btn \{/.test(sea))
+  const useThemeSrc = readFileSync(new URL('../src/lib/use-theme.ts', import.meta.url), 'utf8')
+  check('тема: хук берёт тему со страницы, а не догадку', /function domTheme\(\)/.test(useThemeSrc) && /domTheme\(\) \?\? currentTheme\(\)/.test(useThemeSrc))
+  const sellerMainD = readFileSync(new URL('../src/seller-main.tsx', import.meta.url), 'utf8')
+  const parvizMainD = readFileSync(new URL('../src/parviz-main.tsx', import.meta.url), 'utf8')
+  check('тема: панели следуют системе, пока не выбрано вручную', /initTheme\(\)/.test(sellerMainD) && /initTheme\(\)/.test(parvizMainD) && /initTheme\(\)/.test(shopMainD))
+  check('тема: у покупателя переключатель был и остался', /const \{ theme, toggle: toggleTheme \} = useTheme\(\)/.test(shopD))
+
+  // 16.5 Мобильная приёмка 360–430px.
+  check('мобильный: меню по кнопке', /\.menu-btn \{ display:none/.test(sea) && /\.menu-btn \{ display:grid/.test(sea))
+  check('мобильный: выезжающее меню', /\.admin-side\.open, \.admin-side\.parviz\.open \{ transform: none/.test(sea) && /\.side-backdrop \{ display:block/.test(sea))
+  check('мобильный: затемнение под меню', /\.side-backdrop \{ display:block; position: fixed/.test(sea))
+  check('мобильный: кнопка меню в обеих панелях', /className="menu-btn"/.test(adminD) && /className="menu-btn"/.test(parvizD))
+  check('мобильный: safe-area у панели', /env\(safe-area-inset-bottom/.test(sea))
+  check('мобильный: скроллбар скрыт', /\.admin-shell ::-webkit-scrollbar \{ width: 0/.test(sea) && /\.admin-shell \{ scrollbar-width: none/.test(sea))
+  check('мобильный: широкие таблицы прокручиваются', /\.admin-main \.panel \{ overflow-x: auto/.test(sea) && /\.admin-main \.tbl \{ min-width: 480px/.test(sea))
+  check('мобильный: сетки в одну колонку', /\.plan-edit-grid, \.cat-grid, \.stat-mini-row, \.form-grid \{ grid-template-columns: 1fr/.test(sea))
+  check('мобильный: подпись кнопки темы скрыта', /\.admin-top \.theme-btn \.tb-text \{ display: none/.test(sea))
+  check('мобильный: уважаем «меньше движения»', /prefers-reduced-motion: reduce[\s\S]{0,200}\.admin-side/.test(sea))
 }
 
 // ============ Итог ============

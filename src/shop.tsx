@@ -1,3 +1,4 @@
+import { Icon } from './icons'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Category, DemoOrder, Product, Promo, Store, Zone } from './data'
 import { STATUS_FLOW, STATUS_LABELS, effPrice, fmt } from './data'
@@ -1164,13 +1165,13 @@ export default function Shop(props: ShopProps) {
         </div>
 
         <div className="bottom-nav">
-          <button className={navScreen === 'home' ? 'on' : ''} onClick={() => { setScreen('home'); setCat('all'); setSearch('') }}>🏠<span>Главная</span></button>
-          <button className={screen === 'catalog' ? 'on' : ''} onClick={() => { setScreen('catalog'); setCatalogCat(null); setStoreFilter(null); setSearch(''); setOnlyDiscount(false) }}>🧱<span>Каталог</span></button>
+          <button className={navScreen === 'home' ? 'on' : ''} onClick={() => { setScreen('home'); setCat('all'); setSearch('') }}><Icon e='🏠' /><span>Главная</span></button>
+          <button className={screen === 'catalog' ? 'on' : ''} onClick={() => { setScreen('catalog'); setCatalogCat(null); setStoreFilter(null); setSearch(''); setOnlyDiscount(false) }}><Icon e='🧱' /><span>Каталог</span></button>
           <button className={screen === 'cart' || screen === 'checkout' ? 'on' : ''} onClick={() => setScreen(cartCount > 0 ? 'cart' : 'cart')}>
-            🛒<span>Корзина</span>
+            <Icon e='🛒' /><span>Корзина</span>
             {cartCount > 0 && <span className="nb">{cartCount}</span>}
           </button>
-          <button className={screen === 'orders' || screen === 'success' || screen === 'pay' ? 'on' : ''} onClick={() => setScreen('orders')}>📦<span>Заказы</span></button>
+          <button className={screen === 'orders' || screen === 'success' || screen === 'pay' ? 'on' : ''} onClick={() => setScreen('orders')}><Icon e='📦' /><span>Заказы</span></button>
         </div>
 
       {addrOpen && (

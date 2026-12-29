@@ -1,7 +1,9 @@
 // Самостоятельная программа BozorTJ · Покупатель (shop)
+import { Icon } from './icons'
 import { useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
+import './sea-theme.css'
 import * as store from './store'
 import { LIVE } from './store'
 import Shop from './shop'
@@ -112,10 +114,10 @@ export default function ShopApp() {
           </div>
         </div>
         <div className="bottom-nav">
-          <button>🏠<span>Главная</span></button>
-          <button>🧱<span>Каталог</span></button>
-          <button>🛒<span>Корзина</span></button>
-          <button>📦<span>Заказы</span></button>
+          <button><Icon e='🏠' /><span>Главная</span></button>
+          <button><Icon e='🧱' /><span>Каталог</span></button>
+          <button><Icon e='🛒' /><span>Корзина</span></button>
+          <button><Icon e='📦' /><span>Заказы</span></button>
         </div>
         <div className="skel-status">{LIVE ? 'Онлайн-режим BozorTJ' : 'Демо-данные в браузере'}</div>
       </div>

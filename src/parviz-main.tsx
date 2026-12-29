@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
+import './sea-theme.css'
 import * as store from './store'
 import { LIVE } from './store'
 import Parviz, { ParvizLogin, ParvizRecovery } from './parviz'
@@ -145,6 +146,6 @@ export default function ParvizApp() {
   )
 }
 
-initTheme({ systemDefault: false })
+initTheme()
 
 createRoot(document.getElementById('root')!).render(<ParvizApp />)

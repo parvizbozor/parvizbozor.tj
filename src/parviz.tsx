@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
+import { Icon } from './icons'
+import ThemeToggle from './components/theme-toggle'
 import type { AccessStatus, Category, DemoOrder, Product, Store } from './data'
 import { fmt } from './data'
 import { fromDateDMY, toDateDMY } from './lib/mappers'
@@ -157,6 +159,7 @@ export function ParvizRecovery(p: {
 
 export default function Parviz(props: ParvizProps) {
   const [page, setPage] = useState<ParvizPage>('dash')
+  const [sideOpen, setSideOpen] = useState(false)
   const [query, setQuery] = useState('')
   const { stores, products, orders, categories } = props
 
@@ -210,12 +213,13 @@ export default function Parviz(props: ParvizProps) {
 
   return (
     <div className="admin-shell">
-      <aside className="admin-side parviz">
+      {sideOpen && <div className="side-backdrop" onClick={() => setSideOpen(false)} />}
+      <aside className={`admin-side parviz ${sideOpen ? 'open' : ''}`}>
         <div className="logo"><img className="side-icon" src="./bozortj-icon.png" alt="" />Админ <b>Парвиз</b><small>Владелец платформы BozorTJ</small></div>
         <nav className="side-nav">
           {nav.map((n) => (
-            <button key={n.key} className={page === n.key ? 'on' : ''} onClick={() => setPage(n.key)}>
-              {n.icon} {n.label}
+            <button key={n.key} className={page === n.key ? 'on' : ''} onClick={() => { setPage(n.key); setSideOpen(false) }}>
+              <Icon e={n.icon} /> {n.label}
               {n.badge != null && n.badge > 0 && <span className="cnt">{n.badge}</span>}
             </button>
           ))}
@@ -229,6 +233,9 @@ export default function Parviz(props: ParvizProps) {
 
       <main className="admin-main">
         <div className="admin-top">
+          <button className="menu-btn" onClick={() => setSideOpen(true)} title="Меню" aria-label="Меню">
+            <Icon e='📊' />
+          </button>
           <div>
             <h1>{PAGE_TITLES[page].title}</h1>
             <div className="sub">{PAGE_TITLES[page].sub}</div>
@@ -237,6 +244,7 @@ export default function Parviz(props: ParvizProps) {
             <span>🔍</span>
             <input placeholder="Поиск магазина или услуги…" value={query} onChange={(e) => setQuery(e.target.value)} />
           </div>
+          <ThemeToggle />
           <NotificationsBell />
         </div>
 

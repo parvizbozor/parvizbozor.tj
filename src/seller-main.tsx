@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { PasswordInput, RecoveryScreen, ResetPasswordPanel } from './auth-ui'
 import './index.css'
+import './sea-theme.css'
 import * as store from './store'
 import { LIVE } from './store'
 import Admin from './admin'
@@ -364,6 +365,6 @@ function SellerLogin({ onLogin, onNotify }: { onLogin: (login: string, password:
   )
 }
 
-initTheme({ systemDefault: false })
+initTheme()
 
 createRoot(document.getElementById('root')!).render(<SellerApp />)
