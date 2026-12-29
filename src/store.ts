@@ -6,7 +6,7 @@
 
 import { supabase, rpc, select, invokeFunction, isOnline, PASSWORD_RECOVERY_LINK, AUTH_LINK_ERROR } from './lib/supabase'
 import { authErrorMessage, displayLogin, loginToEmail, normalizeLogin, normalizePhone } from './lib/login'
-import { mapRows, toCategory, toOrder, toPlan, toProduct, toPromo, toStore, toZone } from './lib/mappers'
+import { mapRows, toCategory, toDateTimeHuman, toOrder, toPlan, toProduct, toPromo, toStore, toZone } from './lib/mappers'
 import type { Category, DemoOrder, Promo, Product, Store, Zone } from './data'
 
 export type { Category, DemoOrder, Promo, Product, Store, Zone }
@@ -331,6 +331,189 @@ export async function saveStoreSettings(store: Store, name: string, phone: strin
     p_owner: store.owner, p_emoji: store.emoji, p_color: store.color, p_commission: store.commission,
     p_plan_code: store.plan, p_access: store.access, p_paid_until: store.paidUntil, p_platform_income: store.platformIncome, p_sales_month: store.salesMonth,
   })
+}
+
+// ============================================================
+// Продавец: филиалы, склад, фото товаров
+// ============================================================
+
+export interface BranchInput {
+  name: string
+  login: string
+  password: string
+  phone?: string
+  city?: string
+  address?: string
+  region?: string
+  district?: string
+  settlement?: string
+  lat?: number | null
+  lon?: number | null
+  /** Только для супер-админа: к какому магазину цепляем филиал. */
+  parentStoreId?: number | null
+}
+
+/** Моя сеть: головной магазин и его филиалы (головной видит все, филиал — себя и головной). */
+export async function loadMyChain(): Promise<Store[]> {
+  if (LIVE && supabase) {
+    const r = await rpc<unknown>('get_my_chain')
+    const chain = mapRows(r, (row) => toStore(row))
+    if (chain.length) return chain
+    return []
+  }
+  return load<Store[]>('stores', SEED_STORES)
+}
+
+/** Филиалы головного магазина (без самого головного). */
+export async function loadBranchesOf(storeId: number): Promise<Store[]> {
+  const chain = await loadMyChain()
+  return chain.filter((s) => s.parentId === storeId)
+}
+
+/**
+ * Создать филиал: аккаунт (логин + пароль) и магазин-филиал делает
+ * Edge Function «branch-user» сервисным ключом.
+ */
+export async function createBranch(input: BranchInput): Promise<{ ok: boolean; error?: string; storeId?: number; login?: string }> {
+  const parsed = normalizeLogin(input.login)
+  if (!parsed.valid) return { ok: false, error: authErrorMessage(parsed.error || 'invalid_login') }
+  if (input.name.trim().length < 2) return { ok: false, error: authErrorMessage('store_name_required') }
+  if (input.password.length < 6) return { ok: false, error: authErrorMessage('password_too_short') }
+
+  if (!(LIVE && supabase)) {
+    return { ok: false, error: 'Филиалы создаются только в онлайн-режиме.' }
+  }
+
+  let data: { ok?: boolean; error?: string; store_id?: number; login?: string } | null = null
+  let failure: unknown = null
+  try {
+    const response = await supabase.functions.invoke('branch-user', {
+      body: {
+        name: input.name.trim(),
+        login: parsed.handle,
+        password: input.password,
+        phone: input.phone?.trim() || '',
+        city: input.city?.trim() || '',
+        address: input.address?.trim() || '',
+        region: input.region?.trim() || '',
+        district: input.district?.trim() || '',
+        settlement: input.settlement?.trim() || '',
+        lat: input.lat ?? null,
+        lon: input.lon ?? null,
+        parent_store_id: input.parentStoreId ?? null,
+      },
+    })
+    data = response.data
+    failure = response.error
+  } catch (error) {
+    failure = error
+  }
+  if (failure && !data) return { ok: false, error: await functionErrorCode(failure) }
+  if (!data || data.ok !== true) return { ok: false, error: authErrorMessage(data?.error || 'branch_failed') }
+  return { ok: true, storeId: data.store_id, login: data.login || parsed.handle }
+}
+
+/** Остаток товара в конкретном филиале (обязательный склад). */
+export async function setBranchStock(productId: number, storeId: number, stock: number, reason = 'правка остатка'): Promise<{ ok: boolean; total?: number; error?: string }> {
+  if (!(LIVE && supabase)) return { ok: true, total: Math.max(0, stock) }
+  const r = await rpc<{ ok?: boolean; total?: number; error?: string }>('set_branch_stock', {
+    p_product_id: productId,
+    p_store_id: storeId,
+    p_stock: Math.max(0, Math.round(stock)),
+    p_reason: reason,
+  })
+  if (r?.ok) return { ok: true, total: r.total }
+  return { ok: false, error: authErrorMessage(r?.error || 'stock_failed') }
+}
+
+export async function stockDeltaBranch(productId: number, storeId: number, delta: number, reason = 'движение склада'): Promise<{ ok: boolean; total?: number; error?: string }> {
+  if (!(LIVE && supabase)) return { ok: true }
+  const r = await rpc<{ ok?: boolean; total?: number; error?: string }>('stock_delta_branch', {
+    p_product_id: productId,
+    p_store_id: storeId,
+    p_delta: Math.round(delta),
+    p_reason: reason,
+  })
+  if (r?.ok) return { ok: true, total: r.total }
+  return { ok: false, error: authErrorMessage(r?.error || 'stock_failed') }
+}
+
+/** Матрица остатков моей сети: { productId: { storeId: stock } }. */
+export async function loadChainStock(): Promise<Record<number, Record<number, number>>> {
+  const map: Record<number, Record<number, number>> = {}
+  if (!(LIVE && supabase)) return map
+  const rows = await rpc<{ product_id?: number; store_id?: number; stock?: number }[]>('get_chain_stock')
+  for (const row of rows ?? []) {
+    const productId = Number(row?.product_id)
+    const storeId = Number(row?.store_id)
+    if (!productId || !storeId) continue
+    map[productId] = map[productId] || {}
+    map[productId][storeId] = Number(row?.stock ?? 0)
+  }
+  return map
+}
+
+export interface StockMove {
+  productId: number
+  storeId: number
+  delta: number
+  stockAfter: number
+  reason: string
+  date: string
+}
+
+/** История движений склада моей сети (последние изменения). */
+export async function loadStockMoves(limit = 40): Promise<StockMove[]> {
+  if (!(LIVE && supabase)) return []
+  const rows = await rpc<unknown>('get_chain_stock_moves', { p_limit: limit })
+  return mapRows(rows, (row) => {
+    const r = row as Record<string, unknown>
+    return {
+      productId: Number(r.product_id ?? 0),
+      storeId: Number(r.store_id ?? 0),
+      delta: Number(r.delta ?? 0),
+      stockAfter: Number(r.stock_after ?? 0),
+      reason: String(r.reason ?? ''),
+      date: toDateTimeHuman(r.created_at as string),
+    }
+  })
+}
+
+/** «Показывать филиалы покупателям» и «принимать заказы из филиала». */
+export async function setStoreFlags(storeId: number, flags: { showBranches?: boolean; acceptBranchOrders?: boolean }): Promise<{ ok: boolean; error?: string }> {
+  if (!(LIVE && supabase)) return { ok: true }
+  const r = await rpc<{ ok?: boolean; error?: string }>('seller_set_store_flags', {
+    p_store_id: storeId,
+    p_show_branches: flags.showBranches ?? null,
+    p_accept_branch_orders: flags.acceptBranchOrders ?? null,
+  })
+  if (r?.ok) return { ok: true }
+  return { ok: false, error: authErrorMessage(r?.error || 'flags_failed') }
+}
+
+/**
+ * Фото товара → Supabase Storage (бакет product-images, папка = id магазина).
+ * Возвращает публичную ссылку. В демо-режиме отдаём data-URL.
+ */
+export async function uploadProductPhoto(storeId: number, file: File | Blob, fileName = 'photo.jpg'): Promise<{ ok: boolean; url?: string; error?: string }> {
+  if (!(LIVE && supabase)) {
+    return { ok: false, error: 'Фото загружаются только в онлайн-режиме.' }
+  }
+  try {
+    const ext = (fileName.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg'
+    const safe = fileName.toLowerCase().replace(/[^a-z0-9.-]/g, '-').slice(-40)
+    const path = `${storeId}/${Date.now()}-${safe || `photo.${ext}`}`
+    const { error } = await supabase.storage.from('product-images').upload(path, file, {
+      cacheControl: '31536000',
+      upsert: false,
+      contentType: file.type || 'image/jpeg',
+    })
+    if (error) return { ok: false, error: error.message }
+    const { data } = supabase.storage.from('product-images').getPublicUrl(path)
+    return { ok: true, url: data.publicUrl }
+  } catch (error) {
+    return { ok: false, error: (error as Error)?.message || 'Не удалось загрузить фото.' }
+  }
 }
 
 // ============ Покупатель: регистрация, вход, сброс пароля ============

@@ -950,6 +950,84 @@ console.log('\n11. Этап 2 — каркас экрана, тема, проф�
   check('админка и продавец не уходят в тёмную сами', /initTheme\(\{ systemDefault: false \}\)/.test(readFileSync(new URL('../src/seller-main.tsx', import.meta.url), 'utf8')))
 }
 
+
+// ============ 12. Этап 3: филиалы, склад, настоящие товары ============
+
+console.log('\n12. Этап 3 — программа продавца: филиалы, склад, фото, тариф')
+{
+  // 12.1 Миграция 017: права на сеть, склад, филиалы, хранилище фото.
+  const m17 = readFileSync(new URL('../supabase/migrations/017_branch_ops.sql', import.meta.url), 'utf8')
+  check('017: головной магазин управляет филиалами', /s\.parent_id = p\.store_id/.test(m17))
+  check('017: get_my_chain возвращает сеть', /create or replace function public\.get_my_chain/i.test(m17))
+  check('017: остаток ставится в конкретный филиал', /create or replace function public\.set_branch_stock/i.test(m17))
+  check('017: общий остаток пересчитывается', /recalc_product_stock/.test(m17) && /sum\(stock\)/.test(m17))
+  check('017: каждое движение пишется в историю', /insert into public\.stock_moves/i.test(m17))
+  check('017: филиал не правит чужой склад', /if not public\.can_manage_store\(p_store_id\) then/i.test(m17))
+  check('017: create branch только для service_role', /grant execute on function public\.service_create_branch[\s\S]{0,240}to service_role/i.test(m17) && /revoke all on function public\.service_create_branch/i.test(m17))
+  check('017: филиал наследует тариф и доступ головного', /v_head\.plan_code/.test(m17) && /v_head\.access_status/.test(m17))
+  check('017: бакет фото товаров публичный', /insert into storage\.buckets[\s\S]{0,120}product-images/i.test(m17))
+  check('017: фото можно грузить только в папку своего магазина', /can_manage_store\(public\.path_store_id\(name\)\)/.test(m17))
+  check('017: флаги сети (показывать филиалы)', /seller_set_store_flags/.test(m17))
+
+  // 12.2 Клиент: новые возможности склада и филиалов.
+  const storeTs12 = readFileSync(new URL('../src/store.ts', import.meta.url), 'utf8')
+  check('store.ts: сеть магазина через get_my_chain', /rpc<unknown>\('get_my_chain'\)/.test(storeTs12))
+  check('store.ts: филиал создаётся Edge Function branch-user', /functions\.invoke\('branch-user'/.test(storeTs12))
+  check('store.ts: остаток по филиалу', /'set_branch_stock'/.test(storeTs12) && /'stock_delta_branch'/.test(storeTs12))
+  check('store.ts: матрица остатков сети', /'get_chain_stock'/.test(storeTs12))
+  check('store.ts: история склада', /'get_chain_stock_moves'/.test(storeTs12))
+  check('store.ts: фото товара в Storage', /storage\.from\('product-images'\)\.upload/.test(storeTs12) && /getPublicUrl/.test(storeTs12))
+  check('store.ts: флаги филиалов сохраняются', /'seller_set_store_flags'/.test(storeTs12))
+
+  // 12.3 Edge Function branch-user.
+  const branchFn = readFileSync(new URL('../supabase/functions/branch-user/index.ts', import.meta.url), 'utf8')
+  check('branch-user: проверяет токен', /auth\/v1\/user/.test(branchFn) && /not_authenticated/.test(branchFn))
+  check('branch-user: смотрит профиль и магазин', /profiles\?user_id=eq/.test(branchFn) && /store_id/.test(branchFn))
+  check('branch-user: создаёт аккаунт через Admin API', /auth\/v1\/admin\/users/.test(branchFn))
+  check('branch-user: магазин создаёт RPC service_create_branch', /rpc\/service_create_branch/.test(branchFn))
+  check('branch-user: при сбое удаляет аккаунт (без «сирот»)', /method: 'DELETE'/.test(branchFn))
+  check('branch-user: занятый логин не пропускает', /login_taken/.test(branchFn))
+  check('branch-user: пароль минимум 6 символов', /password_too_short/.test(branchFn))
+
+  // 12.4 Панель продавца.
+  const adminTs = readFileSync(new URL('../src/admin.tsx', import.meta.url), 'utf8')
+  check('панель: раздел «Филиалы»', /function BranchesPage/.test(adminTs) && /label: 'Филиалы'/.test(adminTs))
+  check('панель: раздел «Склад»', /function StockPage/.test(adminTs) && /label: 'Склад'/.test(adminTs))
+  check('панель: раздел «Мой тариф»', /function PlanPage/.test(adminTs) && /label: 'Мой тариф'/.test(adminTs))
+  check('филиал: форма с логином и паролем', /Логин филиала/.test(adminTs) && /Пароль \*/.test(adminTs))
+  check('филиал: адрес из справочника Таджикистана', /<LocationSheet/.test(adminTs) && /title="Адрес филиала"/.test(adminTs))
+  check('филиал: показ всех своих филиалов', /p\.chain\.map/.test(adminTs) && /главный/.test(adminTs))
+  check('филиал: переключатель «показывать покупателям»', /showBranches: !head\.showBranches/.test(adminTs))
+  check('филиал: переключатель «заказы из филиала»', /acceptBranchOrders: !head\.acceptBranchOrders/.test(adminTs))
+  check('склад: таблица товар × филиал', /stock-tbl/.test(adminTs) && /p\.chain\.map\(\(b\)/.test(adminTs))
+  check('склад: быстрые + и −', /onDelta\(x\.id, b\.id, -1\)/.test(adminTs) && /onDelta\(x\.id, b\.id, 1\)/.test(adminTs))
+  check('склад: история движений видна', /История склада/.test(adminTs) && /p\.moves\.map/.test(adminTs))
+  check('товар: склад обязателен при создании', /без склада товар не продаётся/.test(adminTs))
+  check('товар: остаток вводится по каждому филиалу', /branch-stock-grid/.test(adminTs))
+  check('товар: фото загружается на сервер', /onUploadPhoto\(file\)/.test(adminTs))
+  check('товар: остаток подставляется при правке', /initialStock/.test(adminTs))
+  check('тариф: показан остаток дней', /осталось \$\{daysLeft\} дн/.test(adminTs) || /осталось/.test(adminTs))
+  check('тариф: карточки тарифов платформы', /PLAN_CARDS/.test(adminTs) && /149/.test(adminTs) && /1490/.test(adminTs))
+
+  const sellerTs = readFileSync(new URL('../src/seller-main.tsx', import.meta.url), 'utf8')
+  check('продавец: грузится только своя сеть', /store\.loadMyChain\(\)/.test(sellerTs) && !/store\.loadStores\(\)/.test(sellerTs))
+  check('продавец: чужие товары в панель не попадают', /allProducts\.filter\(\(p\) => ids\.has\(p\.storeId\)\)/.test(sellerTs))
+  check('продавец: после сохранения раскладывает остатки', /setBranchStock\(found\.id/.test(sellerTs))
+  check('продавец: города регистрации из справочника', /citiesOf\(data\)/.test(sellerTs))
+  check('продавец: загрузка фото в папку магазина', /uploadProductPhoto\(storeId, file/.test(sellerTs))
+
+  // 12.5 Типы и оформление.
+  const dataTs = readFileSync(new URL('../src/data.ts', import.meta.url), 'utf8')
+  check('типы: у магазина есть адрес филиала', /region\?: string \| null/.test(dataTs) && /settlement\?: string \| null/.test(dataTs))
+  const mappersTs = readFileSync(new URL('../src/lib/mappers.ts', import.meta.url), 'utf8')
+  check('маппер: адресные поля переносятся', /settlement: text\(row\.settlement\)/.test(mappersTs))
+  const css12 = readFileSync(new URL('../src/index.css', import.meta.url), 'utf8')
+  check('стили: карточка филиала', /\.branch-card\s*\{/.test(css12))
+  check('стили: таблица склада', /\.stock-cell input/.test(css12))
+  check('стили: карточки тарифов', /\.tariff-card/.test(css12))
+  check('стили: тёмная тема для панели продавца', /:root\[data-theme="dark"\] \.panel/.test(css12))
+}
+
 // ============ Итог ============
 
 console.log(`\n${failed === 0 ? '✅' : '❌'} Проверок пройдено: ${passed}, провалено: ${failed}`)
