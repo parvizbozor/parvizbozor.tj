@@ -1,10 +1,12 @@
-// Проверка чека покупателя — «как в SmartMaktab».
+// Проверка чека покупателя — правила взяты из открытого SmartMaktab
+// (github.com/smartmaktabtj/smartmaktab, supabase/functions/verify-payment-receipt).
 //
 // Правила:
 //   * чек никогда не «отклоняется» — максимум уходит продавцу на ручную проверку;
-//   * отпечаток фото считается здесь, на сервере, по байтам картинки:
-//     один чек нельзя применить дважды и нельзя переиспользовать в другом заказе;
-//   * номер операции банка (если распознан) тоже уникален;
+//   * номер операции/транзакции — главный признак повторного чека (уникален);
+//   * дата и время перевода читаются с чека (Душанбе, +05:00);
+//   * Душанбе Сити засчитывается только при явном «Статус: Успешный»;
+//   * отпечаток фото считается здесь, на сервере, по байтам картинки;
 //   * сумма не распозналась — берём сумму заказа.
 
 const corsHeaders: Record<string, string> = {
@@ -41,30 +43,87 @@ export function parseAmount(text: string): number | null {
 }
 
 export function parseRecipient(text: string): string {
-  const m = text.match(/(?:сч[её]т\s*получател[яь]|получател[ьи]|на\s*сч[её]т|карта|номер\s*карты)[^\d]{0,24}([\d*\s]{6,30})/i)
-  return m ? (m[1] || '').replace(/\D/g, '') : ''
+  const m = text.match(
+    /(?:сч[её]т\s*получател[яь]|получател[ьи]|на\s*сч[её]т|карта|номер\s*карты|кошел[её]к\s*получателя|ҳисоби\s*гиранда|қабулкунанда)[^\d]{0,24}([\d*\s]{6,30})/i,
+  )
+  const digits = m ? (m[1] || '').replace(/\D/g, '') : ''
+  if (digits.length === 9) return '992' + digits
+  return digits.length >= 10 && digits.length <= 15 ? digits : ''
 }
 
+/** Номер операции/транзакции — как в SmartMaktab: главный признак повторного чека. */
 export function parseOperationNumber(text: string): string {
-  const m = text.match(/(?:номер\s*операции|№\s*операции|код\s*операции|операция\s*№|operation\s*(?:id|number))[^\d]{0,16}(\d{5,20})/i)
-  return m ? m[1] : ''
+  const clean = text.replace(/\r/g, ' ').replace(/[ \t]+/g, ' ')
+  const labeled = clean.match(
+    /(?:номер\s*транзакции|номер\s*операции|id\s*операции|код\s*операции|рақами\s*амалиёт|рақами\s*амал|transaction\s*(?:id|number)|operation\s*(?:id|number))[^A-Za-zА-Яа-яЁёӢӣ0-9]{0,6}([A-Za-zА-Яа-я0-9-]{3,32})/i,
+  )
+  const fallback = clean.match(
+    /(?:чек|квитанция|расид)[^A-Za-zА-Яа-яЁё0-9]{0,6}(?:№|номер|no\.?)[^A-Za-zА-Яа-яЁё0-9]{0,4}([A-Za-z0-9-]{3,32})/i,
+  )
+  const value = (labeled?.[1] || fallback?.[1] || '').trim()
+  if (!value) return ''
+  const normalized = value.toUpperCase().replace(/[^A-Z0-9-]/g, '')
+  return normalized.length >= 3 ? normalized : ''
 }
 
-/** Дата и время перевода из текста чека (Душанбе = UTC+5). */
+/** Банк-провайдер по маркерам из текста чека. */
+export function detectProvider(text: string, fallback = 'dcity'): string {
+  const clean = String(text || '')
+  if (/амонатбонк|амонат|\bamo\*+/i.test(clean)) return 'amonat'
+  if (/душанбе\s+сити|dushanbe\s+city|510022404|\bdc\s+city\b|\bdc\s+cry\b|\bdc\s+next\b/i.test(clean)) return 'dcity'
+  if (/алиф|alif/i.test(clean)) return 'alif'
+  if (/эсхата|eskhata/i.test(clean)) return 'eskhata'
+  return fallback
+}
+
+/** Строгий статус: Душанбе Сити требует явное «Статус: Успешный». */
+export function looksSuccessfulByProvider(text: string, provider: string): boolean {
+  if (!text) return false
+  if (FAIL_RE.test(text)) return false
+  if (provider === 'dcity') {
+    const st = text.match(/статус\s*:?\s*([а-яёa-z0-9_-]+(?:\s+[а-яёa-z0-9_-]+)?)/i)
+    return Boolean(st?.[1] && /^успешн(?:ый|о)(?![а-яёa-z0-9_])/i.test(st[1].trim()))
+  }
+  return SUCCESS_RE.test(text) || !FAIL_RE.test(text)
+}
+
+/**
+ * Дата и время перевода из текста чека → ISO со смещением +05:00 (Душанбе).
+ * Если на чеке только дата — ставим полдень, как в SmartMaktab.
+ */
 export function parseReceiptAt(text: string): string {
-  const d = text.match(/(?:дата(?:\s*операции)?)[^\d]{0,12}(\d{1,2})[.\-/](\d{1,2})[.\-/](\d{2,4})/i)
-  if (!d) return ''
-  const t = text.match(/(?:время(?:\s*операции)?)[^\d]{0,12}(\d{1,2}):(\d{2})(?::(\d{2}))?/i)
-  const year = Number(d[3]) < 100 ? 2000 + Number(d[3]) : Number(d[3])
-  const month = Number(d[2])
-  const day = Number(d[1])
-  if (!year || !month || !day) return ''
-  const hours = t ? Number(t[1]) : 0
-  const minutes = t ? Number(t[2]) : 0
-  const seconds = t && t[3] ? Number(t[3]) : 0
-  const ms = Date.UTC(year, month - 1, day, hours - 5, minutes, seconds)
-  if (!Number.isFinite(ms)) return ''
-  return new Date(ms).toISOString()
+  const clean = String(text || '').replace(/\r/g, ' ')
+  let year = 0
+  let month = 0
+  let day = 0
+  const dmy = clean.match(/\b(\d{1,2})[.\-/](\d{1,2})[.\-/](\d{2,4})\b/)
+  const isoDate = clean.match(/\b(20\d{2})-(\d{2})-(\d{2})\b/)
+  if (dmy) {
+    day = Number(dmy[1])
+    month = Number(dmy[2])
+    const y = Number(dmy[3])
+    year = y < 100 ? 2000 + y : y
+  } else if (isoDate) {
+    year = Number(isoDate[1])
+    month = Number(isoDate[2])
+    day = Number(isoDate[3])
+  }
+  if (!year || !month || !day || month > 12 || day > 31) return ''
+  const t = clean.match(/\b(\d{1,2}):(\d{2})(?::(\d{2}))?\b/)
+  let hours = 12
+  let minutes = 0
+  let seconds = 0
+  if (t) {
+    const h = Number(t[1])
+    const m = Number(t[2])
+    if (h < 24 && m < 60) {
+      hours = h
+      minutes = m
+      seconds = t[3] ? Number(t[3]) : 0
+    }
+  }
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${year}-${pad(month)}-${pad(day)}T${pad(hours)}:${pad(minutes)}:${pad(seconds)}+05:00`
 }
 
 export function looksSuccessful(text: string): boolean {
@@ -78,7 +137,9 @@ export async function bytesHash(bytes: ArrayBuffer | Uint8Array): Promise<string
   try {
     const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)
     const digest = await crypto.subtle.digest('SHA-256', data)
-    return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('')
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('')
   } catch {
     return ''
   }
@@ -132,15 +193,55 @@ export async function findUsedReceipt(
   }
 }
 
+/** Распознавание чека на сервере: движок 2, затем 1, таймаут 20 секунд. */
+async function ocrReceipt(ocrKey: string, imageBase64: string): Promise<{ text: string; ran: boolean }> {
+  if (!ocrKey || imageBase64.length <= 32) return { text: '', ran: false }
+  const payload = imageBase64.includes(',') ? imageBase64 : `data:image/jpeg;base64,${imageBase64}`
+  for (const engine of ['2', '1']) {
+    try {
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), 20_000)
+      const res = await fetch('https://api.ocr.space/parse/image', {
+        method: 'POST',
+        headers: { apikey: ocrKey, 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          base64Image: payload,
+          language: 'rus',
+          OCREngine: engine,
+          scale: 'true',
+          isTable: 'false',
+        }),
+        signal: controller.signal,
+      })
+      clearTimeout(timer)
+      const data = await res.json().catch(() => null)
+      const text = (Array.isArray(data?.ParsedResults) ? data.ParsedResults : [])
+        .map((r: { ParsedText?: string }) => r?.ParsedText || '')
+        .join('\n')
+        .trim()
+      if (text) return { text, ran: true }
+    } catch (err) {
+      console.warn('ocr failed', engine, (err as Error)?.message)
+    }
+  }
+  return { text: '', ran: false }
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
   if (req.method !== 'POST')
-    return new Response(JSON.stringify({ ok: false, error: 'method_not_allowed' }), { status: 200, headers: corsHeaders })
+    return new Response(JSON.stringify({ ok: false, error: 'method_not_allowed' }), {
+      status: 200,
+      headers: corsHeaders,
+    })
 
   try {
     const supabaseUrl = (Deno.env.get('SUPABASE_URL') || '').replace(/\/+$/, '')
     const serviceKey =
-      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SECRET_KEY') || Deno.env.get('SUPABASE_ANON_KEY') || ''
+      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ||
+      Deno.env.get('SUPABASE_SECRET_KEY') ||
+      Deno.env.get('SUPABASE_ANON_KEY') ||
+      ''
     const ocrKey = Deno.env.get('OCR_SPACE_API_KEY') || ''
 
     const body = await req.json().catch(() => ({}))
@@ -150,51 +251,41 @@ Deno.serve(async (req: Request) => {
     const clientAmount = Number(body.amount_declared) > 0 ? Number(body.amount_declared) : null
     let ocrText = String(body.receipt_text || body.ocr_text || '').trim()
 
-    if (!orderId) return new Response(JSON.stringify({ ok: false, error: 'order_not_found' }), { status: 200, headers: corsHeaders })
+    if (!orderId)
+      return new Response(JSON.stringify({ ok: false, error: 'order_not_found' }), {
+        status: 200,
+        headers: corsHeaders,
+      })
 
     // Отпечаток фото считаем здесь, а не в браузере: клиенту доверять нельзя.
     const photoHash = imageBase64 ? await imageHash(imageBase64) : ''
     const receiptHash = photoHash || String(body.receipt_hash || '').trim()
 
-    if (ocrKey && imageBase64.length > 32) {
-      try {
-        const payload = imageBase64.includes(',') ? imageBase64 : `data:image/jpeg;base64,${imageBase64}`
-        const res = await fetch('https://api.ocr.space/parse/image', {
-          method: 'POST',
-          headers: { apikey: ocrKey, 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: new URLSearchParams({ base64Image: payload, language: 'rus', OCREngine: '2', scale: 'true', isTable: 'false' }),
-        })
-        const data = await res.json().catch(() => null)
-        const text = (Array.isArray(data?.ParsedResults) ? data.ParsedResults : [])
-          .map((r: { ParsedText?: string }) => r?.ParsedText || '')
-          .join('\n')
-          .trim()
-        if (text) ocrText = text
-      } catch (err) {
-        console.warn('ocr failed', (err as Error)?.message)
-      }
-    }
+    const ocr = await ocrReceipt(ocrKey, imageBase64)
+    if (ocr.text) ocrText = ocr.text
+    const ocrRan = ocr.ran
 
     // Тот же чек уже применяли (даже если старая запись была без отпечатка)?
     if (receiptHash) {
       const used = await findUsedReceipt(supabaseUrl, serviceKey, orderId, receiptHash)
       if (used) {
-        return new Response(
-          JSON.stringify({ ok: false, error: 'receipt_already_used', used_for_order: used.number }),
-          { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
-        )
+        return new Response(JSON.stringify({ ok: false, error: 'receipt_already_used', used_for_order: used.number }), {
+          status: 200,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        })
       }
     }
 
+    const provider = detectProvider(ocrText, String(body.provider_code || 'dcity').toLowerCase())
     const parsedAmount = parseAmount(ocrText)
     const amount = parsedAmount ?? clientAmount ?? null
-    const confirmed = looksSuccessful(ocrText)
+    const confirmed = looksSuccessfulByProvider(ocrText, provider)
     const recipient = parseRecipient(ocrText)
     const operationNumber = parseOperationNumber(ocrText)
     const receiptAt = parseReceiptAt(ocrText)
 
     const payload = {
-      source: imageBase64 ? 'photo' : ocrText ? 'receipt' : 'client',
+      source: ocrRan ? 'ocr_space' : imageBase64 ? 'photo' : ocrText ? 'receipt' : 'client',
       ocr_amount: parsedAmount,
       status_confirmed: confirmed,
       recipient_account: recipient,
@@ -209,7 +300,7 @@ Deno.serve(async (req: Request) => {
       body: JSON.stringify({
         p_order_id: orderId,
         p_amount: amount,
-        p_provider: String(body.provider_code || 'dcity').toLowerCase(),
+        p_provider: provider,
         p_ocr_text: ocrText.slice(0, 12000),
         p_receipt_url: receiptUrl,
         p_status_confirmed: confirmed,
@@ -235,7 +326,8 @@ Deno.serve(async (req: Request) => {
           receipt_number: operationNumber,
           receipt_at: receiptAt,
           receipt_hash: receiptHash,
-          ocr: Boolean(ocrText),
+          provider_code: provider,
+          ocr: ocrRan,
         },
       }),
       { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },

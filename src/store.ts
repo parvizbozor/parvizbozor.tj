@@ -6,6 +6,7 @@
 
 import { supabase, rpc, rpcResult, select, invokeFunction, isOnline, waitForSession, hasSession, PASSWORD_RECOVERY_LINK, AUTH_LINK_ERROR } from './lib/supabase'
 import { authErrorMessage, displayLogin, loginToEmail, normalizeLogin, normalizePhone } from './lib/login'
+import { parseReceiptText } from '../supabase/functions/verify-payment-receipt/core.ts'
 import { bustCache, clearCache, swr } from './lib/cache'
 import { compressImage } from './lib/image'
 import { fromDateDMY, mapRows, toCategory, toDateDMY, toDateTimeHuman, toOrder, toPlan, toProduct, toPromo, toStore, toZone } from './lib/mappers'
@@ -1539,14 +1540,21 @@ export async function submitPayment(
     // Никаких «заглушек» вместо чека: заглушка ломала защиту «один чек = одна оплата».
     const ocrText = receiptText.trim()
     if (!receiptUrl && !ocrText && !receiptHash) return { ok: false, error: 'receipt_required' }
+    // Разбор чека тем же кодом, что и на сервере (номер операции, время, получатель).
+    const parsed = parseReceiptText(ocrText, provider)
     const { data, error } = await supabase.rpc('submit_payment_receipt_v2', {
       p_order_id: orderId,
-      p_amount: amount ?? null,
-      p_provider: provider,
+      p_amount: amount ?? parsed.amount_declared ?? null,
+      p_provider: parsed.provider_code || provider,
       p_ocr_text: ocrText.slice(0, 12000),
       p_receipt_url: receiptUrl,
-      p_status_confirmed: false,
-      p_payload: { source: receiptHash ? 'photo' : receiptUrl ? 'photo_url' : 'text' },
+      p_status_confirmed: parsed.status_confirmed,
+      p_payload: {
+        source: receiptHash ? 'photo' : receiptUrl ? 'photo_url' : 'text',
+        receipt_number: parsed.transaction_id,
+        receipt_at: parsed.receipt_paid_at,
+      },
+      p_recipient_account: parsed.recipient_account ?? '',
       p_receipt_hash: receiptHash,
     })
     if (error) {

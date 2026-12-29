@@ -2126,12 +2126,71 @@ console.log('\n19. Дизайн продавца и админки, одно п�
 
   const dc = 'Дата операции: 29.12.2026\nВремя операции: 21:38:41\nНомер операции: 2341579769\nСчет получателя: 992206800600\nСумма операции: 2.00 TJS\nСтатус: Успешный'
   check('чек: номер операции распознаётся', mod34.parseOperationNumber(dc) === '2341579769')
-  check('чек: дата и время перевода распознаются', mod34.parseReceiptAt(dc) === '2026-12-29T16:38:41.000Z')
+  check('чек: дата и время перевода распознаются', mod34.parseReceiptAt(dc) === '2026-12-29T21:38:41+05:00')
   check('чек: ключ по номеру операции', /'op:' \|\| v_number/.test(mig34))
   check('чек: ключ по времени и сумме', /'time:' \|\| to_char\(v_at/.test(mig34))
   check('чек: старый чек не засчитывается сам', /interval '48 hours'/.test(mig34) && /старый, нужна проверка/.test(mig34))
   check('чек: похожая оплата за час — на проверку', /interval '60 minutes'/.test(mig34) && /Похожая оплата по этому номеру/.test(mig34))
   check('чек: продавец видит номер операции и время', /receipt_number: operationNumber/.test(fn34) && /receipt_at: receiptAt/.test(fn34) && /№ операции/.test(admin34) && /receipt_at/.test(store34))
+}
+
+// 35. Правила SmartMaktab: номер операции, время перевода, строгий статус, реквизиты магазина.
+{
+  const mig35 = readRel('supabase/migrations/035_receipt_fraud_rules_from_smartmaktab.sql')
+  const fn35 = readRel('supabase/functions/verify-payment-receipt/index.ts')
+  const core35 = readRel('supabase/functions/verify-payment-receipt/core.ts')
+  const store35 = readRel('src/store.ts')
+  const mod35 = await import('../supabase/functions/verify-payment-receipt/index.ts')
+  const core35mod = await import('../supabase/functions/verify-payment-receipt/core.ts')
+
+  const dcText = 'Дата операции: 29.12.2026\nВремя операции: 21:38:41\nНомер операции: 2341579769\nСчет получателя: 206800600\nСумма операции: 2.00 TJS\nСтатус: Успешный'
+  const amonatText = 'Амонатбонк\nДата: 28.12.2026\nНомер транзакции: 5100-8877\nПолучатель: 206800600\nСумма: 2 сомони\nСтатус: Исполнен'
+
+  check('smartmaktab: номер операции одинаково читается в функции и в браузере',
+    mod35.parseOperationNumber(dcText) === '2341579769' && core35mod.parseTransactionId(dcText) === '2341579769')
+  check('smartmaktab: «номер транзакции» тоже считается номером операции',
+    mod35.parseOperationNumber(amonatText) === '5100-8877' && core35mod.parseTransactionId(amonatText) === '5100-8877')
+  check('smartmaktab: время перевода отдаётся в часовом поясе Душанбе',
+    mod35.parseReceiptAt(dcText) === '2026-12-29T21:38:41+05:00' && core35mod.parseReceiptPaidAt(dcText) === '2026-12-29T21:38:41+05:00')
+  check('smartmaktab: на чеке только дата — ставим полдень',
+    core35mod.parseReceiptPaidAt('Дата платежа: 05.01.2026') === '2026-01-05T12:00:00+05:00')
+  check('smartmaktab: банк определяется по маркерам чека',
+    mod35.detectProvider('Душанбе Сити 510022404') === 'dcity' &&
+      mod35.detectProvider('Амонатбонк перевод') === 'amonat' &&
+      mod35.detectProvider('Алиф Мобайл') === 'alif' &&
+      mod35.detectProvider('Эсхата Онлайн') === 'eskhata')
+  check('smartmaktab: Душанбе Сити засчитывается только со «Статус: Успешный»',
+    mod35.looksSuccessfulByProvider(dcText, 'dcity') === true &&
+      mod35.looksSuccessfulByProvider('Душанбе Сити\nСтатус: В обработке', 'dcity') === false &&
+      mod35.looksSuccessfulByProvider(amonatText, 'amonat') === true)
+  check('smartmaktab: номер кошелька из 9 цифр превращается в 992…',
+    core35mod.parseReceiptText('Получатель: 206800600\nСумма: 2 сомони').recipient_account === '992206800600')
+
+  check('база: номер операции уникален — два индекса, как в эталоне',
+    /payment_submissions_provider_tx_uidx/.test(mig35) && /payment_submissions_tx_recipient_uidx/.test(mig35) && /add column if not exists transaction_id text/.test(mig35))
+  check('база: дубликат ловится по фото, номеру операции и по времени+банку+сумме',
+    /s\.receipt_key = v_key/.test(mig35) && /upper\(btrim\(s\.transaction_id\)\) = v_number/.test(mig35) && /s\.receipt_at = v_at/.test(mig35) && /s\.provider_code = v_provider/.test(mig35))
+  check('база: получатель сверяется с реквизитами магазина, а не с захардкоженным номером',
+    /v_store\.pay_card/.test(mig35) && /v_store\.pay_phone/.test(mig35) && !/907972295/.test(mig35))
+  check('база: сумма меньше заказа — недоплата, без допуска в 1 сомони',
+    /if v_amount > 0 and v_amount < v_expected then\s*v_status := 'underpaid';/.test(mig35) && !/v_expected - 1/.test(mig35))
+  check('база: чек оплаченный до заказа уходит на проверку',
+    /interval '12 hours'/.test(mig35) && /оплачен раньше заказа/.test(mig35))
+  check('база: чек без номера операции не отбивается, а идёт продавцу',
+    /Номер операции не распознан — продавец сверит чек вручную/.test(mig35) && !/v_status := 'rejected'/.test(mig35))
+
+  check('функция: OCR с повторной попыткой и таймаутом 20 секунд',
+    /for \(const engine of \['2', '1'\]\)/.test(fn35) && /AbortController/.test(fn35) && /20_000/.test(fn35))
+  check('функция: источник распознавания помечается как ocr_space',
+    /source: ocrRan \? 'ocr_space'/.test(fn35))
+  check('функция: банк определяется по тексту чека, а не по кнопке покупателя',
+    /const provider = detectProvider\(ocrText/.test(fn35) && /p_provider: provider/.test(fn35))
+  check('браузер: в базу уходят реквизиты, номер операции и время',
+    /p_recipient_account: parsed\.recipient_account/.test(store35) &&
+      /receipt_number: parsed\.transaction_id/.test(store35) &&
+      /receipt_at: parsed\.receipt_paid_at/.test(store35))
+  check('разбор чека живёт в одном месте для сервера и браузера',
+    /export function parseTransactionId/.test(core35) && /export function parseReceiptPaidAt/.test(core35))
 }
 
 // ============ Итог ============
