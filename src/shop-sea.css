@@ -1,0 +1,398 @@
+/* ============================================================
+   BozorTJ · покупатель — дизайн из макета BozorTJ.html
+   Значения взяты из макета 1:1 (морские тона, стекло, капсула-меню).
+   Правила привязаны к .shop-app, чтобы не задевать панели.
+   ============================================================ */
+
+/* ---------- фон приложения: глубокая вода ---------- */
+.shop-app {
+  background:
+    radial-gradient(circle at 90% 85%, #1fd1c455, transparent 45%),
+    linear-gradient(170deg, #04101f, #08345c 55%, #0a5d78);
+  color: #fff;
+}
+.shop-app .phone-scroll {
+  background: transparent;
+}
+:root[data-theme="light"] .shop-app {
+  background:
+    radial-gradient(circle at 90% 85%, rgba(31,209,196,.28), transparent 45%),
+    radial-gradient(circle at 6% 8%, rgba(79,224,255,.30), transparent 42%),
+    linear-gradient(170deg, #eafaff, #d7f1f8 55%, #c9e9f4);
+  color: #06283a;
+}
+
+/* ---------- шапка: BozorTJ + город + профиль ---------- */
+.shop-app .shop-head {
+  background: linear-gradient(rgba(127,233,255,.14), rgba(10,106,154,.14));
+  backdrop-filter: blur(12px) saturate(180%);
+  -webkit-backdrop-filter: blur(12px) saturate(180%);
+  border-bottom: 1px solid rgba(255,255,255,.35);
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.4), 0 8px 26px rgba(0,183,255,.18);
+}
+.shop-app .brand-icon { width: 34px; height: 34px; border-radius: 11px; box-shadow: 0 6px 16px rgba(0,183,255,.35); }
+.shop-app .logo { font-size: 25px; font-weight: 900; letter-spacing: -.6px; background: none; -webkit-text-fill-color: #fff; color: #fff; }
+.shop-app .logo b { background: none; -webkit-text-fill-color: #4fe0ff; color: #4fe0ff; }
+.shop-app .logo small { display: block; font-size: 10px; font-weight: 600; letter-spacing: .2px; -webkit-text-fill-color: rgba(255,255,255,.7); color: rgba(255,255,255,.7); }
+:root[data-theme="light"] .shop-app .logo { -webkit-text-fill-color: #042a3f; color: #042a3f; }
+:root[data-theme="light"] .shop-app .logo b { -webkit-text-fill-color: #0a93b8; color: #0a93b8; }
+:root[data-theme="light"] .shop-app .logo small { -webkit-text-fill-color: #35566b; color: #35566b; }
+
+/* город, тема, профиль — стеклянные кнопки как в макете */
+.shop-app .city-chip,
+.shop-app .icon-btn {
+  background: linear-gradient(160deg, rgba(255,255,255,.20), rgba(255,255,255,.08));
+  border: 1px solid rgba(255,255,255,.38);
+  color: #fff;
+  border-radius: 14px;
+  padding: 8px 12px;
+  font-weight: 700;
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.45);
+}
+.shop-app .icon-btn { width: 38px; height: 38px; padding: 0; display: grid; place-items: center; border-radius: 50%; font-size: 17px; }
+:root[data-theme="light"] .shop-app .city-chip,
+:root[data-theme="light"] .shop-app .icon-btn {
+  background: linear-gradient(160deg, rgba(255,255,255,.92), rgba(255,255,255,.66));
+  border-color: rgba(255,255,255,.95);
+  color: #06283a;
+  box-shadow: 0 6px 16px rgba(8,52,92,.12);
+}
+.shop-app .search-box {
+  margin-top: 10px;
+  background: linear-gradient(160deg, rgba(255,255,255,.18), rgba(255,255,255,.07));
+  border: 1px solid rgba(255,255,255,.34);
+  border-radius: 16px;
+  padding: 0 14px;
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.4);
+}
+.shop-app .search-box input { padding: 12px 0; color: #fff; font-size: 13.5px; }
+.shop-app .search-box input::placeholder { color: rgba(255,255,255,.65); }
+:root[data-theme="light"] .shop-app .search-box {
+  background: rgba(255,255,255,.85);
+  border-color: rgba(255,255,255,.95);
+  box-shadow: 0 6px 18px rgba(8,52,92,.10);
+}
+:root[data-theme="light"] .shop-app .search-box input { color: #06283a; }
+:root[data-theme="light"] .shop-app .search-box input::placeholder { color: #6f8a9c; }
+
+/* ---------- баннер-карусель из макета ---------- */
+.hero-sea {
+  position: relative; overflow: hidden;
+  margin: 12px 13px 0;
+  padding: 20px;
+  min-height: 172px;
+  border-radius: 26px;
+  background: linear-gradient(130deg, #0877c9, #12c2c9);
+  color: #fff;
+  box-shadow: 0 16px 34px rgba(0,149,199,.32);
+  animation: seaIn .5s both;
+}
+.hero-sea::after {
+  content: ''; position: absolute; right: -40px; bottom: -60px; width: 180px; height: 180px;
+  border-radius: 42%; background: rgba(255,255,255,.18); animation: seaSpin 9s linear infinite;
+}
+.hero-sea h1 { position: relative; z-index: 1; font-size: 22px; line-height: 1.25; margin-bottom: 8px; letter-spacing: -.4px; }
+.hero-sea p { position: relative; z-index: 1; font-size: 13px; line-height: 1.45; color: rgba(255,255,255,.9); max-width: 78%; }
+.code-sea {
+  position: relative; z-index: 1;
+  margin-top: 12px; padding: 8px 14px; border-radius: 14px;
+  border: 1px dashed rgba(255,255,255,.85); background: rgba(255,255,255,.12);
+  color: #fff; font-size: 12.5px; font-weight: 800; cursor: pointer;
+}
+.code-sea:active { transform: scale(.97); }
+.dots-sea { display: flex; justify-content: center; gap: 6px; margin-top: 9px; }
+.dots-sea button {
+  width: 8px; height: 8px; border-radius: 4px; border: 0; padding: 0;
+  background: rgba(255,255,255,.42); cursor: pointer; transition: width .3s, background .3s;
+}
+.dots-sea button.on { width: 24px; background: #4fe0ff; }
+:root[data-theme="light"] .dots-sea button { background: rgba(4,42,63,.22); }
+:root[data-theme="light"] .dots-sea button.on { background: #0a93b8; }
+
+/* ---------- четыре преимущества ---------- */
+.four-sea { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 12px 13px 0; }
+.four-sea > div {
+  padding: 10px 3px; text-align: center; font-size: 10.5px; line-height: 1.25; font-weight: 600;
+  color: rgba(255,255,255,.92);
+  background: linear-gradient(160deg, rgba(255,255,255,.20), rgba(255,255,255,.07));
+  border: 1px solid rgba(255,255,255,.34);
+  border-radius: 18px;
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.4);
+}
+.four-sea .bi { display: block; font-size: 22px; margin-bottom: 4px; }
+:root[data-theme="light"] .four-sea > div {
+  color: #06283a;
+  background: linear-gradient(160deg, rgba(255,255,255,.95), rgba(255,255,255,.7));
+  border-color: rgba(255,255,255,.95);
+  box-shadow: 0 6px 16px rgba(8,52,92,.08);
+}
+
+/* ---------- карточка товара: стекло + круглая кнопка «+» ---------- */
+.shop-app .grid2 { padding: 2px 13px 6px; gap: 10px; }
+.shop-app .p-card {
+  background: linear-gradient(160deg, rgba(255,255,255,.20), rgba(255,255,255,.07));
+  border: 1px solid rgba(255,255,255,.34);
+  border-radius: 20px;
+  padding: 9px;
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.35), 0 10px 24px rgba(0,60,90,.18);
+  color: #fff;
+  animation: seaIn .4s both;
+}
+.shop-app .p-card:hover { box-shadow: inset 0 1px 1px rgba(255,255,255,.4), 0 14px 30px rgba(0,60,90,.26); }
+.shop-app .p-imgwrap {
+  border-radius: 14px;
+  background: rgba(0,0,0,.18);
+  padding: 0;
+  overflow: hidden;
+  box-shadow: none;
+}
+.shop-app .p-imgwrap img { border-radius: 14px; }
+.shop-app .p-body { padding: 8px 3px 3px; }
+.shop-app .p-brand { color: rgba(255,255,255,.66); font-size: 10px; }
+.shop-app .p-name { color: #fff; font-size: 12.5px; font-weight: 700; line-height: 1.3; }
+.shop-app .p-rate { color: rgba(255,255,255,.7); font-size: 10.5px; }
+.shop-app .p-price { color: #fff; font-size: 15px; }
+.shop-app .p-old { color: rgba(255,255,255,.55); }
+.shop-app .p-store {
+  background: rgba(79,224,255,.16); border-color: rgba(79,224,255,.4); color: #bdf3ff;
+}
+.shop-app .badge-stock {
+  background: rgba(4,42,63,.55); color: #d9f6ff; backdrop-filter: blur(6px);
+}
+.shop-app .badge-stock.low { background: rgba(180,120,9,.7); color: #fff8e1; }
+.shop-app .badge-stock.out { background: rgba(153,27,27,.72); color: #ffe7e7; }
+.shop-app .badge-sale { box-shadow: 0 6px 14px rgba(244,63,94,.45); }
+.shop-app .fav-btn { background: rgba(4,42,63,.42); backdrop-filter: blur(6px); }
+
+/* цена и «+» как в макете */
+.price-add-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; }
+.add-sea {
+  width: 34px; height: 34px; flex: none; border-radius: 50%; border: 0;
+  background: linear-gradient(160deg, #7ff0ff, #4fe0ff); color: #042a3f;
+  font-size: 19px; font-weight: 800; line-height: 1; display: grid; place-items: center;
+  box-shadow: 0 8px 18px rgba(0,183,255,.45), inset 0 1px 1px rgba(255,255,255,.7);
+  transition: transform .2s;
+}
+.add-sea:active { transform: scale(.9); }
+.add-sea:disabled { opacity: .45; box-shadow: none; }
+.add-sea.in-cart { font-size: 12px; font-weight: 900; background: linear-gradient(160deg, #b7ffe6, #37e6c0); }
+
+:root[data-theme="light"] .shop-app .p-card {
+  background: linear-gradient(160deg, rgba(255,255,255,.96), rgba(255,255,255,.78));
+  border-color: rgba(255,255,255,.95);
+  color: #06283a;
+  box-shadow: 0 10px 24px rgba(8,52,92,.10);
+}
+:root[data-theme="light"] .shop-app .p-imgwrap { background: rgba(0,40,60,.06); }
+:root[data-theme="light"] .shop-app .p-name,
+:root[data-theme="light"] .shop-app .p-price { color: #06283a; }
+:root[data-theme="light"] .shop-app .p-brand,
+:root[data-theme="light"] .shop-app .p-rate { color: #5b7889; }
+:root[data-theme="light"] .shop-app .p-old { color: #8aa2b1; }
+:root[data-theme="light"] .shop-app .p-store { background: rgba(10,147,184,.12); border-color: rgba(10,147,184,.3); color: #0a6e8b; }
+:root[data-theme="light"] .shop-app .badge-stock { background: rgba(255,255,255,.9); color: #0a5d78; }
+:root[data-theme="light"] .shop-app .fav-btn { background: rgba(255,255,255,.85); }
+
+/* ---------- заголовки разделов ---------- */
+.shop-app .section-head h2 { font-size: 18px; letter-spacing: -.3px; color: #fff; }
+:root[data-theme="light"] .shop-app .section-head h2 { color: #042a3f; }
+.shop-app .section-head select {
+  background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.32); color: #fff; border-radius: 999px;
+}
+:root[data-theme="light"] .shop-app .section-head select { background: rgba(255,255,255,.9); border-color: rgba(8,52,92,.14); color: #06283a; }
+
+/* ---------- акции дня в морском стекле ---------- */
+.shop-app .deal-card {
+  background: linear-gradient(160deg, rgba(255,255,255,.2), rgba(255,255,255,.07));
+  border: 1px solid rgba(255,255,255,.34);
+  border-radius: 18px;
+  color: #fff;
+}
+.shop-app .d-name { color: #fff; }
+.shop-app .d-price { color: #4fe0ff; }
+.shop-app .d-old { color: rgba(255,255,255,.55); }
+.shop-app .deal-add { background: linear-gradient(160deg, #7ff0ff, #4fe0ff); color: #042a3f; }
+:root[data-theme="light"] .shop-app .deal-card { background: #fff; border-color: rgba(255,255,255,.95); color: #06283a; }
+:root[data-theme="light"] .shop-app .d-name { color: #06283a; }
+:root[data-theme="light"] .shop-app .d-price { color: #0a93b8; }
+
+/* ---------- корзина, оформление, заказы ---------- */
+.shop-app .cart-item,
+.shop-app .summary,
+.shop-app .order-card,
+.shop-app .profile-block,
+.shop-app .kv-grid > div {
+  background: linear-gradient(160deg, rgba(255,255,255,.2), rgba(255,255,255,.07));
+  border: 1px solid rgba(255,255,255,.32);
+  border-radius: 20px;
+  color: #fff;
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.35);
+}
+:root[data-theme="light"] .shop-app .cart-item,
+:root[data-theme="light"] .shop-app .summary,
+:root[data-theme="light"] .shop-app .order-card,
+:root[data-theme="light"] .shop-app .profile-block,
+:root[data-theme="light"] .shop-app .kv-grid > div {
+  background: rgba(255,255,255,.92); border-color: rgba(255,255,255,.95); color: #06283a;
+  box-shadow: 0 8px 22px rgba(8,52,92,.09);
+}
+.shop-app .ci-name { color: #fff; }
+:root[data-theme="light"] .shop-app .ci-name { color: #06283a; }
+.shop-app .mini-qty { background: rgba(0,0,0,.18); border-radius: 999px; }
+:root[data-theme="light"] .shop-app .mini-qty { background: rgba(8,52,92,.07); }
+.shop-app .sum-row { color: rgba(255,255,255,.86); }
+.shop-app .sum-row.total { color: #fff; }
+:root[data-theme="light"] .shop-app .sum-row { color: #3d6175; }
+:root[data-theme="light"] .shop-app .sum-row.total { color: #06283a; }
+
+/* полоса «до бесплатной доставки» */
+.bar-sea { height: 8px; border-radius: 4px; background: rgba(0,0,0,.28); margin-top: 8px; overflow: hidden; }
+.bar-sea i { display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, #4fe0ff, #37e6c0); transition: width .4s; }
+:root[data-theme="light"] .bar-sea { background: rgba(8,52,92,.12); }
+.free-line { margin: 10px 13px 0; padding: 11px 13px; border-radius: 16px; font-size: 12px; font-weight: 700; color: rgba(255,255,255,.9);
+  background: linear-gradient(160deg, rgba(255,255,255,.16), rgba(255,255,255,.06)); border: 1px solid rgba(255,255,255,.3); }
+:root[data-theme="light"] .free-line { color: #274b5e; background: rgba(255,255,255,.88); border-color: rgba(255,255,255,.95); }
+
+/* главная кнопка — градиент «циан → мята», как в макете */
+.shop-app .btn-primary {
+  background: linear-gradient(90deg, #4fe0ff, #37e6c0);
+  color: #042a3f;
+  border: 0;
+  border-radius: 24px;
+  font-weight: 800;
+  padding: 13px 18px;
+  box-shadow: 0 12px 26px rgba(0,183,255,.35), inset 0 1px 1px rgba(255,255,255,.6);
+}
+.shop-app .btn-outline {
+  background: linear-gradient(160deg, rgba(255,255,255,.18), rgba(255,255,255,.07));
+  border: 1px solid rgba(255,255,255,.34); color: #fff; border-radius: 18px;
+}
+:root[data-theme="light"] .shop-app .btn-outline { background: rgba(255,255,255,.9); border-color: rgba(8,52,92,.12); color: #06283a; }
+
+/* пустые состояния: крупная парящая иконка */
+.shop-app .empty-state { color: #fff; }
+.shop-app .empty-state .big { font-size: 70px; animation: seaFloat 3s ease-in-out infinite; }
+.shop-app .empty-state h3 { color: #fff; font-size: 17px; }
+.shop-app .empty-state p { color: rgba(255,255,255,.75); }
+:root[data-theme="light"] .shop-app .empty-state,
+:root[data-theme="light"] .shop-app .empty-state h3 { color: #06283a; }
+:root[data-theme="light"] .shop-app .empty-state p { color: #4c6b7d; }
+
+/* ---------- нижняя навигация: капсула с ползунком ---------- */
+.shop-app .bottom-nav {
+  position: relative;
+  margin: 0 10px calc(10px + env(safe-area-inset-bottom, 0px));
+  padding: 6px;
+  border-radius: 30px;
+  border: 1px solid rgba(255,255,255,.4);
+  background: linear-gradient(rgba(127,233,255,.18), rgba(10,106,154,.18));
+  backdrop-filter: blur(12px) saturate(180%);
+  -webkit-backdrop-filter: blur(12px) saturate(180%);
+  box-shadow: inset 0 2px 1px rgba(255,255,255,.45), inset 0 -8px 18px rgba(42,212,255,.25), 0 8px 26px rgba(0,183,255,.3);
+  overflow: hidden;
+}
+.shop-app .bottom-nav .nav-ind {
+  position: absolute; left: 6px; top: 6px; bottom: 6px;
+  width: calc((100% - 12px) / 4);
+  border-radius: 24px;
+  background: linear-gradient(rgba(213,248,255,.95), rgba(79,224,255,.75));
+  box-shadow: inset 0 2px 2px #fff, 0 0 16px rgba(79,224,255,.7);
+  transition: transform .55s cubic-bezier(.3,1.45,.5,1);
+  pointer-events: none;
+}
+.shop-app .bottom-nav button {
+  position: relative; z-index: 1;
+  color: #cfe8f7; border-radius: 24px; padding: 6px 0;
+  background: transparent;
+  transition: color .3s;
+}
+.shop-app .bottom-nav button.on { color: #042a3f; background: transparent; }
+.shop-app .bottom-nav button.on::before { content: none; }
+.shop-app .bottom-nav button span { font-size: 10px; font-weight: 700; }
+.shop-app .bottom-nav .ui-ic { width: 21px; height: 21px; }
+:root[data-theme="light"] .shop-app .bottom-nav {
+  border-color: rgba(255,255,255,.95);
+  background: linear-gradient(rgba(160,240,255,.55), rgba(10,106,154,.14));
+  box-shadow: inset 0 2px 1px #fff, 0 10px 24px rgba(0,140,190,.25);
+}
+:root[data-theme="light"] .shop-app .bottom-nav button { color: #4a6b7d; }
+:root[data-theme="light"] .shop-app .bottom-nav button.on { color: #042a3f; }
+
+/* ---------- анимации макета ---------- */
+.shop-app .screen-anim { animation: seaIn .32s ease both; }
+
+@keyframes seaIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@keyframes seaSpin { to { rotate: 360deg; } }
+@keyframes seaFloat { 50% { translate: 0 -10px; } }
+@media (prefers-reduced-motion: reduce) {
+  .hero-sea, .hero-sea::after, .shop-app .empty-state .big, .shop-app .p-card { animation: none !important; }
+  .shop-app .bottom-nav .nav-ind { transition: none; }
+}
+
+/* ---------- приоритет макета над базовыми правилами тем ----------
+   В index.css часть правил идёт с :root[data-theme="dark"] — их специфичность
+   выше, чем .shop-app .x. Здесь тот же дизайн подтверждается с тем же весом,
+   чтобы море не превращалось в серые панели ночью. */
+:root[data-theme] .shop-app .phone-scroll { background: transparent; }
+:root[data-theme] .shop-app .shop-head {
+  background: linear-gradient(rgba(127,233,255,.14), rgba(10,106,154,.14));
+  border-bottom-color: rgba(255,255,255,.35);
+}
+:root[data-theme] .shop-app .bottom-nav {
+  background: linear-gradient(rgba(127,233,255,.18), rgba(10,106,154,.18));
+  border-color: rgba(255,255,255,.4);
+}
+:root[data-theme] .shop-app .logo { background: none; -webkit-text-fill-color: #fff; color: #fff; }
+:root[data-theme] .shop-app .logo b { -webkit-text-fill-color: #4fe0ff; color: #4fe0ff; }
+:root[data-theme] .shop-app .logo small { -webkit-text-fill-color: rgba(255,255,255,.7); color: rgba(255,255,255,.7); }
+:root[data-theme] .shop-app .city-chip,
+:root[data-theme] .shop-app .icon-btn {
+  background: linear-gradient(160deg, rgba(255,255,255,.20), rgba(255,255,255,.08));
+  border-color: rgba(255,255,255,.38);
+  color: #fff;
+}
+:root[data-theme] .shop-app .search-box {
+  background: linear-gradient(160deg, rgba(255,255,255,.18), rgba(255,255,255,.07));
+  border-color: rgba(255,255,255,.34);
+}
+:root[data-theme] .shop-app .search-box input { color: #fff; }
+:root[data-theme] .shop-app .search-box input::placeholder { color: rgba(255,255,255,.65); }
+:root[data-theme] .shop-app .p-card {
+  background: linear-gradient(160deg, rgba(255,255,255,.20), rgba(255,255,255,.07));
+  border-color: rgba(255,255,255,.34);
+  color: #fff;
+}
+:root[data-theme] .shop-app .section-head h2 { color: #fff; }
+
+/* днём — пена: те же элементы, но светлые */
+:root[data-theme="light"] .shop-app .shop-head {
+  background: linear-gradient(rgba(255,255,255,.94), rgba(213,240,248,.86));
+  border-bottom-color: rgba(255,255,255,.95);
+  box-shadow: inset 0 1px 1px #fff, 0 10px 24px rgba(8,52,92,.10);
+}
+:root[data-theme="light"] .shop-app .bottom-nav {
+  background: linear-gradient(rgba(160,240,255,.55), rgba(10,106,154,.14));
+  border-color: rgba(255,255,255,.95);
+  box-shadow: inset 0 2px 1px #fff, 0 10px 24px rgba(0,140,190,.25);
+}
+:root[data-theme="light"] .shop-app .logo { background: none; -webkit-text-fill-color: #042a3f; color: #042a3f; }
+:root[data-theme="light"] .shop-app .logo b { -webkit-text-fill-color: #0a93b8; color: #0a93b8; }
+:root[data-theme="light"] .shop-app .logo small { -webkit-text-fill-color: #35566b; color: #35566b; }
+:root[data-theme="light"] .shop-app .city-chip,
+:root[data-theme="light"] .shop-app .icon-btn {
+  background: linear-gradient(160deg, rgba(255,255,255,.92), rgba(255,255,255,.66));
+  border-color: rgba(255,255,255,.95);
+  color: #06283a;
+}
+:root[data-theme="light"] .shop-app .search-box {
+  background: rgba(255,255,255,.85);
+  border-color: rgba(255,255,255,.95);
+}
+:root[data-theme="light"] .shop-app .search-box input { color: #06283a; }
+:root[data-theme="light"] .shop-app .search-box input::placeholder { color: #6f8a9c; }
+:root[data-theme="light"] .shop-app .p-card {
+  background: linear-gradient(160deg, rgba(255,255,255,.96), rgba(255,255,255,.78));
+  border-color: rgba(255,255,255,.95);
+  color: #06283a;
+}
+:root[data-theme="light"] .shop-app .section-head h2 { color: #042a3f; }
