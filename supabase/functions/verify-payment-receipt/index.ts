@@ -38,6 +38,13 @@ export function parseAmount(text: string): number | null {
   return candidates.sort((a, b) => b - a)[0]
 }
 
+/** Счёт получателя из чека: «992206800600», «206800600», «**** 4567». */
+export function parseRecipient(text: string): string {
+  const m = text.match(/(?:сч[её]т\s*получател[яь]|получател[ьи]|на\s*сч[её]т|карта|номер\s*карты)[^\d]{0,24}([\d*\s]{6,30})/i)
+  if (!m) return ''
+  return (m[1] || '').replace(/\D/g, '')
+}
+
 /** Похоже ли на успешный перевод. Неуверенность трактуем как «успешно» — решает продавец. */
 export function looksSuccessful(text: string): boolean {
   if (!text) return false
@@ -89,12 +96,13 @@ Deno.serve(async (req: Request) => {
     // Сумма не распозналась → доверяем покупателю: он платил сумму заказа.
     const amount = parsedAmount ?? clientAmount ?? null
     const confirmed = looksSuccessful(ocrText)
+    const recipient = parseRecipient(ocrText)
 
     const payload = {
       source: ocrText ? 'receipt' : receiptUrl ? 'photo' : 'client',
       ocr_amount: parsedAmount,
       status_confirmed: confirmed,
-      recipient_account: '',
+      recipient_account: recipient,
       ocr_text: ocrText.slice(0, 4000),
     }
 
@@ -110,6 +118,7 @@ Deno.serve(async (req: Request) => {
         p_receipt_url: receiptUrl,
         p_status_confirmed: confirmed,
         p_payload: payload,
+        p_recipient_account: recipient,
       }),
     })
     const data = await rpcRes.json().catch(() => null)
@@ -120,7 +129,7 @@ Deno.serve(async (req: Request) => {
     }
 
     return new Response(
-      JSON.stringify({ ...data, parsed: { amount, ocr_amount: parsedAmount, status_confirmed: confirmed, ocr: Boolean(ocrText) } }),
+      JSON.stringify({ ...data, parsed: { amount, ocr_amount: parsedAmount, status_confirmed: confirmed, recipient, ocr: Boolean(ocrText) } }),
       { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
     )
   } catch (err) {

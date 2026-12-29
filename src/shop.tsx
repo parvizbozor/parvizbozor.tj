@@ -143,8 +143,9 @@ export default function Shop(props: ShopProps) {
   const [payReceiptText, setPayReceiptText] = useState('')
   const [payAmount, setPayAmount] = useState('')
   const [payBusy, setPayBusy] = useState(false)
-  type PayResultStatus = 'pending' | 'paid' | 'underpaid' | 'error'
+  type PayResultStatus = 'pending' | 'paid' | 'underpaid' | 'error' | 'mismatch'
   const [payResult, setPayResult] = useState<PayResultStatus | null>(null)
+  const [payNote, setPayNote] = useState('')
   const [payFile, setPayFile] = useState<string>('')
   const [payPhoto, setPayPhoto] = useState<File | null>(null)
   const [payFileName, setPayFileName] = useState('')
@@ -517,13 +518,17 @@ export default function Shop(props: ShopProps) {
       )
       setPayBusy(false)
       if (res.ok) {
-        setPayResult((res.status || 'pending') as PayResultStatus)
+        setPayNote(res.note || '')
+        setPayResult(res.mismatch ? 'mismatch' : ((res.status || 'pending') as PayResultStatus))
         if (res.status === 'paid') {
           setPayPhoto(null)
           props.notify('✅ Оплата принята — заказ оплачен')
           props.onRefresh()
         } else if (res.status === 'underpaid') {
           props.notify('⚠️ На чеке сумма меньше заказа — продавец свяжется')
+        } else if (res.mismatch) {
+          props.notify('⚠️ В чеке другой номер получателя — проверьте реквизиты')
+          props.onRefresh()
         } else {
           props.notify('⏳ Чек отправлен продавцу — он подтвердит оплату')
           props.onRefresh()
@@ -1254,26 +1259,32 @@ export default function Shop(props: ShopProps) {
                           {sellerPay?.card && (
                             <div className="pr-row">
                               <span>Номер карты</span>
-                              <b className="pr-num">{sellerPay.card}</b>
+                              <b className="pr-num">{store.prettyCardNumber(sellerPay.card)}</b>
                             </div>
                           )}
                           {sellerPay?.payPhone && (
                             <div className="pr-row">
-                              <span>Кошелёк / телефон</span>
-                              <b className="pr-num">{sellerPay.payPhone}</b>
+                              <span>Кошелёк (DC / по номеру)</span>
+                              <b className="pr-num">{store.prettyWallet(sellerPay.payPhone)}</b>
                             </div>
                           )}
                           {sellerPay?.holder && (
                             <div className="pr-row"><span>Владелец</span><b>{sellerPay.holder}</b></div>
                           )}
                           {sellerPay?.note && <div className="pr-note"><Icon e="💡" /> {sellerPay.note}</div>}
+                          <div className="pr-note"><Icon e="💡" /> Переводите ровно <b>{payTotal} с.</b> — тогда оплата засчитается сразу.</div>
+                          {sellerPay?.payPhone && (
+                            <div className="pr-note">
+                              <Icon e="📱" /> В приложении DC: «По номеру телефона» → <b>{store.normalizeWallet(sellerPay.payPhone)}</b>
+                            </div>
+                          )}
                           {sellerPay?.card && (
-                            <button type="button" className="pr-copy" onClick={() => copyToClipboard(sellerPay.card)}>
+                            <button type="button" className="pr-copy" onClick={() => copyToClipboard(store.normalizeCard(sellerPay.card))}>
                               <Icon e="📋" /> Скопировать номер карты
                             </button>
                           )}
                           {sellerPay?.payPhone && (
-                            <button type="button" className="pr-copy" onClick={() => copyToClipboard(sellerPay.payPhone)}>
+                            <button type="button" className="pr-copy" onClick={() => copyToClipboard(store.walletForTransfer(sellerPay.payPhone))}>
                               <Icon e="📱" /> Скопировать номер кошелька
                             </button>
                           )}
@@ -1326,6 +1337,13 @@ export default function Shop(props: ShopProps) {
                 {payResult === 'error' && (
                   <div className="note-box" style={{ background: '#fef2f2', borderColor: '#fecaca', color: '#991b1b' }}>
                     <Icon e="✕" /> Не удалось отправить чек — проверьте интернет и нажмите ещё раз. Оплата не потеряется.
+                  </div>
+                )}
+                {payResult === 'mismatch' && (
+                  <div className="note-box" style={{ background: '#fff7ed', borderColor: '#fed7aa', color: '#9a3412' }}>
+                    <Icon e="⚠" /> В чеке другой номер получателя — деньги ушли не продавцу.
+                    {payNote ? <div style={{ marginTop: 6, fontSize: 12 }}>{payNote}</div> : null}
+                    <div style={{ marginTop: 6, fontSize: 12 }}>Проверьте номер выше и отправьте чек ещё раз либо позвоните продавцу.</div>
                   </div>
                 )}
                 {payResult === 'pending' && (

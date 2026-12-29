@@ -700,13 +700,16 @@ export async function saveStorePaymentDetails(input: {
     }
     return { ok: true }
   }
+  // Номер карты и кошелёк храним только цифрами: «+992 20 680 06 00» → «206800600».
+  const card = normalizeCard(input.card || '')
+  const wallet = normalizeWallet(input.phone || '')
   const res = await rpcResult<{ ok?: boolean; error?: string }>('seller_save_payment_details', {
     p_store_id: input.storeId,
-    p_bank: input.bank || '',
-    p_card: input.card || '',
-    p_holder: input.holder || '',
-    p_phone: input.phone || '',
-    p_note: input.note || '',
+    p_bank: (input.bank || '').trim(),
+    p_card: card,
+    p_holder: (input.holder || '').trim(),
+    p_phone: wallet,
+    p_note: (input.note || '').trim(),
   })
   if (res.data?.ok) {
     bustCache('stores', 'chain')
@@ -724,9 +727,9 @@ export async function saveStorePaymentDetails(input: {
     .from('stores')
     .update({
       pay_bank: (input.bank || '').trim(),
-      pay_card: (input.card || '').trim(),
+      pay_card: card,
       pay_holder: (input.holder || '').trim(),
-      pay_phone: (input.phone || '').trim(),
+      pay_phone: wallet,
       pay_note: (input.note || '').trim(),
     })
     .eq('id', input.storeId)
@@ -1469,10 +1472,10 @@ export async function submitPayment(
   provider = 'dcity',
   imageBase64 = '',
   receiptUrl = '',
-): Promise<{ ok: boolean; status?: string; paid?: number; remaining?: number; error?: string }> {
+): Promise<{ ok: boolean; status?: string; paid?: number; remaining?: number; error?: string; note?: string; mismatch?: boolean }> {
   if (LIVE && supabase) {
     // 1) Основной путь: функция с распознаванием чека (если есть ключ OCR).
-    const r = await invokeFunction<{ ok: boolean; status?: string; paid?: number; remaining?: number; error?: string }>(
+    const r = await invokeFunction<{ ok: boolean; status?: string; paid?: number; remaining?: number; error?: string; note?: string; recipient_mismatch?: boolean }>(
       'verify-payment-receipt',
       {
         order_id: orderId,
@@ -1483,7 +1486,7 @@ export async function submitPayment(
         receipt_url: receiptUrl,
       },
     )
-    if (r && r.ok) return r
+    if (r && r.ok) return { ...r, mismatch: Boolean(r.recipient_mismatch), note: r.note }
 
     // 2) Запасной путь: напрямую в базу. Работает даже если функция недоступна —
     //    раньше именно из-за этого покупатель видел «Чек не прошёл проверку».
@@ -1503,10 +1506,10 @@ export async function submitPayment(
       console.warn('submit_payment_receipt_v2', error)
       return { ok: false, error: 'network_error' }
     }
-    const res = data as { ok?: boolean; status?: string; paid?: number; remaining?: number; error?: string } | null
+    const res = data as { ok?: boolean; status?: string; paid?: number; remaining?: number; error?: string; note?: string; recipient_mismatch?: boolean } | null
     if (!res) return { ok: false, error: 'network_error' }
     if (res.ok === false) return { ok: false, error: res.error || 'receipt_required' }
-    return { ok: true, status: res.status, paid: res.paid, remaining: res.remaining }
+    return { ok: true, status: res.status, paid: res.paid, remaining: res.remaining, note: res.note, mismatch: Boolean(res.recipient_mismatch) }
   }
   // демо: эмулируем успешную оплату
   return { ok: true, status: 'paid', paid: amount ?? 0, remaining: 0 }
@@ -1521,6 +1524,7 @@ export interface OrderReceipt {
   provider: string
   createdAt: string
   confirmed: boolean
+  note: string
 }
 
 export async function loadOrderReceipt(orderId: number): Promise<OrderReceipt | null> {
@@ -1535,6 +1539,7 @@ export async function loadOrderReceipt(orderId: number): Promise<OrderReceipt | 
     provider: String(r.provider ?? ''),
     createdAt: toDateTimeHuman(r.created_at as string),
     confirmed: Boolean(r.status_confirmed),
+    note: String(r.note ?? ''),
   }
 }
 
@@ -1814,11 +1819,17 @@ export async function adminDeletePaymentCard(id: number): Promise<{ ok: boolean;
   return r?.ok ? { ok: true } : { ok: false, error: 'Не удалось удалить реквизиты.' }
 }
 
-/** Превращаем номер карты в «5100 2240 4123 4567» для показа и copy. */
-export function prettyCardNumber(raw: string): string {
-  const digits = String(raw || '').replace(/\s+/g, '')
-  return digits.replace(/(\d{4})(?=\d)/g, '$1 ')
-}
+/** Реквизиты: одна точка правды — см. src/lib/requisites.ts. */
+export {
+  normalizeWallet,
+  prettyWallet,
+  walletForTransfer,
+  normalizeCard,
+  receiptRecipientMatches,
+} from './lib/requisites'
+import { normalizeCard, normalizeWallet } from './lib/requisites'
+
+export { prettyCardNumber } from './lib/requisites'
 
 /**
  * Продавец присылает чек за тариф. Сумма и срок берутся из тарифа на сервере,

@@ -2014,12 +2014,33 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('чек: «не прошёл проверку» больше не пугает покупателя', !/Чек не прошёл проверку/.test(shop28) && !/payResult === 'rejected'/.test(shop28))
   check('чек: фото сжимается до отправки', /export async function receiptImageBase64/.test(store28) && /maxBytes: 180 \* 1024/.test(store28))
   check('чек: фото уходит в хранилище для продавца', /uploadOrderReceipt/.test(store28) && /uploadOrderReceipt\(payStoreInfo/.test(shop28))
-  check('чек: запасной путь мимо функции', /submit_payment_receipt_v2/.test(store28) && /if \(r && r\.ok\) return r/.test(store28))
+  check('чек: запасной путь мимо функции', /submit_payment_receipt_v2/.test(store28) && /if \(r && r\.ok\) return \{ \.\.\.r/.test(store28))
   check('чек: в базе сумма не распозналась — берём сумму заказа', /v_amount := coalesce\(nullif\(p_amount, 0\), v_expected\)/.test(mig28))
   check('чек: база не отклоняет оплату без нужды', /'status', 'paid'/.test(mig28) && /'status', 'underpaid'/.test(mig28) && /'status', 'pending'/.test(mig28))
   check('чек: продавец видит фото чека в заказе', /loadOrderReceipt/.test(store28) && /Чек от покупателя/.test(admin28) && /get_order_receipt/.test(mig28))
   check('чек: функция не отвечает 4xx/5xx на чек', /submit_payment_receipt_v2/.test(fn28) && !/status: 4\d\d/.test(fn28) && !/status: 5\d\d/.test(fn28))
   check('чек: функция принимает неуверенное распознавание', /looksSuccessful/.test(fn28) && /parseAmount/.test(fn28))
+}
+
+// 29. Реквизиты без +992 и сверка получателя в чеке.
+{
+  const store29 = readRel('src/store.ts')
+  const shop29 = readRel('src/shop.tsx')
+  const admin29 = readRel('src/admin.tsx')
+  const mig29 = readRel('supabase/migrations/029_requisites_digits_and_recipient_check.sql')
+  const fn29 = readRel('supabase/functions/verify-payment-receipt/index.ts')
+  const mod = await import('../src/lib/requisites.ts')
+
+  check('реквизиты: кошелёк нормализуется без +992', mod.normalizeWallet('+992 20 680 06 00') === '206800600' && mod.normalizeWallet('992206800600') === '206800600' && mod.normalizeWallet('20 680 06 00') === '206800600')
+  check('реквизиты: покупатель видит номер с +992', mod.prettyWallet('206800600') === '+992 20 680 06 00' && mod.walletForTransfer('206800600') === '992206800600')
+  check('реквизиты: карта хранится без пробелов', mod.normalizeCard('5100 2240 4123 4567') === '5100224041234567')
+  check('чек: получатель сверяется с реквизитами', mod.receiptRecipientMatches('992206800600', { payPhone: '206800600' }) === true && mod.receiptRecipientMatches('992900000000', { payPhone: '206800600' }) === false)
+  check('чек: функция достаёт счёт получателя', /export function parseRecipient/.test(fn29) && /p_recipient_account: recipient/.test(fn29))
+  check('чек: чужой номер — на проверку, а не отказ', /v_mismatch := true/.test(mig29) && /recipient_mismatch/.test(mig29) && /status_confirmed/.test(mig29))
+  check('реквизиты: база сама чистит номер', /trg_normalize_store_requisites/.test(mig29) && /regexp_replace\(coalesce\(new\.pay_phone/.test(mig29))
+  check('реквизиты: сохранение чистит карту и кошелёк', /const wallet = normalizeWallet/.test(store29) && /pay_phone: wallet/.test(store29))
+  check('реквизиты: подсказка продавцу и покупателю', /можно писать «\+992/.test(admin29) === false && /prettyWallet\(pay.phone\)/.test(admin29) && /По номеру телефона/.test(shop29))
+  check('чек: покупателю видно, если ушло на другой номер', /payResult === 'mismatch'/.test(shop29))
 }
 
 // ============ Итог ============
