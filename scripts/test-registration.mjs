@@ -2062,6 +2062,12 @@ console.log('\n19. Дизайн продавца и админки, одно п�
     /Заказ не найден — откройте «Статус заказа»/.test(shop30),
   )
   check(
+    'оплата: понятные ошибки вместо техножаргона',
+    /export function paymentErrorText/.test(store30) &&
+      /order_not_found/.test(store30) &&
+      /paymentErrorText\(res\.error/.test(shop30),
+  )
+  check(
     'оплата: база находит заказ по id или номеру',
     /create or replace function public\.order_by_id_or_number/.test(mig30) &&
       /where o\.id = p_value or o\.number = p_value/.test(mig30) &&
