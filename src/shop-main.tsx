@@ -6,6 +6,7 @@ import './index.css'
 import './sea-theme.css'
 import './shop-sea.css'
 import * as store from './store'
+import { useCacheRefresh } from './lib/use-cache-refresh'
 import { LIVE } from './store'
 import Shop from './shop'
 import { initTheme } from './lib/theme'
@@ -52,6 +53,9 @@ export default function ShopApp() {
   useEffect(() => {
     refresh()
   }, [refresh])
+
+  // Гибрид: кэш обновился в фоне — тихо перечитываем экран.
+  useCacheRefresh(refresh)
 
   useEffect(() => {
     if (!toast) return

@@ -6,6 +6,7 @@ import './index.css'
 import './sea-theme.css'
 import './program.css'
 import * as store from './store'
+import { useCacheRefresh } from './lib/use-cache-refresh'
 import { LIVE } from './store'
 import Admin from './admin'
 import type { BranchInput, Category, DemoOrder, Product, Promo, StockMove, Store, Zone } from './store'
@@ -86,6 +87,9 @@ export default function SellerApp() {
   useEffect(() => {
     refresh()
   }, [refresh])
+
+  // Гибрид: кэш обновился в фоне — тихо перечитываем экран.
+  useCacheRefresh(refresh)
 
   const notify = (msg: string) => setToast(msg)
 

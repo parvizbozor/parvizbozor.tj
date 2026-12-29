@@ -6,6 +6,7 @@
 
 import { supabase, rpc, rpcResult, select, invokeFunction, isOnline, PASSWORD_RECOVERY_LINK, AUTH_LINK_ERROR } from './lib/supabase'
 import { authErrorMessage, displayLogin, loginToEmail, normalizeLogin, normalizePhone } from './lib/login'
+import { bustCache, clearCache, swr } from './lib/cache'
 import { compressImage } from './lib/image'
 import { fromDateDMY, mapRows, toCategory, toDateDMY, toDateTimeHuman, toOrder, toPlan, toProduct, toPromo, toStore, toZone } from './lib/mappers'
 import type { Category, DemoOrder, Promo, Product, Store, Zone } from './data'
@@ -65,16 +66,19 @@ async function loadPlanPrices(): Promise<Map<string, number>> {
 
 export async function loadCatalog(): Promise<{ categories: Category[]; zones: Zone[]; promos: Promo[] }> {
   if (LIVE && supabase) {
-    const [cat, zn, pm] = await Promise.all([
-      select('categories', '*'),
-      select('zones', '*'),
-      select('promos', '*'),
-    ])
-    return {
-      categories: mapRows(cat, toCategory).filter((c) => c.slug),
-      zones: mapRows(zn, toZone).filter((z) => z.city),
-      promos: mapRows(pm, toPromo).filter((p) => p.code),
-    }
+    // Гибрид: категории, районы и промокоды показываем из кэша, сервер проверяем в фоне.
+    return swr('catalog', async () => {
+      const [cat, zn, pm] = await Promise.all([
+        select('categories', '*'),
+        select('zones', '*'),
+        select('promos', '*'),
+      ])
+      return {
+        categories: mapRows(cat, toCategory).filter((c) => c.slug),
+        zones: mapRows(zn, toZone).filter((z) => z.city),
+        promos: mapRows(pm, toPromo).filter((p) => p.code),
+      }
+    }, 120_000)
   }
   return {
     categories: load('categories', CATEGORIES),
@@ -85,8 +89,10 @@ export async function loadCatalog(): Promise<{ categories: Category[]; zones: Zo
 
 export async function loadStores(): Promise<Store[]> {
   if (LIVE && supabase) {
-    const [rows, prices] = await Promise.all([select('stores', '*'), loadPlanPrices()])
-    return mapRows(rows, (row) => toStore(row, prices)).filter((store) => store.id > 0)
+    return swr('stores', async () => {
+      const [rows, prices] = await Promise.all([select('stores', '*'), loadPlanPrices()])
+      return mapRows(rows, (row) => toStore(row, prices)).filter((store) => store.id > 0)
+    }, 60_000)
   }
   return load('stores', SEED_STORES)
 }
@@ -104,44 +110,52 @@ export async function loadBranches(storeId: number): Promise<Store[]> {
 }
 
 export async function loadProducts(filter = '', storeId = 0): Promise<Product[]> {
-  if (LIVE && supabase) {
-    if (storeId) {
-      const r = await rpc<unknown>('get_store_products', { p_store_id: storeId })
-      const byStore = mapRows(r, toProduct)
-      if (byStore.length) return byStore
-    }
-    const r = await rpc<unknown>('get_products', { p_category: filter, p_store: storeId })
-    const fromRpc = mapRows(r, toProduct)
-    if (fromRpc.length) return fromRpc
-    // RPC может вернуть пусто и на «нет товаров», и на ошибку — уточняем запросом.
-    let query = supabase.from('products').select('*').eq('active', true)
-    if (storeId) query = query.eq('store_id', storeId)
-    if (filter) query = query.eq('category', filter)
-    const { data } = await query
-    return mapRows(data, toProduct)
+  const db = supabase
+  if (LIVE && db) {
+    return swr(`products:${filter || 'all'}:${storeId || 'all'}`, async () => {
+      if (storeId) {
+        const r = await rpc<unknown>('get_store_products', { p_store_id: storeId })
+        const byStore = mapRows(r, toProduct)
+        if (byStore.length) return byStore
+      }
+      const r = await rpc<unknown>('get_products', { p_category: filter, p_store: storeId })
+      const fromRpc = mapRows(r, toProduct)
+      if (fromRpc.length) return fromRpc
+      // RPC может вернуть пусто и на «нет товаров», и на ошибку — уточняем запросом.
+      let query = db.from('products').select('*').eq('active', true)
+      if (storeId) query = query.eq('store_id', storeId)
+      if (filter) query = query.eq('category', filter)
+      const { data } = await query
+      return mapRows(data, toProduct)
+    }, 30_000)
   }
   const all = load<Product[]>('products', SEED_PRODUCTS)
   return all.filter((p) => (filter ? p.category === filter : true) && (!storeId || p.storeId === storeId))
 }
 
 export async function loadStoreOrders(storeId: number): Promise<DemoOrder[]> {
-  if (LIVE && supabase) {
-    const r = await rpc<unknown>('get_store_orders', { p_store_id: storeId })
-    const fromRpc = mapRows(r, toOrder)
-    if (fromRpc.length) return fromRpc
-    const { data } = await supabase.from('orders').select('*').eq('store_id', storeId)
-    return mapRows(data, toOrder)
+  const db = supabase
+  if (LIVE && db) {
+    return swr(`orders:store:${storeId}`, async () => {
+      const r = await rpc<unknown>('get_store_orders', { p_store_id: storeId })
+      const fromRpc = mapRows(r, toOrder)
+      if (fromRpc.length) return fromRpc
+      const { data } = await db.from('orders').select('*').eq('store_id', storeId)
+      return mapRows(data, toOrder)
+    }, 20_000)
   }
   return load<DemoOrder[]>('orders', SEED_ORDERS).filter((o) => (o as any).store_id === storeId)
 }
 
 export async function loadAllOrders(): Promise<DemoOrder[]> {
   if (LIVE && supabase) {
-    const r = await rpc<unknown>('get_all_orders')
-    const fromRpc = mapRows(r, toOrder)
-    if (fromRpc.length) return fromRpc
-    const rows = await select('orders', '*')
-    return mapRows(rows, toOrder)
+    return swr('orders:all', async () => {
+      const r = await rpc<unknown>('get_all_orders')
+      const fromRpc = mapRows(r, toOrder)
+      if (fromRpc.length) return fromRpc
+      const rows = await select('orders', '*')
+      return mapRows(rows, toOrder)
+    }, 20_000)
   }
   return load<DemoOrder[]>('orders', SEED_ORDERS)
 }
@@ -250,6 +264,7 @@ export async function loginSeller(login: string, password: string): Promise<Logi
 
 export async function logoutSeller(): Promise<void> {
   if (LIVE && supabase) await supabase.auth.signOut()
+  clearCache()
 }
 
 export async function getMyProfile(): Promise<{ email: string; login: string; role: string; store_id: number | null } | null> {
@@ -289,6 +304,7 @@ export async function saveProduct(prod: Product, isNew: boolean): Promise<SavePr
     })
     if (error) return { ok: false, product: prod, error: storeErrorMessage(error) }
     if (!data) return { ok: false, product: prod, error: 'Сервер не вернул товар — попробуй ещё раз.' }
+    bustCache('products:')
     return { ok: true, product: data }
   }
   return { ok: true, product: prod }
@@ -306,35 +322,57 @@ export async function deleteProduct(id: number): Promise<void> {
     photos = []
   }
   await rpc('delete_product', { p_id: id })
+  bustCache('products:')
   if (photos.length) await deleteFilesByUrls(photos)
 }
 
 export async function toggleProduct(id: number, active: boolean): Promise<void> {
-  if (LIVE && supabase) await rpc('toggle_product', { p_id: id, p_active: active })
+  if (LIVE && supabase) {
+    await rpc('toggle_product', { p_id: id, p_active: active })
+    bustCache('products:')
+  }
 }
 
 export async function stockDelta(id: number, d: number): Promise<void> {
-  if (LIVE && supabase) await rpc('stock_delta', { p_id: id, p_delta: d })
+  if (LIVE && supabase) {
+    await rpc('stock_delta', { p_id: id, p_delta: d })
+    bustCache('products:')
+  }
 }
 
 export async function updateOrderStatus(id: number, status: DemoOrder['status'] | '', paymentStatus?: DemoOrder['paymentStatus'], deliveryInfo?: Record<string, unknown>): Promise<void> {
-  if (LIVE && supabase) await rpc('update_order_status', { p_order_id: id, p_status: status || null, p_payment_status: paymentStatus ?? null, p_delivery_info: deliveryInfo })
+  if (LIVE && supabase) {
+    await rpc('update_order_status', { p_order_id: id, p_status: status || null, p_payment_status: paymentStatus ?? null, p_delivery_info: deliveryInfo })
+    bustCache('orders:')
+  }
 }
 
 export async function addPromo(promo: Omit<Promo, 'id' | 'used'>): Promise<void> {
-  if (LIVE && supabase) await rpc('admin_upsert_promo', { p_id: 0, p_code: promo.code, p_percent: promo.percent, p_description: promo.description, p_expires: promo.expires, p_active: promo.active })
+  if (LIVE && supabase) {
+    await rpc('admin_upsert_promo', { p_id: 0, p_code: promo.code, p_percent: promo.percent, p_description: promo.description, p_expires: promo.expires, p_active: promo.active })
+    bustCache('catalog')
+  }
 }
 
 export async function togglePromo(id: number): Promise<void> {
-  if (LIVE && supabase) await rpc('admin_upsert_promo', { p_id: id, p_code: '', p_percent: 0, p_description: '', p_expires: '', p_active: !load<Promo[]>('promos', SEED_PROMOS).find((p) => p.id === id)?.active })
+  if (LIVE && supabase) {
+    await rpc('admin_upsert_promo', { p_id: id, p_code: '', p_percent: 0, p_description: '', p_expires: '', p_active: !load<Promo[]>('promos', SEED_PROMOS).find((p) => p.id === id)?.active })
+    bustCache('catalog')
+  }
 }
 
 export async function deletePromo(id: number): Promise<void> {
-  if (LIVE && supabase) await rpc('admin_upsert_promo', { p_id: id, p_code: '', p_percent: 0, p_description: '', p_expires: '', p_active: false })
+  if (LIVE && supabase) {
+    await rpc('admin_upsert_promo', { p_id: id, p_code: '', p_percent: 0, p_description: '', p_expires: '', p_active: false })
+    bustCache('catalog')
+  }
 }
 
 export async function saveZone(zone: Zone): Promise<void> {
-  if (LIVE && supabase) await rpc('admin_upsert_zone', { p_id: zone.id, p_city: zone.city, p_cost: zone.cost, p_free_from: zone.freeFrom, p_days: zone.days })
+  if (LIVE && supabase) {
+    await rpc('admin_upsert_zone', { p_id: zone.id, p_city: zone.city, p_cost: zone.cost, p_free_from: zone.freeFrom, p_days: zone.days })
+    bustCache('catalog')
+  }
 }
 
 export async function addZone(zone: Omit<Zone, 'id'>): Promise<void> {
@@ -368,10 +406,11 @@ export interface BranchInput {
 /** Моя сеть: головной магазин и его филиалы (головной видит все, филиал — себя и головной). */
 export async function loadMyChain(): Promise<Store[]> {
   if (LIVE && supabase) {
-    const r = await rpc<unknown>('get_my_chain')
-    const chain = mapRows(r, (row) => toStore(row))
-    if (chain.length) return chain
-    return []
+    return swr('chain', async () => {
+      const r = await rpc<unknown>('get_my_chain')
+      const chain = mapRows(r, (row) => toStore(row))
+      return chain.length ? chain : []
+    }, 30_000)
   }
   return load<Store[]>('stores', SEED_STORES)
 }
@@ -484,6 +523,7 @@ export async function saveStoreSettings(
     })
     if (error) return { ok: false, error: storeErrorMessage(error) }
     if (!data || data.ok !== true) return { ok: false, error: storeErrorMessage(String(data?.error || '')) }
+    bustCache('stores', 'chain')
     return { ok: true, storeId: Number(data.store_id) || storeId }
   }
   const all = load<Store[]>('stores', SEED_STORES)
@@ -550,7 +590,10 @@ export async function setBranchStock(productId: number, storeId: number, stock: 
     p_stock: Math.max(0, Math.round(stock)),
     p_reason: reason,
   })
-  if (r?.ok) return { ok: true, total: r.total }
+  if (r?.ok) {
+    bustCache('products:')
+    return { ok: true, total: r.total }
+  }
   return { ok: false, error: authErrorMessage(r?.error || 'stock_failed') }
 }
 
@@ -562,7 +605,10 @@ export async function stockDeltaBranch(productId: number, storeId: number, delta
     p_delta: Math.round(delta),
     p_reason: reason,
   })
-  if (r?.ok) return { ok: true, total: r.total }
+  if (r?.ok) {
+    bustCache('products:')
+    return { ok: true, total: r.total }
+  }
   return { ok: false, error: authErrorMessage(r?.error || 'stock_failed') }
 }
 
@@ -674,8 +720,10 @@ export async function loadPublicStock(storeIds?: number[]): Promise<Record<numbe
 /** Заказы всей моей сети: головной магазин видит и свои, и заказы филиалов. */
 export async function loadChainOrders(storeId: number): Promise<DemoOrder[]> {
   if (LIVE && supabase) {
-    const r = await rpc<unknown>('get_chain_orders', { p_store_id: storeId })
-    return mapRows(r, toOrder)
+    return swr(`orders:chain:${storeId}`, async () => {
+      const r = await rpc<unknown>('get_chain_orders', { p_store_id: storeId })
+      return mapRows(r, toOrder)
+    }, 20_000)
   }
   return load<DemoOrder[]>('orders', SEED_ORDERS)
 }
@@ -1206,6 +1254,7 @@ export async function loginParviz(identifier: string, password: string): Promise
 }
 
 export async function logoutParviz(): Promise<void> {
+  clearCache()
   if (LIVE && supabase) await supabase.auth.signOut()
 }
 
@@ -1276,7 +1325,10 @@ export async function adminSavePlan(plan: PlanRow): Promise<{ ok: boolean; error
     p_badge: plan.badge,
     p_sort: plan.sort,
   })
-  if (r?.ok) return { ok: true }
+  if (r?.ok) {
+    bustCache('stores')
+    return { ok: true }
+  }
   if (r?.error === 'forbidden') return { ok: false, error: FORBIDDEN_HINT }
   return { ok: false, error: r?.error || 'plan_save_failed' }
 }
@@ -1581,7 +1633,10 @@ export async function adminGrantAccess(
     p_until: fromDateDMY(until),
     p_note: note,
   })
-  if (r?.ok) return { ok: true }
+  if (r?.ok) {
+    bustCache('stores', 'chain')
+    return { ok: true }
+  }
   if (r?.error === 'forbidden') return { ok: false, error: FORBIDDEN_HINT }
   return { ok: false, error: r?.error || 'grant_failed' }
 }
@@ -1612,7 +1667,10 @@ export async function adminSaveCategory(input: {
     p_sort: input.sort ?? 0,
     p_active: input.active ?? true,
   })
-  if (r?.ok) return { ok: true }
+  if (r?.ok) {
+    bustCache('catalog')
+    return { ok: true }
+  }
   return { ok: false, error: categoryErrorText(r?.error) }
 }
 
@@ -1713,7 +1771,10 @@ export async function sellerAddSubcategory(
     p_name: name,
     p_icon: icon || '📦',
   })
-  if (r?.ok) return { ok: true, slug: r.slug }
+  if (r?.ok) {
+    bustCache('catalog')
+    return { ok: true, slug: r.slug }
+  }
   return { ok: false, error: categoryErrorText(r?.error) }
 }
 
@@ -1729,6 +1790,7 @@ export async function adminUpdateStore(id: number, patch: Partial<Store>): Promi
     })
     if (!r) throw new Error('store_update_failed')
     if (r.ok === false) throw new Error(r.error === 'forbidden' ? FORBIDDEN_HINT : (r.error || 'store_update_failed'))
+    bustCache('stores', 'chain')
   }
 }
 
@@ -1737,7 +1799,10 @@ export async function adminAddStore(store: { name: string; type: string; city: s
 }
 
 export async function adminToggleCategory(slug: string, active: boolean): Promise<void> {
-  if (LIVE && supabase) await rpc('admin_toggle_category', { p_slug: slug, p_active: active })
+  if (LIVE && supabase) {
+    await rpc('admin_toggle_category', { p_slug: slug, p_active: active })
+    bustCache('catalog')
+  }
 }
 
 /**

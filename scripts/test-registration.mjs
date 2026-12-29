@@ -1544,7 +1544,10 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('один app: index.html спрашивает «кто вы»', /src="\/src\/entry\.tsx"/.test(indexHtml) && /кто вы/.test(indexHtml))
   check('один app: две программы на выбор', /Я покупатель/.test(entrySrc) && /Я продавец/.test(entrySrc))
   check('один app: выбор запоминается', /saveRole\(role\)/.test(entrySrc) && /storedRole\(\)/.test(entrySrc))
-  check('один app: «Продолжить как …» при следующем запуске', /Продолжить как \{roleTitle\(saved\)\.toLowerCase\(\)\}/.test(entrySrc) && /В прошлый раз вы открывали программу/.test(entrySrc))
+  check('один app: выбор запоминается и программа открывается сама',
+    /AUTO_OPEN_DELAY/.test(entrySrc) && /goToRole\(saved\)/.test(entrySrc) && /Продолжить как/.test(entrySrc))
+  check('один app: панель Парвиза скрыта от обычных людей',
+    /adminVisible/.test(entrySrc) && /tapLogo/.test(entrySrc) && !/className="pick-ghost" onClick=\{\(\) => \{ window\.location\.href = '\.\/parviz\.html' \}\}/.test(entrySrc))
   check('один app: можно сменить программу', /Сменить программу/.test(entrySrc) && /clearRole\(\)/.test(entrySrc))
   check('роль: ключ хранения', ROLE_KEY === 'bozortj.role')
   check('роль: покупатель → shop.html', pageForRole('buyer') === './shop.html')

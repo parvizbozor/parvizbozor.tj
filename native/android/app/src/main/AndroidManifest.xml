@@ -1,13 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   BozorTJ · Android.
-  Разрешения только те, что реально нужны: интернет и проверка сети.
-  Камера/микрофон/геолокация не запрашиваются — фото товара выбираются из галереи,
-  а адрес доставки берётся из справочника, а не по GPS.
+  Разрешения только те, что реально нужны:
+    • интернет и состояние сети;
+    • фото/галерея — продавец выбирает фото товара, чек об оплате тарифа;
+    • уведомления — прогресс загрузки файлов и сообщения магазина (Android 13+).
+  Камера, микрофон и геолокация не запрашиваются: фото берём из галереи,
+  адрес доставки — из справочника, а не по GPS.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <uses-permission android:name="android.permission.INTERNET"/>
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+
+  <!-- Фото товара и чека: Android 13+ — READ_MEDIA_IMAGES, старее — READ_EXTERNAL_STORAGE -->
+  <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
+  <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED"/>
+  <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
+
+  <!-- Сохранение скачанного файла на старых версиях (Android 10+ пишет без разрешения) -->
+  <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28"/>
+
+  <!-- Прогресс загрузки и сообщения магазина в шторке -->
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
 
   <application
       android:allowBackup="false"

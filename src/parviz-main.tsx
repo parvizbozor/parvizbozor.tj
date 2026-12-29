@@ -5,6 +5,7 @@ import './index.css'
 import './sea-theme.css'
 import './program.css'
 import * as store from './store'
+import { useCacheRefresh } from './lib/use-cache-refresh'
 import { LIVE } from './store'
 import Parviz, { ParvizLogin, ParvizRecovery } from './parviz'
 import type { Category, DemoOrder, Product, Store } from './store'
@@ -49,6 +50,9 @@ export default function ParvizApp() {
       })
     }
   }, [refresh])
+
+  // Гибрид: кэш обновился в фоне — тихо перечитываем панель.
+  useCacheRefresh(refresh)
 
   // Проверяем сессию у сервера (whoami) при входе и при возврате на вкладку:
   // если права владельца не подтверждены — показываем кнопку «Войти заново».

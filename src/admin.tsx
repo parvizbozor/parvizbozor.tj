@@ -216,6 +216,9 @@ export default function Admin(props: AdminProps) {
               </div>
             </div>
 
+            {/* Программа для Windows — прямо на главном экране магазина. */}
+            <DesktopDownload />
+
             <div className="dash-grid">
               <div className="panel">
                 <h3>🕒 Последние заказы</h3>
