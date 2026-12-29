@@ -148,6 +148,7 @@ export default function Shop(props: ShopProps) {
   type PayResultStatus = 'pending' | 'paid' | 'underpaid' | 'error' | 'mismatch'
   const [payResult, setPayResult] = useState<PayResultStatus | null>(null)
   const [payNote, setPayNote] = useState('')
+  const [payError, setPayError] = useState('')
   const [payFile, setPayFile] = useState<string>('')
   const [payPhoto, setPayPhoto] = useState<File | null>(null)
   const [payFileName, setPayFileName] = useState('')
@@ -524,6 +525,7 @@ export default function Shop(props: ShopProps) {
         receiptUrl,
       )
       setPayBusy(false)
+      setPayError(res.ok ? '' : store.paymentErrorText(res.error || '', lastOrderNumber))
       if (res.ok) {
         setPayNote(res.note || '')
         setPayResult(res.mismatch ? 'mismatch' : ((res.status || 'pending') as PayResultStatus))
@@ -1343,7 +1345,7 @@ export default function Shop(props: ShopProps) {
                 )}
                 {payResult === 'error' && (
                   <div className="note-box" style={{ background: '#fef2f2', borderColor: '#fecaca', color: '#991b1b' }}>
-                    <Icon e="✕" /> Не удалось отправить чек — проверьте интернет и нажмите ещё раз. Оплата не потеряется.
+                    <Icon e="✕" /> {payError || 'Не удалось отправить чек — проверьте интернет и нажмите ещё раз. Оплата не потеряется.'}
                   </div>
                 )}
                 {payResult === 'mismatch' && (

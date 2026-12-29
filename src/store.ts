@@ -1516,6 +1516,17 @@ export async function submitPayment(
   return { ok: true, status: 'paid', paid: amount ?? 0, remaining: 0 }
 }
 
+/** Понятный текст ошибки отправки чека — без техножаргона. */
+export function paymentErrorText(code: string, orderNumber?: number | null): string {
+  const n = orderNumber ? `№${orderNumber}` : ''
+  if (code === 'order_not_found') {
+    return `Заказ ${n} не найден в базе — оформите заказ заново, деньги останутся у вас.`
+  }
+  if (code === 'receipt_required') return 'Приложите фото чека или вставьте текст перевода — без чека оплату не принять.'
+  if (code === 'network_error') return 'Нет связи с сервером. Проверьте интернет и нажмите «Отправить чек» ещё раз — оплата не потеряется.'
+  return 'Не удалось отправить чек — проверьте интернет и нажмите ещё раз. Оплата не потеряется.'
+}
+
 /** Чек, который прислал покупатель (для карточки заказа у продавца). */
 export interface OrderReceipt {
   id: number
