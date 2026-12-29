@@ -44,17 +44,19 @@ export async function waitForSession(timeoutMs = 6000) {
   if (data.session) return data.session
   return await new Promise<Session | null>((resolve) => {
     let done = false
+    let unsub: (() => void) | null = null
     const finish = (value: Session | null) => {
       if (done) return
       done = true
       clearTimeout(timer)
-      sub.subscription.unsubscribe()
+      unsub?.()
       resolve(value)
     }
     const timer = setTimeout(() => finish(null), timeoutMs)
     const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
       if (session) finish(session)
     })
+    unsub = () => sub.subscription.unsubscribe()
   })
 }
 
