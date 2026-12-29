@@ -15,7 +15,6 @@ interface ParvizProps {
   onUpdateStore: (id: number, patch: Partial<Store>) => void
   onToggleCategory: (slug: string) => void
   onRefresh: () => void
-  onResetPassword: (email: string) => void
   onResetLoginPassword: (login: string, newPassword: string) => void
   onAssignSeller: (login: string, storeId: number) => void
   onReviewPayment: (submissionId: number, action: 'approve' | 'reject' | 'wait', note: string) => void
@@ -55,7 +54,6 @@ function addDaysDMY(value: string, days: number): string {
 }
 
 export function ParvizLogin(p: { onLogin: (email: string, password: string) => void }) {
-  const [mode, setMode] = useState<'login' | 'reset'>('login')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
@@ -63,17 +61,10 @@ export function ParvizLogin(p: { onLogin: (email: string, password: string) => v
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
+    if (!email.trim() || !password.trim()) { setMsg({ type: 'err', text: 'Введи логин и пароль.' }); return }
     setBusy(true); setMsg(null)
     try {
-      if (mode === 'login') {
-        if (!email.trim() || !password.trim()) { setMsg({ type: 'err', text: 'Введи логин и пароль.' }); setBusy(false); return }
-        p.onLogin(email.trim(), password)
-      } else {
-        if (!email.trim()) { setMsg({ type: 'err', text: 'Введи email.' }); setBusy(false); return }
-        const r = await store.adminResetPassword(email.trim())
-        if (!r.ok) { setMsg({ type: 'err', text: 'Аккаунта с этим email нет.' }); setBusy(false); return }
-        setMsg({ type: 'ok', text: '✉️ Письмо со сбросом пароля отправлено на почту.' })
-      }
+      p.onLogin(email.trim(), password)
     } catch {
       setMsg({ type: 'err', text: 'Ошибка. Проверь связь с интернетом.' })
     } finally { setBusy(false) }
@@ -85,30 +76,25 @@ export function ParvizLogin(p: { onLogin: (email: string, password: string) => v
         <img className="login-icon" src="./bozortj-icon.png" alt="BozorTJ" /><div className="logo" style={{ textAlign: 'center' }}>Админ <b>Парвиз</b><small>Платформа BozorTJ · владелец</small></div>
         <h2>👑 Панель владельца</h2>
         <p>Только ты, Парвиз: видишь все магазины и услуги,<br />выдаёшь доступы и принимаешь оплату за программу.</p>
-        <div className="chips" style={{ marginBottom: 14 }}>
-          <button type="button" className={`chip-f ${mode === 'login' ? 'on' : ''}`} onClick={() => { setMode('login'); setMsg(null) }}>🔑 Войти</button>
-          <button type="button" className={`chip-f ${mode === 'reset' ? 'on' : ''}`} onClick={() => { setMode('reset'); setMsg(null) }}>🔄 Сброс пароля</button>
+        <div className="field">
+          <label>Логин или email владельца</label>
+          <input type="text" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="parviz или parvizbozor.tj@gmail.com" />
         </div>
         <div className="field">
-          <label>Email владельца</label>
-          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="parvizbozor.tj@gmail.com" />
+          <label>Пароль</label>
+          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••" />
         </div>
-        {mode === 'login' && (
-          <div className="field">
-            <label>Пароль</label>
-            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••" />
-          </div>
-        )}
         {msg && (
-          <div className="note-box" style={msg.type === 'ok' ? { background: '#ecfdf5', borderColor: '#a7f3d0', color: '#065f46' } : { background: '#fef2f2', borderColor: '#fecaca', color: '#991b1b' }}>
+          <div className="note-box" style={{ background: '#fef2f2', borderColor: '#fecaca', color: '#991b1b' }}>
             {msg.text}
           </div>
         )}
         <button className="btn-primary" style={{ width: '100%', marginTop: 4 }} type="submit" disabled={busy}>
-          {busy ? 'Подожди…' : mode === 'login' ? 'Войти в Админ Парвиз' : 'Отправить письмо'}
+          {busy ? 'Подожди…' : 'Войти в Админ Парвиз'}
         </button>
         <div className="demo-note">
-          🔐 Главный админ: <b>parvizbozor.tj@gmail.com</b>. Сброс пароля — кнопка «Сброс пароля» выше.
+          🔑 Пароль меняется в панели: <b>Настройки → «Мой пароль»</b> (почта не нужна).<br />
+          Нет доступа совсем — Supabase → <b>Authentication → Users → Reset password</b>, ссылка из письма откроет экран «Новый пароль».
         </div>
       </form>
     </div>
@@ -430,7 +416,7 @@ export default function Parviz(props: ParvizProps) {
           </div>
         )}
 
-        {page === 'settings' && <ParvizSettings notify={props.notify} stores={stores} onResetPassword={props.onResetPassword} onResetLoginPassword={props.onResetLoginPassword} onAssignSeller={props.onAssignSeller} />}
+        {page === 'settings' && <ParvizSettings notify={props.notify} stores={stores} onResetLoginPassword={props.onResetLoginPassword} onAssignSeller={props.onAssignSeller} />}
       </main>
     </div>
   )
@@ -756,11 +742,10 @@ function ReceiptsPage(p: {
 
 /* ---------------- Настройки платформы ---------------- */
 
-function ParvizSettings(p: { notify: (m: string) => void; stores: Store[]; onResetPassword: (email: string) => void; onResetLoginPassword: (login: string, newPassword: string) => void; onAssignSeller: (login: string, storeId: number) => void }) {
+function ParvizSettings(p: { notify: (m: string) => void; stores: Store[]; onResetLoginPassword: (login: string, newPassword: string) => void; onAssignSeller: (login: string, storeId: number) => void }) {
   const [commission, setCommission] = useState('5')
   const [supportPhone, setSupportPhone] = useState('+992 90 000 00 00')
   const [supportEmail, setSupportEmail] = useState('support@bozortj.tj')
-  const [resetEmail, setResetEmail] = useState('parvizbozor.tj@gmail.com')
   const [resetLogin, setResetLogin] = useState('')
   const [resetNewPassword, setResetNewPassword] = useState('')
   const [ownPassword, setOwnPassword] = useState('')
@@ -793,19 +778,8 @@ function ParvizSettings(p: { notify: (m: string) => void; stores: Store[]; onRes
       </div>
 
       <div className="panel" style={{ maxWidth: 720 }}>
-        <h3>🔑 Сброс пароля Парвиза</h3>
-        <div className="panel-sub">Пароль главного администратора сбрасывается на почту. На почту придёт ссылка для смены пароля.</div>
-        <div className="field">
-          <label>Email администратора</label>
-          <input value={resetEmail} onChange={(e) => setResetEmail(e.target.value)} />
-          <small style={{ color: '#94a3b8' }}>Главный админ: parvizbozor.tj@gmail.com</small>
-        </div>
-        <button className="btn-primary" style={{ flex: 'none', padding: '12px 28px' }} onClick={() => p.onResetPassword(resetEmail)}>✉️ Отправить запрос сброса</button>
-      </div>
-
-      <div className="panel" style={{ maxWidth: 720 }}>
         <h3>🔑 Мой пароль (вход в панель)</h3>
-        <div className="panel-sub">Сменить свой пароль можно здесь — почта не нужна.</div>
+        <div className="panel-sub">Сменить свой пароль можно здесь — почта не нужна. Письма со ссылками BozorTJ не отправляет: пароли выдаёт владелец из панели (как в SmartMaktab).</div>
         <div className="field">
           <label>Новый пароль</label>
           <input type="password" value={ownPassword} onChange={(e) => setOwnPassword(e.target.value)} placeholder="минимум 6 символов" />

@@ -544,15 +544,23 @@ export async function submitPayment(orderId: number, receiptText: string, amount
 
 // ============ Парвиз: админ-панель ============
 
-export async function loginParviz(email: string, password: string): Promise<{ ok: boolean; role?: string; error?: string }> {
+export async function loginParviz(identifier: string, password: string): Promise<{ ok: boolean; role?: string; error?: string }> {
   if (LIVE && supabase) {
+    // Войти можно и логином (`parviz`), и настоящим email владельца.
+    // Логин → email разрешаем на сервере: `login_by_login` знает реальный адрес
+    // профиля (у Парвиза это gmail, у магазинов — <логин>@bozortj.local).
+    let email = identifier.trim()
+    if (!email.includes('@')) {
+      const found = await rpc<{ ok: boolean; email?: string }>('login_by_login', { p_login: email, p_password: password })
+      email = found?.ok && found.email ? found.email : loginToEmail(email)
+    }
     const { error } = await supabase.auth.signInWithPassword({ email, password })
     if (error) return { ok: false, error: authErrorMessage(error.message) }
     const profile = await getMyProfile()
     if (profile?.role !== 'super_admin') return { ok: false, error: 'not_super_admin' }
     return { ok: true, role: profile.role }
   }
-  return { ok: email.length > 0 && password.length > 0 }
+  return { ok: identifier.length > 0 && password.length > 0 }
 }
 
 export async function logoutParviz(): Promise<void> {
@@ -579,30 +587,6 @@ export async function adminAddStore(store: { name: string; type: string; city: s
 
 export async function adminToggleCategory(slug: string, active: boolean): Promise<void> {
   if (LIVE && supabase) await rpc('admin_toggle_category', { p_slug: slug, p_active: active })
-}
-
-export async function adminResetPassword(email: string): Promise<{ ok: boolean; error?: string }> {
-  if (LIVE && supabase) {
-    // Сброс пароля Парвиза через Supabase Auth (email-based, только для супер-админа)
-    const chk = await rpc<{ exists: boolean }>('check_email_exists', { p_email: email })
-    if (!chk?.exists) return { ok: false, error: authErrorMessage('email_not_found') }
-    // redirectTo обязателен: без него Supabase берёт site_url из настроек проекта,
-    // и ссылка уводит не на ту страницу (например, в корень parvizbozor.github.io).
-    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: appPageUrl('parviz.html') })
-    if (error) return { ok: false, error: authErrorMessage(error.message) }
-    return { ok: true }
-  }
-  return { ok: true }
-}
-
-/** Абсолютный адрес страницы программы — его Supabase подставит в письмо. */
-function appPageUrl(page: string): string | undefined {
-  if (typeof window === 'undefined' || !window.location?.href) return undefined
-  try {
-    return new URL(page, window.location.href).href
-  } catch {
-    return undefined
-  }
 }
 
 /**
