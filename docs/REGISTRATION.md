@@ -116,6 +116,7 @@ BozorTJ сделан по этой же схеме, но проще: ролей 
 | `016_profiles_safe_update.sql` | колоночные права: `authenticated` может менять только имя/телефон/город/почту — роль и магазин недоступны |
 | `017_branch_ops.sql` | сеть магазинов (`can_manage_store` + `get_my_chain`), склад по филиалам (`set_branch_stock`, `stock_delta_branch`, `get_chain_stock`, `get_chain_stock_moves`), флаги сети, `service_create_branch` (только service_role), бакет `product-images` с политиками по папке магазина |
 | `018_buyer_branches.sql` | заказ покупателя в конкретный филиал (`create_branch_order`: проверка остатка филиала, списание, движение склада), заказы всей сети (`in_my_chain`, политика «orders read seller», `get_chain_orders`), видимость филиалов по флагам головного магазина в `nearest_branches` |
+| `019_admin_platform.sql` | админка Парвиза: тарифы (`admin_save_plan`, колонки `days/features/limits/badge`), оплаты продавцов (`seller_payments`, `admin_seller_payments`, `admin_review_seller_payment`, `admin_grant_access`), автопауза (`run_store_autopause` + задача `pg_cron` `bozortj_store_autopause`), каталог (`admin_save_category`, `admin_delete_category`), категории продавца (`seller_save_category`, `seller_delete_category`, `seller_hide_category`) |
 | `015_profile_self.sql` | `profiles.city`, уникальность логина без учёта регистра, RPC `update_my_profile()` (правит только свою строку), политика `profiles update own` |
 
 Проверка на живой базе (вызов от имени `anon`):

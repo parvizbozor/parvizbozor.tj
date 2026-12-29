@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { Category, DemoOrder, Product, Promo, StatusKey, Store, Zone } from './data'
 import { STATUS_FLOW, STATUS_LABELS, effPrice, fmt } from './data'
 import LocationSheet from './components/location-sheet'
 import { formatAddress, type AddressValue } from './lib/locations'
 import type { BranchInput, StockMove } from './store'
+import * as store from './store'
 
 export const ACCESS_LABELS: Record<Store['access'], string> = {
   active: 'Доступ активен',
@@ -13,7 +14,7 @@ export const ACCESS_LABELS: Record<Store['access'], string> = {
   blocked: 'Заблокирован',
 }
 
-type AdminPage = 'dash' | 'products' | 'stock' | 'branches' | 'orders' | 'promos' | 'delivery' | 'plan' | 'settings'
+type AdminPage = 'dash' | 'products' | 'stock' | 'branches' | 'categories' | 'orders' | 'promos' | 'delivery' | 'plan' | 'settings'
 
 interface AdminProps {
   shopName: string
@@ -61,6 +62,7 @@ const PAGE_TITLES: Record<AdminPage, { title: string; sub: string }> = {
   promos: { title: 'Акции и промокоды', sub: 'Скидки для покупателей без помощи программиста' },
   stock: { title: 'Склад', sub: 'Остатки каждого товара по филиалам: видно, что есть и чего не хватает' },
   branches: { title: 'Филиалы', sub: 'Свой логин и пароль у каждого филиала — и общая сеть магазинов' },
+  categories: { title: 'Категории', sub: 'Свои категории магазина и скрытие платформенных — только для вас' },
   delivery: { title: 'Доставка', sub: 'Города Таджикистана, стоимость и бесплатная доставка от суммы' },
   plan: { title: 'Мой тариф', sub: 'Текущий тариф, сколько дней осталось и как продлить' },
   settings: { title: 'Настройки магазина', sub: 'Название, телефон и контакты — видно в магазине' },
@@ -107,6 +109,7 @@ export default function Admin(props: AdminProps) {
     { key: 'products', icon: '📦', label: 'Товары' },
     { key: 'stock', icon: '📊', label: 'Склад' },
     { key: 'branches', icon: '🏬', label: 'Филиалы' },
+    { key: 'categories', icon: '🧱', label: 'Категории' },
     { key: 'orders', icon: '🛒', label: 'Заказы', badge: newCount },
     { key: 'promos', icon: '🎁', label: 'Акции и промокоды' },
     { key: 'delivery', icon: '🚚', label: 'Доставка' },
@@ -296,6 +299,16 @@ export default function Admin(props: AdminProps) {
 
         {page === 'plan' && selectedStore && (
           <PlanPage store={selectedStore} headStore={chainOf(props).find((s) => s.id === props.headId) || selectedStore} notify={props.notify} />
+        )}
+
+        {page === 'categories' && selectedStore && (
+          <SellerCategoriesPage
+            key={selectedStore.id}
+            storeId={selectedStore.id}
+            categories={props.categories}
+            notify={props.notify}
+            onRefresh={props.onRefresh}
+          />
         )}
 
         {page === 'orders' && (
@@ -1243,23 +1256,47 @@ function StockPage(p: {
 
 /* ---------------- Мой тариф ---------------- */
 
-const PLAN_CARDS = [
-  { code: 'trial', name: 'Пробный', price: 0, period: '14 дней', note: 'знакомство с платформой' },
-  { code: 'month', name: 'Месяц', price: 149, period: 'мес', note: 'оплата каждый месяц' },
-  { code: 'quarter', name: '3 месяца', price: 399, period: '3 мес', note: 'выгоднее на 11%' },
-  { code: 'year', name: 'Год', price: 1490, period: 'год', note: 'выгоднее на 17%' },
-]
-
 function PlanPage(p: { store: Store; headStore: Store; notify: (m: string) => void }) {
-  const store = p.headStore
+  // Тариф и срок оплаты считаются на головной магазин: филиалы работают на нём же.
+  const head = p.headStore
+  const [plans, setPlans] = useState<store.PlanRow[]>([])
+  const [payments, setPayments] = useState<store.SellerPayment[]>([])
+  const [payPlan, setPayPlan] = useState<store.PlanRow | null>(null)
+  const [receipt, setReceipt] = useState({ url: '', text: '', note: '' })
+  const [busy, setBusy] = useState(false)
+
+  const reload = useCallback(() => {
+    store.loadPlans().then(setPlans)
+    store.loadMySellerPayments(head.id).then(setPayments)
+  }, [head.id])
+
+  useEffect(() => { reload() }, [reload])
+
+  async function sendReceipt() {
+    if (!payPlan) return
+    setBusy(true)
+    const r = await store.submitSellerPayment({
+      storeId: head.id, planCode: payPlan.code, amount: payPlan.price, days: payPlan.days,
+      receiptUrl: receipt.url.trim(), receiptText: receipt.text.trim(), note: receipt.note.trim(),
+    })
+    setBusy(false)
+    if (!r.ok) { p.notify('⚠️ ' + (r.error || 'Не удалось отправить чек')); return }
+    p.notify('🧾 Чек отправлен — Парвиз проверит и включит доступ')
+    setPayPlan(null)
+    setReceipt({ url: '', text: '', note: '' })
+    reload()
+  }
+
   const daysLeft = (() => {
-    const raw = store.paidUntil
+    const raw = head.paidUntil
     const m = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(raw || '')
     if (!m) return null
     const until = new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1])).getTime()
     const diff = Math.ceil((until - Date.now()) / 86400000)
     return Number.isFinite(diff) ? diff : null
   })()
+
+  const current = plans.find((x) => x.code === head.plan)
 
   return (
     <>
@@ -1268,35 +1305,261 @@ function PlanPage(p: { store: Store; headStore: Store; notify: (m: string) => vo
         <div className="panel-sub">Магазин и все его филиалы работают на одном тарифе.</div>
         <div className="plan-current">
           <div>
-            <b>{PLAN_CARDS.find((x) => x.code === store.plan)?.name || store.plan || 'Пробный'}</b>
-            <small>{store.access === 'active' ? 'Доступ активен' : store.access === 'trial' ? 'Пробный период' : 'Требует оплаты'}</small>
+            <b>{current?.name || head.plan || 'Пробный'}</b>
+            <small>{head.access === 'active' ? 'Доступ активен' : head.access === 'trial' ? 'Пробный период' : head.access === 'paused' ? 'Пауза — оплатите тариф' : 'Требует оплаты'}</small>
           </div>
           <div className="plan-until">
-            {store.paidUntil ? <>оплачено до <b>{store.paidUntil}</b>{daysLeft != null && <span className={daysLeft <= 5 ? 'soon' : ''}>{daysLeft >= 0 ? ` · осталось ${daysLeft} дн.` : ' · срок истёк'}</span>}</> : <span>дата окончания не указана</span>}
+            {head.paidUntil && head.paidUntil !== '—'
+              ? <>оплачено до <b>{head.paidUntil}</b>{daysLeft != null && <span className={daysLeft <= 5 ? 'soon' : ''}>{daysLeft >= 0 ? ` · осталось ${daysLeft} дн.` : ' · срок истёк'}</span>}</>
+              : <span>дата окончания не указана</span>}
           </div>
         </div>
       </div>
 
       <div className="panel">
         <h3>Тарифы платформы</h3>
-        <div className="panel-sub">Продление подключается после проверки чека — этап оплат.</div>
+        <div className="panel-sub">Цены и условия задаёт Парвиз — здесь всегда актуальные.</div>
         <div className="tariff-row">
-          {PLAN_CARDS.map((t) => (
-            <div className={`tariff-card ${store.plan === t.code ? 'on' : ''}`} key={t.code}>
+          {plans.map((t) => (
+            <div className={`tariff-card ${head.plan === t.code ? 'on' : ''}`} key={t.code}>
+              {t.badge ? <span className="plan-badge">{t.badge}</span> : null}
               <b>{t.name}</b>
-              <div className="tariff-price">{t.price === 0 ? '0' : fmt(t.price)} <small>с. / {t.period}</small></div>
-              <span>{t.note}</span>
-              <button
-                className="btn-view-shop"
-                disabled={store.plan === t.code}
-                onClick={() => p.notify('💳 Оплата тарифа появится на этапе «Оплаты и подписки» — Парвиз включит её из админки')}
-              >
-                {store.plan === t.code ? 'текущий' : 'Продлить'}
+              <div className="tariff-price">{t.price === 0 ? '0' : fmt(t.price)} <small>с. / {t.days} дн.</small></div>
+              <span>{t.period}</span>
+              {t.features.length > 0 && (
+                <ul className="tariff-features">
+                  {t.features.map((f) => <li key={f}>{f}</li>)}
+                </ul>
+              )}
+              <button className="btn-view-shop" onClick={() => { setPayPlan(t); setReceipt({ url: '', text: '', note: '' }) }}>
+                {head.plan === t.code ? 'Продлить' : `Перейти на «${t.name}»`}
               </button>
             </div>
           ))}
+          {plans.length === 0 && <div className="empty-hint">Тарифы загружаются…</div>}
         </div>
       </div>
+
+      <div className="panel">
+        <h3>🧾 Мои чеки за тариф</h3>
+        <div className="panel-sub">Отправил чек — Парвиз подтверждает его в админке, доступ продлевается автоматически.</div>
+        {payments.length === 0 ? (
+          <div className="empty-hint">Чеков пока нет. Нажми «Продлить» у нужного тарифа и пришли чек банка.</div>
+        ) : (
+          <div className="my-payments">
+            {payments.map((x) => (
+              <div className="my-pay-row" key={x.id}>
+                <span className={`pill ${x.status === 'approved' ? 'paid' : x.status === 'rejected' ? 'cancelled' : 'new'}`}>
+                  {x.status === 'approved' ? '✓ Подтверждён' : x.status === 'rejected' ? '❌ Отклонён' : '⏳ На проверке'}
+                </span>
+                <div className="my-pay-main">
+                  <b>{plans.find((pl) => pl.code === x.planCode)?.name || x.planCode} · {fmt(x.amount)} с.</b>
+                  <small>{x.createdAt}{x.reviewNote ? ` · ${x.reviewNote}` : ''}</small>
+                </div>
+                {x.receiptUrl && <a className="receipt-link" href={x.receiptUrl} target="_blank" rel="noreferrer">чек</a>}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {payPlan && (
+        <div className="modal-bg" onClick={(e) => e.target === e.currentTarget && setPayPlan(null)}>
+          <div className="modal sm">
+            <div className="modal-head">
+              <div>
+                <h2>💳 Оплата тарифа «{payPlan.name}»</h2>
+                <p>{payPlan.price === 0 ? 'Бесплатно' : `${fmt(payPlan.price)} с.`} за {payPlan.days} дней. После проверки чека доступ продлится автоматически.</p>
+              </div>
+              <button className="x-btn" onClick={() => setPayPlan(null)}>✕</button>
+            </div>
+            <div className="note-box">
+              💳 Переведи <b>{fmt(payPlan.price)} с.</b> на карту платформы и вставь ссылку на чек
+              (или текст перевода). Парвиз подтвердит оплату — доступ включится.
+            </div>
+            <div className="field">
+              <label>Ссылка на чек</label>
+              <input value={receipt.url} onChange={(e) => setReceipt({ ...receipt, url: e.target.value })} placeholder="https://…" />
+            </div>
+            <div className="field">
+              <label>Текст перевода (если ссылки нет)</label>
+              <textarea rows={3} value={receipt.text} onChange={(e) => setReceipt({ ...receipt, text: e.target.value })} placeholder="Перевод 149 с. на карту 1234 **** 5678, 29.12.2026" />
+            </div>
+            <div className="field">
+              <label>Комментарий</label>
+              <input value={receipt.note} onChange={(e) => setReceipt({ ...receipt, note: e.target.value })} placeholder="оплатил с карты Дилноза" />
+            </div>
+            <div className="modal-actions">
+              <button className="btn-cancel" onClick={() => setPayPlan(null)}>Отмена</button>
+              <button className="btn-primary" disabled={busy} onClick={sendReceipt}>{busy ? 'Отправляю…' : 'Отправить чек'}</button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
+  )
+}
+
+
+/* ---------------- Категории магазина (этап 5, перенесённый 3.5) ---------------- */
+
+function SellerCategoriesPage(p: {
+  storeId: number
+  categories: Category[]
+  notify: (m: string) => void
+  onRefresh: () => void
+}) {
+  const [own, setOwn] = useState<store.StoreCategory[]>([])
+  const [loading, setLoading] = useState(true)
+  const [draft, setDraft] = useState<{ slug: string; name: string; icon: string; parentSlug: string; sort: number; isNew: boolean } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    setOwn(await store.loadMyStoreCategories(p.storeId))
+    setLoading(false)
+  }, [p.storeId])
+
+  useEffect(() => { load() }, [load])
+
+  const platform = p.categories.filter((c) => c.slug !== 'all')
+  const hiddenSlug = (slug: string) => own.find((o) => o.slug === slug && o.parentSlug === '')?.visible === false
+  const myCats = own.filter((o) => o.parentSlug !== '' || !platform.some((c) => c.slug === o.slug))
+
+  async function togglePlatform(slug: string, name: string) {
+    const hidden = hiddenSlug(slug)
+    const r = await store.hidePlatformCategory(slug, !hidden)
+    p.notify(r.ok ? `${hidden ? '👁 Категория «' + name + '» снова видна' : '🙈 Категория «' + name + '» скрыта у вашего магазина'}` : '⚠️ ' + (r.error || 'Не удалось'))
+    if (r.ok) load()
+  }
+
+  async function submit() {
+    if (!draft) return
+    if (!draft.slug.trim()) return setError('Адрес категории — латиницей, например «svet».')
+    if (draft.name.trim().length < 2) return setError('Название — минимум 2 символа.')
+    setBusy(true)
+    setError('')
+    const r = await store.saveStoreCategory({
+      slug: draft.slug, name: draft.name, icon: draft.icon,
+      parentSlug: draft.parentSlug || null, sort: draft.sort, visible: true,
+    })
+    setBusy(false)
+    if (!r.ok) return setError(r.error || 'Не удалось сохранить')
+    p.notify(`✅ Категория «${draft.name}» сохранена`)
+    setDraft(null)
+    load()
+    p.onRefresh()
+  }
+
+  async function remove(slug: string, name: string) {
+    if (!window.confirm(`Удалить свою категорию «${name}»?`)) return
+    const r = await store.deleteStoreCategory(slug)
+    p.notify(r.ok ? `🗑 «${name}» удалена` : '⚠️ ' + (r.error || 'Не удалось'))
+    if (r.ok) load()
+  }
+
+  return (
+    <div className="panel">
+      <div className="panel-head-row">
+        <div>
+          <h3>🧱 Категории магазина</h3>
+          <div className="panel-sub">
+            Платформенные категории можно скрыть у себя, а свои — добавить и разложить по подкатегориям.
+            Это видит только ваш магазин, каталог платформы не меняется.
+          </div>
+        </div>
+        <button
+          className="btn-add"
+          onClick={() => { setError(''); setDraft({ slug: '', name: '', icon: '🧱', parentSlug: '', sort: own.length + 1, isNew: true }) }}
+        >
+          ＋ Своя категория
+        </button>
+      </div>
+
+      <h4 style={{ margin: '6px 0 8px' }}>Категории платформы</h4>
+      <div className="cat-grid">
+        {platform.map((c) => {
+          const hidden = hiddenSlug(c.slug)
+          return (
+            <div className={`cat-chip-card ${hidden ? 'off' : ''}`} key={c.slug}>
+              <span className="cat-chip-ic">{c.icon}</span>
+              <b>{c.name}</b>
+              <button className={`toggle ${hidden ? '' : 'on'}`} onClick={() => togglePlatform(c.slug, c.name)} />
+              <small>{hidden ? 'скрыта у вас' : 'показывается'}</small>
+            </div>
+          )
+        })}
+      </div>
+
+      <h4 style={{ margin: '16px 0 8px' }}>Свои категории</h4>
+      {loading ? (
+        <div className="muted">Загружаю…</div>
+      ) : myCats.length === 0 ? (
+        <div className="empty-hint">Пока нет своих категорий — добавь, если нужна своя структура (например «Свет» → «Люстры»).</div>
+      ) : (
+        <div className="cat-list">
+          {myCats.map((c) => (
+            <div className={`cat-row ${c.parentSlug ? 'child' : ''}`} key={`${c.parentSlug}-${c.slug}`}>
+              <span className="cat-row-ic">{c.icon}</span>
+              <div className="cat-row-main">
+                <b>{c.name}</b>
+                <small>{c.slug}{c.parentSlug ? ` · внутри «${c.parentSlug}»` : ' · верхний уровень'}</small>
+              </div>
+              <button className="act-btn" onClick={() => setDraft({ slug: c.slug, name: c.name, icon: c.icon, parentSlug: c.parentSlug, sort: c.sort, isNew: false })}>✏️</button>
+              <button className="act-btn warn" onClick={() => remove(c.slug, c.name)}>🗑</button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {draft && (
+        <div className="modal-bg" onClick={(e) => e.target === e.currentTarget && setDraft(null)}>
+          <div className="modal sm">
+            <div className="modal-head">
+              <div>
+                <h2>{draft.isNew ? '＋ Своя категория' : '✏️ Категория магазина'}</h2>
+                <p>Видит только ваш магазин — покупателю она показывается внутри вашей страницы.</p>
+              </div>
+              <button className="x-btn" onClick={() => setDraft(null)}>✕</button>
+            </div>
+            <div className="form-grid">
+              <div className="field">
+                <label>Название *</label>
+                <input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="Свет" />
+              </div>
+              <div className="field">
+                <label>Иконка</label>
+                <input value={draft.icon} onChange={(e) => setDraft({ ...draft, icon: e.target.value })} placeholder="💡" />
+              </div>
+            </div>
+            <div className="field">
+              <label>Адрес (латиницей) *</label>
+              <input value={draft.slug} onChange={(e) => setDraft({ ...draft, slug: e.target.value })} disabled={!draft.isNew} placeholder="svet" lang="en" />
+            </div>
+            <div className="form-grid">
+              <div className="field">
+                <label>Родитель</label>
+                <select value={draft.parentSlug} onChange={(e) => setDraft({ ...draft, parentSlug: e.target.value })}>
+                  <option value="">— верхний уровень —</option>
+                  {myCats.filter((c) => c.slug !== draft.slug).map((c) => (
+                    <option key={c.slug} value={c.slug}>{c.icon} {c.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label>Порядок</label>
+                <input type="number" value={draft.sort} onChange={(e) => setDraft({ ...draft, sort: Number(e.target.value) })} />
+              </div>
+            </div>
+            {error && <div className="note-box" style={{ background: '#fef2f2', borderColor: '#fecaca', color: '#991b1b' }}>⚠️ {error}</div>}
+            <div className="modal-actions">
+              <button className="btn-cancel" onClick={() => setDraft(null)}>Отмена</button>
+              <button className="btn-primary" disabled={busy} onClick={submit}>{busy ? 'Сохраняю…' : 'Сохранить'}</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
   )
 }

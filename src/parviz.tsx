@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { AccessStatus, Category, DemoOrder, Product, Store } from './data'
-import { PLANS, fmt } from './data'
+import { fmt } from './data'
+import { fromDateDMY, toDateDMY } from './lib/mappers'
 import * as store from './store'
 import { PasswordInput, RecoveryScreen, ResetPasswordPanel, hasCirillic } from './auth-ui'
 
-type ParvizPage = 'dash' | 'stores' | 'applications' | 'payments' | 'receipts' | 'catalog' | 'settings'
+type ParvizPage = 'dash' | 'stores' | 'payments' | 'seller-payments' | 'catalog' | 'settings'
 
 interface ParvizProps {
   stores: Store[]
@@ -31,11 +32,10 @@ const ACCESS_LABELS: Record<AccessStatus, string> = {
 
 const PAGE_TITLES: Record<ParvizPage, { title: string; sub: string }> = {
   dash: { title: '👑 Админ Парвиз · Обзор платформы', sub: 'BozorTJ: все магазины, услуги, доступы и деньги платформы' },
-  stores: { title: '🏪 Магазины и услуги', sub: 'Все филиалы на платформе. Отсюда даёшь и отзываешь доступ к программе магазина' },
-  applications: { title: '🆕 Заявки на подключение', sub: 'Новые магазины и сервисы просят доступ — одобряй или отклоняй' },
-  payments: { title: '💳 Оплаты и подписки', sub: 'Магазины платят за пользование программой. Следи за сроками и продлевай доступы' },
-  receipts: { title: '🧾 Чеки и недоплаты', sub: 'Проверь чеки покупателей: подтверди оплату, прими недоплату или отклони чек' },
-  catalog: { title: '🧱 Каталог платформы', sub: 'Категории, которые видит покупатель в BozorTJ' },
+  stores: { title: '🏪 Магазины и услуги', sub: 'Все магазины, услуги и их филиалы. Отсюда даёшь, продлеваешь и отзываешь доступ' },
+  payments: { title: '💳 Оплаты и подписки', sub: 'Тарифы, которые видит продавец, и срок оплаты каждого магазина и филиала' },
+  'seller-payments': { title: '💳 Оплаты продавцов', sub: 'Чеки продавцов за тариф: подтвердить (продлит доступ) или отклонить. Здесь же — ручная выдача доступа' },
+  catalog: { title: '🧱 Каталог платформы', sub: 'Категории и подкатегории, которые видит покупатель: добавить, скрыть, переименовать, удалить' },
   settings: { title: '⚙️ Настройки платформы', sub: 'Как работает доступ магазинов и услуги на BozorTJ' },
 }
 
@@ -43,6 +43,11 @@ function fmtDateAdd(days: number): string {
   const d = new Date()
   d.setDate(d.getDate() + days)
   return d.toLocaleDateString('ru-RU')
+}
+
+/** `2027-09-30` → `30.09.2027` (дата из RPC). */
+function toDateDMYHuman(value: string): string {
+  return value ? toDateDMY(value) : '—'
 }
 
 function addDaysDMY(value: string, days: number): string {
@@ -193,9 +198,8 @@ export default function Parviz(props: ParvizProps) {
   const nav: { key: ParvizPage; icon: string; label: string; badge?: number }[] = [
     { key: 'dash', icon: '📊', label: 'Обзор' },
     { key: 'stores', icon: '🏪', label: 'Магазины и услуги', badge: pending.length + paused.length || undefined },
-    { key: 'applications', icon: '🆕', label: 'Заявки', badge: pending.length || undefined },
     { key: 'payments', icon: '💳', label: 'Оплаты и подписки' },
-    { key: 'receipts', icon: '🧾', label: 'Чеки и недоплаты' },
+    { key: 'seller-payments', icon: '🧾', label: 'Оплаты продавцов' },
     { key: 'catalog', icon: '🧱', label: 'Каталог' },
     { key: 'settings', icon: '⚙️', label: 'Настройки' },
   ]
@@ -313,7 +317,7 @@ export default function Parviz(props: ParvizProps) {
                     <span className={`pill access-${s.access}`}>{ACCESS_LABELS[s.access]}</span>
                     <button
                       className="act-btn gold"
-                      onClick={() => (s.access === 'pending' ? setPage('applications') : prolong(s))}
+                      onClick={() => setPage('stores')}
                     >
                       {s.access === 'pending' ? 'Рассмотреть' : 'Продлить 💳'}
                     </button>
@@ -353,16 +357,7 @@ export default function Parviz(props: ParvizProps) {
             onUpdateStore={props.onUpdateStore}
             onApproveTrial={approveWithTrial}
             onProlong={prolong}
-            onGoApplications={() => setPage('applications')}
-          />
-        )}
-
-        {page === 'applications' && (
-          <ApplicationsPage
-            stores={pending}
-            notify={props.notify}
-            onUpdateStore={props.onUpdateStore}
-            onApproveTrial={approveWithTrial}
+            onRefresh={props.onRefresh}
             onApprovePaid={approvePaid}
           />
         )}
@@ -371,41 +366,27 @@ export default function Parviz(props: ParvizProps) {
           <PaymentsPage
             stores={stores}
             notify={props.notify}
-            categories={categories}
-            onUpdateStore={props.onUpdateStore}
             onProlong={prolong}
-            onGoApplications={() => setPage('applications')}
+            onRefresh={props.onRefresh}
           />
         )}
 
-        {page === 'receipts' && (
-          <ReceiptsPage
+        {page === 'seller-payments' && (
+          <SellerPaymentsPage
+            stores={stores}
             notify={props.notify}
             onRefresh={props.onRefresh}
-            onReview={props.onReviewPayment}
           />
         )}
         {page === 'catalog' && (
-          <div className="panel">
-            <h3>🧱 Категории каталога BozorTJ</h3>
-            <div className="panel-sub">Выключи категорию — она сразу исчезнет из каталога покупателя. Включи — вернётся обратно.</div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(165px, 1fr))', gap: 10 }}>
-              {categories.filter((c) => c.slug !== 'all').map((c) => {
-                const on = c.active !== false
-                return (
-                  <div key={c.slug} className="plan-card" style={{ opacity: on ? 1 : 0.6 }}>
-                    <div style={{ fontSize: 30, marginBottom: 6 }}>{c.icon}</div>
-                    <h4>{c.name}</h4>
-                    <div className="muted" style={{ fontSize: 12, marginBottom: 10 }}>{countByCategory(c.slug)} товаров и услуг</div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <button className={`toggle ${on ? 'on' : ''}`} onClick={() => { props.onToggleCategory(c.slug); props.notify(`${c.icon} «${c.name}» ${on ? 'скрыта из каталога' : 'снова видна покупателям'}`) }} />
-                      <span style={{ fontSize: 12, fontWeight: 800, color: on ? '#166534' : '#64748b' }}>{on ? 'Видна' : 'Скрыта'}</span>
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          </div>
+          <CatalogPage
+            categories={categories}
+            products={products}
+            countByCategory={countByCategory}
+            notify={props.notify}
+            onToggleCategory={props.onToggleCategory}
+            onRefresh={props.onRefresh}
+          />
         )}
 
         {page === 'settings' && <ParvizSettings notify={props.notify} stores={stores} onResetLoginPassword={props.onResetLoginPassword} onAssignSeller={props.onAssignSeller} />}
@@ -423,10 +404,12 @@ function StoresPage(p: {
   onUpdateStore: (id: number, patch: Partial<Store>) => void
   onApproveTrial: (s: Store) => void
   onProlong: (s: Store) => void
-  onGoApplications: () => void
+  onRefresh: () => void
+  onApprovePaid: (s: Store) => void
 }) {
   const [typeF, setTypeF] = useState<'all' | Store['type']>('all')
   const [accessF, setAccessF] = useState<'all' | AccessStatus>('all')
+  const [card, setCard] = useState<Store | null>(null)
   const catName = (slug: string) => p.categories.find((c) => c.slug === slug)?.name || slug
   const filtered = p.stores.filter((s) =>
     (typeF === 'all' || s.type === typeF) &&
@@ -465,8 +448,12 @@ function StoresPage(p: {
               <tr key={s.id} style={{ opacity: s.access === 'blocked' ? 0.55 : 1 }}>
                 <td>
                   <div className="t-prod">
-                    <span className="store-ava" style={{ background: `${s.color}26` }}>{s.emoji}</span>
-                    <div>{s.name}<small>{s.owner} · {s.phone}</small></div>
+                    <span className="store-ava" style={{ background: `${s.color}26` }}>{s.parentId ? '🏬' : s.emoji}</span>
+                    <div>
+                      <button className="link-name" onClick={() => setCard(s)}>{s.name} </button>
+                      {s.parentId && <span className="tag-branch">филиал</span>}
+                      <small>{s.owner} · {s.phone}</small>
+                    </div>
                   </div>
                 </td>
                 <td>
@@ -484,10 +471,11 @@ function StoresPage(p: {
                 </td>
                 <td>
                   <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', maxWidth: 238 }}>
+                    <button className="act-btn" onClick={() => setCard(s)}>🪪 Карточка</button>
                     {s.access === 'pending' && (
                       <>
                         <button className="act-btn go" onClick={() => p.onApproveTrial(s)}>✅ Дать доступ</button>
-                        <button className="act-btn" onClick={p.onGoApplications}>Рассмотреть</button>
+                        <button className="act-btn gold" onClick={() => { p.onApprovePaid(s); p.onRefresh() }}>💰 С оплатой</button>
                       </>
                     )}
                     {(s.access === 'active' || s.access === 'trial') && (
@@ -510,223 +498,758 @@ function StoresPage(p: {
         </table>
       </div>
       <p className="hint" style={{ marginTop: 10 }}>Когда доступ на «Паузе» или «Заблокирован», товары магазина сразу исчезают из каталога покупателя BozorTJ — проверь в магазине.</p>
+
+      {card && (
+        <StoreCardModal
+          store={card}
+          all={p.stores}
+          notify={p.notify}
+          onClose={() => setCard(null)}
+          onUpdate={(patch) => { p.onUpdateStore(card.id, patch); setCard({ ...card, ...patch }); p.onRefresh() }}
+          onProlong={() => p.onProlong(card)}
+          onDone={() => { setCard(null); p.onRefresh() }}
+        />
+      )}
     </div>
   )
 }
 
-/* ---------------- Заявки ---------------- */
-
-function ApplicationsPage(p: {
-  stores: Store[]; notify: (m: string) => void
-  onUpdateStore: (id: number, patch: Partial<Store>) => void
-  onApproveTrial: (s: Store) => void
-  onApprovePaid: (s: Store) => void
+/* Карточка магазина: филиалы, тариф, комиссия, доступ, блокировка. */
+function StoreCardModal(p: {
+  store: Store
+  all: Store[]
+  notify: (m: string) => void
+  onClose: () => void
+  onUpdate: (patch: Partial<Store>) => void
+  onProlong: () => void
+  onDone: () => void
 }) {
+  const s = p.store
+  const [plans, setPlans] = useState<store.PlanRow[]>([])
+  const [form, setForm] = useState({
+    name: s.name, owner: s.owner, phone: s.phone, city: s.city, address: s.address,
+    commission: s.commission, plan: s.plan, paidUntil: fromDateDMY(s.paidUntil) || '', access: s.access,
+  })
+  const [grant, setGrant] = useState(false)
+  const [saved, setSaved] = useState(false)
+
+  useEffect(() => {
+    store.loadPlans().then((rows) => setPlans(rows))
+  }, [])
+
+  const head = s.parentId ? p.all.find((x) => x.id === s.parentId) : null
+  const branches = p.all.filter((x) => x.parentId === (s.parentId ?? s.id))
+
+  function save() {
+    p.onUpdate({
+      name: form.name, owner: form.owner, phone: form.phone, city: form.city, address: form.address,
+      commission: Number(form.commission), plan: form.plan,
+      paidUntil: form.paidUntil ? toDateDMY(form.paidUntil) : '—',
+      access: form.access as AccessStatus,
+    })
+    setSaved(true)
+    p.notify(`✅ «${form.name}» сохранён`)
+  }
+
+  return (
+    <div className="modal-bg" onClick={(e) => e.target === e.currentTarget && p.onClose()}>
+      <div className="modal">
+        <div className="modal-head">
+          <div>
+            <h2>{s.parentId ? '🏬' : s.emoji} {s.name} <span className={`pill access-${s.access}`} style={{ verticalAlign: 'middle', marginLeft: 6 }}>{ACCESS_LABELS[s.access]}</span></h2>
+            <p>
+              {s.parentId ? `Филиал магазина «${head?.name || '—'}»` : `Головной магазин · филиалов: ${branches.length}`}
+              {' · '}id {s.id} · на BozorTJ с {s.joined}
+            </p>
+          </div>
+          <button className="x-btn" onClick={p.onClose}>✕</button>
+        </div>
+
+        <div className="form-grid">
+          <div className="field">
+            <label>Название</label>
+            <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+          </div>
+          <div className="field">
+            <label>Владелец</label>
+            <input value={form.owner} onChange={(e) => setForm({ ...form, owner: e.target.value })} />
+          </div>
+          <div className="field">
+            <label>Телефон</label>
+            <input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+          </div>
+          <div className="field">
+            <label>Город</label>
+            <input value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
+          </div>
+          <div className="field">
+            <label>Комиссия платформы, %</label>
+            <input type="number" value={form.commission} onChange={(e) => setForm({ ...form, commission: Number(e.target.value) })} />
+          </div>
+          <div className="field">
+            <label>Тариф</label>
+            <select value={form.plan} onChange={(e) => setForm({ ...form, plan: e.target.value })}>
+              {plans.map((pl) => <option key={pl.code} value={pl.code}>{pl.name}</option>)}
+              {!plans.some((pl) => pl.code === form.plan) && <option value={form.plan}>{form.plan || '—'}</option>}
+            </select>
+          </div>
+          <div className="field">
+            <label>Оплачен до</label>
+            <input type="date" value={form.paidUntil} onChange={(e) => setForm({ ...form, paidUntil: e.target.value })} />
+          </div>
+          <div className="field">
+            <label>Доступ</label>
+            <select value={form.access} onChange={(e) => setForm({ ...form, access: e.target.value as AccessStatus })}>
+              <option value="active">Доступ активен</option>
+              <option value="trial">Пробный доступ</option>
+              <option value="pending">Ждёт одобрения</option>
+              <option value="paused">Пауза (не оплачено)</option>
+              <option value="blocked">Заблокирован</option>
+            </select>
+          </div>
+        </div>
+        <div className="field">
+          <label>Адрес</label>
+          <input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
+        </div>
+
+        <div className="stat-mini-row">
+          <div><span>Товаров</span><b>{s.id ? '—' : '—'}</b></div>
+          <div><span>Продажи / мес</span><b>{fmt(s.salesMonth)} с.</b></div>
+          <div><span>Доход платформы</span><b>{fmt(s.platformIncome)} с.</b></div>
+          <div><span>Последняя оплата</span><b>{s.lastPayment}</b></div>
+        </div>
+
+        {branches.length > 0 && (
+          <div className="store-card-branches">
+            <h4>🏬 Филиалы этой сети</h4>
+            {branches.map((b) => (
+              <div className="branch-mini" key={b.id}>
+                <span>🏬</span>
+                <div>
+                  <b>{b.name}</b>
+                  <small>{b.address || b.city || 'адрес не указан'} · 📞 {b.phone || '—'}</small>
+                </div>
+                <span className={`pill access-${b.access}`}>{ACCESS_LABELS[b.access]}</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="modal-actions" style={{ flexWrap: 'wrap', gap: 8 }}>
+          <button className="btn-cancel" onClick={p.onClose}>Закрыть</button>
+          <button className="act-btn go" onClick={() => { p.onProlong(); setSaved(true) }}>💳 Продлить на месяц</button>
+          <button className="act-btn" onClick={() => setGrant(true)}>📅 Выдать доступ</button>
+          <button
+            className="act-btn warn"
+            onClick={() => {
+              if (s.access === 'blocked') { p.onUpdate({ access: 'trial', paidUntil: toDateDMY(new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10)) }); p.notify('🔓 Магазин разблокирован — пробный доступ'); return }
+              if (window.confirm(`Заблокировать «${s.name}»? Магазин потеряет доступ, товары скроются.`)) {
+                p.onUpdate({ access: 'blocked' })
+                p.notify('⛔ Магазин заблокирован')
+              }
+            }}
+          >
+            {s.access === 'blocked' ? '🔓 Разблокировать' : '⛔ Заблокировать'}
+          </button>
+          <button className="btn-primary" onClick={save}>{saved ? '✓ Сохранено — ещё раз' : 'Сохранить'}</button>
+        </div>
+
+        {grant && (
+          <GrantAccessModal
+            stores={[s]}
+            plans={plans}
+            initial={s}
+            notify={p.notify}
+            onClose={() => setGrant(false)}
+            onDone={() => { setGrant(false); p.onDone() }}
+          />
+        )}
+      </div>
+    </div>
+  )
+}
+
+/* ---------------- Оплаты и подписки ---------------- */
+
+function PaymentsPage(p: {
+  stores: Store[]
+  notify: (m: string) => void
+  onProlong: (s: Store) => void
+  onRefresh: () => void
+}) {
+  const [plans, setPlans] = useState<store.PlanRow[]>([])
+  const [draft, setDraft] = useState<Record<string, store.PlanRow>>({})
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState('')
+  const [grant, setGrant] = useState<Store | 'new' | null>(null)
+  const [onlyOverdue, setOnlyOverdue] = useState(false)
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    const rows = await store.loadPlans()
+    setPlans(rows)
+    setDraft(Object.fromEntries(rows.map((r) => [r.code, { ...r, features: [...r.features], limits: { ...r.limits } }])))
+    setLoading(false)
+  }, [])
+
+  useEffect(() => { load() }, [load])
+
+  function patch(code: string, patchValue: Partial<store.PlanRow>) {
+    setDraft((prev) => ({ ...prev, [code]: { ...prev[code], ...patchValue } }))
+  }
+
+  async function save(code: string) {
+    const d = draft[code]
+    if (!d) return
+    setBusy(code)
+    const r = await store.adminSavePlan(d)
+    setBusy('')
+    p.notify(r.ok ? `✅ Тариф «${d.name}» сохранён — продавцы увидят новые условия` : '⚠️ ' + (r.error || 'Не удалось сохранить тариф'))
+    if (r.ok) { load(); p.onRefresh() }
+  }
+
+  const overdue = (s: Store) => {
+    const iso = fromDateDMY(s.paidUntil)
+    if (!iso) return false
+    return iso < new Date().toISOString().slice(0, 10) && (s.access === 'active' || s.access === 'trial')
+  }
+
+  const shown = p.stores.filter((s) => (onlyOverdue ? overdue(s) : true))
+  const heads = p.stores.filter((s) => !s.parentId)
+
   return (
     <>
       <div className="panel">
-        <h3>Как магазин получает доступ</h3>
-        <div className="panel-sub">1) Магазин или услуга подаёт заявку → 2) Ты проверяешь → 3) Даёшь пробный доступ или сразу платный тариф → 4) Магазин работает в своей панели, а ты получаешь подписку и комиссию</div>
-      </div>
-      {p.stores.length === 0 ? (
-        <div className="panel" style={{ textAlign: 'center', padding: '34px 16px' }}>
-          <div style={{ fontSize: 44 }}>🎉</div>
-          <h3 style={{ margin: '8px 0 4px' }}>Новых заявок нет</h3>
-          <p className="muted">Все магазины и услуги уже рассмотрены.</p>
-        </div>
-      ) : (
-        p.stores.map((s) => (
-          <div className="panel" key={s.id} style={{ display: 'flex', gap: 14, alignItems: 'flex-start', flexWrap: 'wrap' }}>
-            <span className="store-ava" style={{ background: `${s.color}26`, width: 54, height: 54, fontSize: 27 }}>{s.emoji}</span>
-            <div style={{ flex: 1, minWidth: 240 }}>
-              <b style={{ fontSize: 16 }}>{s.name}</b>{' '}
-              <span className={`pill ${s.type === 'shop' ? 'accepted' : 'delivering'}`}>{s.type === 'shop' ? '🏪 Магазин' : '🛎️ Услуга'}</span>{' '}
-              <span className="pill access-pending">Новая заявка · {s.joined}</span>
-              <div className="muted" style={{ marginTop: 5, fontSize: 12.5 }}>
-                📍 {s.city} · {s.address}<br />
-                👤 {s.owner} · 📞 {s.phone}<br />
-                Запрошен тариф: <b style={{ color: '#0f172a' }}>{s.plan} ({fmt(s.planPrice)} с.)</b> · комиссия платформы {s.commission}%
-              </div>
-            </div>
-            <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}>
-              <button className="act-btn go" style={{ padding: '9px 13px' }} onClick={() => p.onApproveTrial(s)}>✅ Пробный доступ 14 дней</button>
-              <button className="act-btn gold" style={{ padding: '9px 13px' }} onClick={() => p.onApprovePaid(s)}>💰 Сразу с оплатой {fmt(s.planPrice > 0 ? s.planPrice : 149)} с.</button>
-              <button className="act-btn warn" style={{ padding: '9px 13px' }} onClick={() => { if (window.confirm(`Отклонить заявку «${s.name}»?`)) { p.onUpdateStore(s.id, { access: 'blocked' }); p.notify(`❌ Заявка ${s.name} отклонена`) } }}>❌ Отклонить</button>
+        <div className="panel-head-row">
+          <div>
+            <h3>💳 Тарифы платформы</h3>
+            <div className="panel-sub">
+              Меняй цену, срок и условия — продавцы увидят их в разделе «Мой тариф» сразу.
+              Срок в днях используется при продлении доступа.
             </div>
           </div>
-        ))
+          <button className="btn-add" onClick={() => setGrant('new')}>＋ Выдать доступ вручную</button>
+        </div>
+
+        {loading ? (
+          <div className="muted" style={{ padding: '18px 0' }}>Загружаю тарифы…</div>
+        ) : (
+          <div className="plan-edit-grid">
+            {plans.map((plan) => {
+              const d = draft[plan.code] || plan
+              return (
+                <div className={`plan-edit-card ${plan.isTrial ? 'trial' : ''}`} key={plan.code}>
+                  <div className="pec-head">
+                    <span className="pec-code">{plan.code}</span>
+                    {plan.badge ? <span className="plan-badge">{plan.badge}</span> : null}
+                  </div>
+                  <div className="field">
+                    <label>Название</label>
+                    <input value={d.name} onChange={(e) => patch(plan.code, { name: e.target.value })} />
+                  </div>
+                  <div className="form-grid">
+                    <div className="field">
+                      <label>Цена, сомони</label>
+                      <input type="number" value={d.price} onChange={(e) => patch(plan.code, { price: Number(e.target.value) })} />
+                    </div>
+                    <div className="field">
+                      <label>Срок, дней</label>
+                      <input type="number" value={d.days} onChange={(e) => patch(plan.code, { days: Number(e.target.value) })} />
+                    </div>
+                  </div>
+                  <div className="field">
+                    <label>Подпись срока</label>
+                    <input value={d.period} onChange={(e) => patch(plan.code, { period: e.target.value })} placeholder="каждый месяц / 14 дней" />
+                  </div>
+                  <div className="form-grid">
+                    <div className="field">
+                      <label>Лимит товаров</label>
+                      <input type="number" value={d.limits.products} onChange={(e) => patch(plan.code, { limits: { ...d.limits, products: Number(e.target.value) } })} />
+                    </div>
+                    <div className="field">
+                      <label>Лимит филиалов</label>
+                      <input type="number" value={d.limits.branches} onChange={(e) => patch(plan.code, { limits: { ...d.limits, branches: Number(e.target.value) } })} />
+                    </div>
+                  </div>
+                  <div className="field">
+                    <label>Условия (по одной строке)</label>
+                    <textarea
+                      rows={3}
+                      value={d.features.join('\n')}
+                      onChange={(e) => patch(plan.code, { features: e.target.value.split('\n') })}
+                    />
+                  </div>
+                  <div className="field">
+                    <label>Плашка</label>
+                    <input value={d.badge} onChange={(e) => patch(plan.code, { badge: e.target.value })} placeholder="Выгодно / Лучший выбор" />
+                  </div>
+                  <button className="btn-primary" style={{ width: '100%' }} disabled={busy === plan.code} onClick={() => save(plan.code)}>
+                    {busy === plan.code ? 'Сохраняю…' : 'Сохранить тариф'}
+                  </button>
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </div>
+
+      <div className="panel">
+        <div className="panel-head-row">
+          <div>
+            <h3>🏪 Магазины, филиалы и сроки оплаты</h3>
+            <div className="panel-sub">
+              Всего {p.stores.length} ({heads.length} магазинов и {p.stores.length - heads.length} филиалов) ·
+              платных тарифов: {p.stores.filter((s) => s.planPrice > 0).length} ·
+              доход платформы: <b>{fmt(p.stores.reduce((sum, s) => sum + s.platformIncome, 0))} с.</b>
+            </div>
+          </div>
+          <button className={`chip-f ${onlyOverdue ? 'on' : ''}`} onClick={() => setOnlyOverdue((v) => !v)}>
+            ⏰ Только просроченные
+          </button>
+        </div>
+        <div style={{ overflowX: 'auto' }}>
+          <table className="tbl">
+            <thead><tr><th>Магазин / филиал</th><th>Тариф</th><th>Оплачен до</th><th>Последняя оплата</th><th>Сумма</th><th>Доступ</th><th>Действие</th></tr></thead>
+            <tbody>
+              {shown.map((s) => (
+                <tr key={s.id} style={{ opacity: s.access === 'blocked' ? 0.55 : 1 }}>
+                  <td>
+                    <div className="t-prod">
+                      <span className="store-ava" style={{ background: `${s.color}26` }}>{s.emoji}</span>
+                      <div>
+                        {s.parentId ? '🏬 ' : ''}{s.name}
+                        <small>{s.parentId ? 'филиал · ' : ''}{s.city}{s.owner ? ` · ${s.owner}` : ''}</small>
+                      </div>
+                    </div>
+                  </td>
+                  <td>{s.plan}<div className="muted">{s.planPrice > 0 ? `${fmt(s.planPrice)} с.` : 'бесплатно'}</div></td>
+                  <td>
+                    <b style={{ color: overdue(s) ? '#dc2626' : undefined }}>{s.paidUntil}</b>
+                    {overdue(s) && <div className="muted" style={{ color: '#dc2626', fontWeight: 700 }}>просрочено</div>}
+                  </td>
+                  <td className="muted">{s.lastPayment}</td>
+                  <td><b>{s.planPrice > 0 ? `${fmt(s.planPrice)} с.` : '—'}</b></td>
+                  <td><span className={`pill access-${s.access}`}>{ACCESS_LABELS[s.access]}</span></td>
+                  <td>
+                    <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                      <button className="act-btn go" onClick={() => setGrant(s)}>📅 Выдать доступ</button>
+                      <button className="act-btn" onClick={() => p.onProlong(s)}>💳 +30 дней</button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+              {shown.length === 0 && <tr><td colSpan={7} style={{ textAlign: 'center', color: '#64748b', padding: '24px 0' }}>Магазинов пока нет — их создают сами продавцы при регистрации.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+        <p className="hint" style={{ marginTop: 10 }}>
+          «Выдать доступ» ставит тариф и дату оплаты вручную и фиксирует это в истории оплат.
+          Если срок прошёл, магазин автоматически уходит в «Паузу» — товары скрываются из каталога.
+        </p>
+      </div>
+
+      {grant && (
+        <GrantAccessModal
+          stores={p.stores}
+          plans={plans}
+          initial={grant === 'new' ? null : grant}
+          onClose={() => setGrant(null)}
+          onDone={() => { setGrant(null); load(); p.onRefresh() }}
+          notify={p.notify}
+        />
       )}
     </>
   )
 }
 
-/* ---------------- Оплаты ---------------- */
-
-function PaymentsPage(p: {
-  stores: Store[]; categories: Category[]; notify: (m: string) => void
-  onUpdateStore: (id: number, patch: Partial<Store>) => void
-  onProlong: (s: Store) => void
-  onGoApplications: () => void
+/* Ручная выдача доступа: магазин → тариф → до какой даты. */
+function GrantAccessModal(p: {
+  stores: Store[]
+  plans: store.PlanRow[]
+  initial: Store | null
+  notify: (m: string) => void
+  onClose: () => void
+  onDone: () => void
 }) {
-  const catName = (slug: string) => p.categories.find((c) => c.slug === slug)?.name || slug
-  const paying = p.stores.filter((s) => s.planPrice > 0 && s.access !== 'pending')
-  return (
-    <>
-      <div className="plan-grid">
-        {PLANS.map((plan) => (
-          <div key={plan.id} className={`plan-card ${plan.badge ? 'popular' : ''}`}>
-            {plan.badge && <span className="plan-badge">{plan.badge}</span>}
-            <h4>{plan.name}</h4>
-            <div className="plan-price">{plan.price === 0 ? '0 с.' : `${fmt(plan.price)} с.`} <small>{plan.period}</small></div>
-            <ul>{plan.features.map((f) => <li key={f}>{f}</li>)}</ul>
-          </div>
-        ))}
-      </div>
+  const [storeId, setStoreId] = useState<number>(p.initial?.id ?? p.stores[0]?.id ?? 0)
+  const [planCode, setPlanCode] = useState<string>(p.initial?.plan || p.plans[1]?.code || p.plans[0]?.code || 'month')
+  const plan = p.plans.find((x) => x.code === planCode)
+  const today = new Date()
+  const plus = new Date(today.getTime() + (plan?.days ?? 30) * 86400000)
+  const [until, setUntil] = useState<string>(plus.toISOString().slice(0, 10))
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
 
-      <div className="panel">
-        <h3>💳 Подписки магазинов</h3>
-        <div className="panel-sub">Платных тарифов: {paying.length} · доход платформы за месяц: <b>{fmt(p.stores.reduce((sum, s) => sum + s.platformIncome, 0))} с.</b> (подписки + комиссии с продаж)</div>
-        <div style={{ overflowX: 'auto' }}>
-          <table className="tbl">
-            <thead><tr><th>Магазин / услуга</th><th>Тариф</th><th>Оплачен до</th><th>Последняя оплата</th><th>Доход платформы / мес</th><th>Доступ</th><th>Действие</th></tr></thead>
-            <tbody>
-              {p.stores.map((s) => (
-                <tr key={s.id} style={{ opacity: s.access === 'blocked' ? 0.55 : 1 }}>
-                  <td>
-                    <div className="t-prod">
-                      <span className="store-ava" style={{ background: `${s.color}26` }}>{s.emoji}</span>
-                      <div>{s.name}<small>{s.type === 'shop' ? '🏪 Магазин' : '🛎️ Услуга'} · {catName(s.mainCategory)} · {s.city}</small></div>
-                    </div>
-                  </td>
-                  <td>{s.plan}<div className="muted">{s.planPrice > 0 ? `${fmt(s.planPrice)} с. / период` : 'бесплатно'}</div></td>
-                  <td>
-                    <b style={{ color: s.access === 'paused' ? '#dc2626' : undefined }}>{s.paidUntil}</b>
-                    {s.access === 'paused' && <div className="muted" style={{ color: '#dc2626', fontWeight: 700 }}>просрочено!</div>}
-                  </td>
-                  <td className="muted">{s.lastPayment}</td>
-                  <td><b>{s.platformIncome > 0 ? `${fmt(s.platformIncome)} с.` : '—'}</b><div className="muted">комиссия {s.commission}%</div></td>
-                  <td><span className={`pill access-${s.access}`}>{ACCESS_LABELS[s.access]}</span></td>
-                  <td>
-                    {s.access === 'pending' ? (
-                      <button className="act-btn gold" onClick={p.onGoApplications}>Рассмотреть заявку</button>
-                    ) : s.access === 'blocked' ? (
-                      <span className="muted">заблокирован</span>
-                    ) : s.planPrice === 0 ? (
-                      <button className="act-btn go" onClick={() => {
-                        p.onUpdateStore(s.id, { plan: 'Месяц', planPrice: 149, access: 'active', paidUntil: fmtDateAdd(30), lastPayment: fmtDateAdd(0), platformIncome: s.platformIncome + 149 })
-                        p.notify(`💰 ${s.name} перешёл на платный тариф «Месяц» — 149 с.`)
-                      }}>💰 Перевести на платный</button>
-                    ) : (
-                      <button className="act-btn go" onClick={() => p.onProlong(s)}>💳 Продлить на месяц</button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+  async function submit() {
+    if (!storeId) return setError('Выбери магазин.')
+    setBusy(true)
+    const r = await store.adminGrantAccess(storeId, planCode, until, note)
+    setBusy(false)
+    if (!r.ok) return setError(r.error || 'Не удалось выдать доступ')
+    p.notify(`✅ Доступ выдан до ${toDateDMYHuman(until)}`)
+    p.onDone()
+  }
+
+  return (
+    <div className="modal-bg" onClick={(e) => e.target === e.currentTarget && p.onClose()}>
+      <div className="modal sm">
+        <div className="modal-head">
+          <div>
+            <h2>📅 Выдать доступ вручную</h2>
+            <p>Магазин → тариф → до какой даты. Запись попадёт в историю оплат продавцов.</p>
+          </div>
+          <button className="x-btn" onClick={p.onClose}>✕</button>
         </div>
-        <p className="hint" style={{ marginTop: 10 }}>Если магазин не оплатил вовремя — поставь доступ на паузу на вкладке «Магазины и услуги»: его товары скрываются из каталога BozorTJ автоматически.</p>
+
+        <div className="field">
+          <label>Магазин / филиал</label>
+          <select value={storeId} onChange={(e) => setStoreId(Number(e.target.value))}>
+            {p.stores.map((s) => (
+              <option key={s.id} value={s.id}>{s.parentId ? '🏬 ' : '🏪 '}{s.name}{s.city ? ` · ${s.city}` : ''}</option>
+            ))}
+          </select>
+        </div>
+        <div className="field">
+          <label>Тариф</label>
+          <select value={planCode} onChange={(e) => setPlanCode(e.target.value)}>
+            {p.plans.map((pl) => (
+              <option key={pl.code} value={pl.code}>{pl.name} · {pl.price > 0 ? `${fmt(pl.price)} с.` : 'бесплатно'} / {pl.days} дн.</option>
+            ))}
+          </select>
+        </div>
+        <div className="field">
+          <label>Доступ до</label>
+          <input type="date" value={until} onChange={(e) => setUntil(e.target.value)} />
+          <small style={{ color: '#94a3b8' }}>По умолчанию — срок тарифа ({plan?.days ?? 30} дней).</small>
+        </div>
+        <div className="field">
+          <label>Комментарий</label>
+          <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="оплата наличными / перевод на карту" />
+        </div>
+
+        {error && <div className="note-box" style={{ background: '#fef2f2', borderColor: '#fecaca', color: '#991b1b' }}>⚠️ {error}</div>}
+
+        <div className="modal-actions">
+          <button className="btn-cancel" onClick={p.onClose}>Отмена</button>
+          <button className="btn-primary" disabled={busy} onClick={submit}>{busy ? 'Выдаю…' : 'Выдать доступ'}</button>
+        </div>
       </div>
-    </>
+    </div>
   )
 }
 
-/* ---------------- Чеки и недоплаты ---------------- */
+/* ---------------- Оплаты продавцов (чеки за тариф) ---------------- */
 
-function ReceiptsPage(p: {
+function SellerPaymentsPage(p: {
+  stores: Store[]
   notify: (m: string) => void
   onRefresh: () => void
-  onReview: (id: number, action: 'approve' | 'reject' | 'wait', note: string) => void
 }) {
-  const [subs, setSubs] = useState<any[]>([])
+  const [rows, setRows] = useState<store.SellerPayment[]>([])
+  const [plans, setPlans] = useState<store.PlanRow[]>([])
   const [loading, setLoading] = useState(true)
-  const [filter, setFilter] = useState('all')
+  const [filter, setFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all')
   const [note, setNote] = useState<Record<number, string>>({})
+  const [grant, setGrant] = useState(false)
 
-  async function load() {
+  const load = useCallback(async () => {
     setLoading(true)
-    const r = await store.loadAllPayments()
-    setSubs(r)
+    const [list, planRows] = await Promise.all([store.loadSellerPayments(filter), store.loadPlans()])
+    setRows(list)
+    setPlans(planRows)
     setLoading(false)
+  }, [filter])
+
+  useEffect(() => { load() }, [load])
+
+  async function review(id: number, action: 'approve' | 'reject' | 'wait') {
+    const r = await store.adminReviewSellerPayment(id, action, note[id] || '')
+    if (!r.ok) {
+      p.notify('⚠️ ' + (r.error === 'already_reviewed' ? 'Этот чек уже проверен' : r.error || 'Не удалось'))
+      return
+    }
+    p.notify(action === 'approve'
+      ? `✅ Чек подтверждён — доступ продлён до ${toDateDMYHuman(r.paidUntil || '')}`
+      : action === 'reject' ? '❌ Чек отклонён' : '⏳ Чек вернулся в ожидание')
+    load()
+    p.onRefresh()
   }
 
-  useState(() => { load(); return undefined })
-
-  const filtered = filter === 'all' ? subs : subs.filter((s) => s.status === filter)
-
-  const stat = (status: string) => subs.filter((s) => s.status === status).length
+  const count = (s: string) => rows.filter((r) => r.status === s).length
 
   return (
     <>
       <div className="panel">
-        <h3>🧾 Чеки покупателей</h3>
-        <div className="panel-sub">
-          Покупатели оплачивают заказы банковскими переводами и присылают чеки.
-          Здесь ты проверяешь каждую оплату: подтверждаешь оплату, принимаешь недоплату или отклоняешь чек.
+        <div className="panel-head-row">
+          <div>
+            <h3>🧾 Чеки продавцов за тариф</h3>
+            <div className="panel-sub">
+              Продавец присылает чек из раздела «Мой тариф» → чек попадает сюда.
+              «Подтвердить» продлевает доступ на срок тарифа, «Отклонить» — с причиной.
+            </div>
+          </div>
+          <button className="btn-add" onClick={() => setGrant(true)}>＋ Выдать доступ вручную</button>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
-          <button className={`chip-f ${filter === 'all' ? 'on' : ''}`} onClick={() => setFilter('all')}>Все: {subs.length}</button>
-          <button className={`chip-f ${filter === 'pending' ? 'on' : ''}`} onClick={() => setFilter('pending')}>⏳ Ожидание: {stat('pending')}</button>
-          <button className={`chip-f ${filter === 'underpaid' ? 'on' : ''}`} onClick={() => setFilter('underpaid')}>⚠ Недоплата: {stat('underpaid')}</button>
-          <button className={`chip-f ${filter === 'approved' ? 'on' : ''}`} onClick={() => setFilter('approved')}>✓ Подтверждено: {stat('approved')}</button>
-          <button className={`chip-f ${filter === 'rejected' ? 'on' : ''}`} onClick={() => setFilter('rejected')}>❌ Отклонено: {stat('rejected')}</button>
+          <button className={`chip-f ${filter === 'all' ? 'on' : ''}`} onClick={() => setFilter('all')}>Все</button>
+          <button className={`chip-f ${filter === 'pending' ? 'on' : ''}`} onClick={() => setFilter('pending')}>⏳ Ждут проверки</button>
+          <button className={`chip-f ${filter === 'approved' ? 'on' : ''}`} onClick={() => setFilter('approved')}>✓ Подтверждённые</button>
+          <button className={`chip-f ${filter === 'rejected' ? 'on' : ''}`} onClick={() => setFilter('rejected')}>❌ Отклонённые</button>
           <button className="chip-f" onClick={load}>↻ Обновить</button>
+          <span style={{ fontSize: 12.5, color: '#64748b', fontWeight: 700, alignSelf: 'center' }}>
+            в очереди: {count('pending')}
+          </span>
         </div>
       </div>
 
       {loading ? (
         <div className="panel" style={{ textAlign: 'center' }}>Загружаю чеки…</div>
-      ) : filtered.length === 0 ? (
+      ) : rows.length === 0 ? (
         <div className="panel" style={{ textAlign: 'center', padding: '34px 16px' }}>
           <div style={{ fontSize: 44 }}>🧾</div>
           <h3 style={{ margin: '8px 0 4px' }}>Чеков пока нет</h3>
-          <p className="muted">После того как покупатель отправит чек, он появится здесь.</p>
+          <p className="muted">Как только продавец пришлёт чек за тариф, он появится здесь. Доступ можно выдать и вручную.</p>
         </div>
       ) : (
-        filtered.map((s) => (
-          <div className="panel" key={s.id}>
+        rows.map((r) => (
+          <div className="panel" key={r.id}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
               <div>
-                <b style={{ fontSize: 16 }}>Заказ № {s.order_number ?? s.order_id}</b>{' '}
-                <span className={`pill ${s.status === 'approved' ? 'paid' : s.status === 'underpaid' ? 'unpaid' : s.status === 'rejected' ? 'cancelled' : 'new'}`}>
-                  {s.status === 'approved' ? '✓ Подтверждено' : s.status === 'underpaid' ? '⚠ Недоплата' : s.status === 'rejected' ? '❌ Отклонено' : '⏳ Ожидание'}
+                <b style={{ fontSize: 16 }}>{r.storeName}</b>{' '}
+                <span className={`pill ${r.status === 'approved' ? 'paid' : r.status === 'rejected' ? 'cancelled' : 'new'}`}>
+                  {r.status === 'approved' ? '✓ Подтверждён' : r.status === 'rejected' ? '❌ Отклонён' : '⏳ Ждёт проверки'}
                 </span>
                 <div className="muted" style={{ marginTop: 5, fontSize: 12.5 }}>
-                  🏪 {s.store_name || '—'} · {s.provider_code} · {s.recipient_account ? 'счёт: ' + s.recipient_account : 'счёт не совпал'}
+                  Тариф <b>{r.planName}</b> · {r.days} дн. · чек от {r.createdAt} · оплачен до: {r.paidUntil}
                 </div>
+                {r.note && <div className="muted" style={{ fontSize: 12.5 }}>📝 {r.note}</div>}
               </div>
               <div style={{ textAlign: 'right' }}>
-                <div className="k">Внесено</div>
-                <b style={{ fontSize: 18 }}>{fmt(Number(s.amount_declared || 0))} с.</b>
-                <div className="k" style={{ marginTop: 4 }}>Ожидалось</div>
-                <b style={{ fontSize: 13, color: s.shortfall_amount > 0 ? '#dc2626' : undefined }}>{fmt(Number(s.expected_amount || 0))} с.</b>
-                {s.shortfall_amount > 0 && (
-                  <div style={{ color: '#dc2626', fontWeight: 700, fontSize: 12.5 }}>⚠ Недоплата: {fmt(s.shortfall_amount)} с.</div>
-                )}
-                {s.status_confirmed ? <div style={{ color: '#059669', fontSize: 12 }}>✓ статус перевода подтверждён</div> : <div style={{ color: '#dc2626', fontSize: 12 }}>⚠ статус не подтверждён</div>}
+                <div className="k">Сумма чека</div>
+                <b style={{ fontSize: 18 }}>{fmt(r.amount)} с.</b>
               </div>
             </div>
-            {s.ocr_text && (
-              <pre style={{ margin: '10px 0', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, padding: 10, fontSize: 11.5, whiteSpace: 'pre-wrap', maxHeight: 120, overflow: 'auto', color: '#475569' }}>
-                {String(s.ocr_text).slice(0, 400)}
-              </pre>
+
+            {r.receiptUrl ? (
+              <a className="receipt-link" href={r.receiptUrl} target="_blank" rel="noreferrer">🧾 Открыть чек</a>
+            ) : r.receiptText ? (
+              <pre className="receipt-pre">{r.receiptText.slice(0, 400)}</pre>
+            ) : (
+              <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>чек не приложен — доступ выдан вручную</div>
             )}
-            {s.status !== 'approved' && s.status !== 'rejected' && (
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+
+            {r.status === 'pending' && (
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 10 }}>
                 <input
                   style={{ flex: 1, minWidth: 180 }}
-                  placeholder="Комментарий (необязательно)"
-                  value={note[s.id] || ''}
-                  onChange={(e) => setNote({ ...note, [s.id]: e.target.value })}
+                  placeholder="Комментарий (причина отказа видна продавцу)"
+                  value={note[r.id] || ''}
+                  onChange={(e) => setNote({ ...note, [r.id]: e.target.value })}
                 />
-                <button className="act-btn go" onClick={() => { p.onReview(s.id, 'approve', note[s.id] || ''); p.notify('✅ Чек подтверждён, оплата принята'); load() }}>✅ Принять оплату</button>
-                <button className="act-btn gold" onClick={() => { p.onReview(s.id, 'wait', note[s.id] || ''); p.notify('⏳ Чек на дополнительной проверке'); load() }}>⏳ Проверить</button>
-                <button className="act-btn warn" onClick={() => { p.onReview(s.id, 'reject', note[s.id] || ''); p.notify('❌ Чек отклонён'); load() }}>❌ Отклонить</button>
+                <button className="act-btn go" onClick={() => review(r.id, 'approve')}>✅ Подтвердить и продлить</button>
+                <button className="act-btn warn" onClick={() => review(r.id, 'reject')}>❌ Отклонить</button>
               </div>
             )}
-            {s.review_note && <div className="muted" style={{ marginTop: 8, fontSize: 12.5 }}>📝 {s.review_note}</div>}
+            {r.reviewNote && <div className="muted" style={{ marginTop: 8, fontSize: 12.5 }}>📝 {r.reviewNote}</div>}
           </div>
         ))
+      )}
+
+      {grant && (
+        <GrantAccessModal
+          stores={p.stores}
+          plans={plans}
+          initial={null}
+          onClose={() => setGrant(false)}
+          onDone={() => { setGrant(false); load(); p.onRefresh() }}
+          notify={p.notify}
+        />
+      )}
+    </>
+  )
+}
+
+/* ---------------- Каталог платформы ---------------- */
+
+interface CategoryDraft {
+  slug: string
+  name: string
+  icon: string
+  parentSlug: string
+  sort: number
+  active: boolean
+  isNew: boolean
+}
+
+function CatalogPage(p: {
+  categories: Category[]
+  products: Product[]
+  countByCategory: (slug: string) => number
+  notify: (m: string) => void
+  onToggleCategory: (slug: string) => void
+  onRefresh: () => void
+}) {
+  const [draft, setDraft] = useState<CategoryDraft | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  const heads = p.categories
+    .filter((c) => c.slug !== 'all' && !c.parentSlug)
+    .sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0) || a.name.localeCompare(b.name))
+  const childrenOf = (slug: string) =>
+    p.categories.filter((c) => c.parentSlug === slug).sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0) || a.name.localeCompare(b.name))
+
+  function startNew(parentSlug = '') {
+    setError('')
+    setDraft({
+      slug: '', name: '', icon: parentSlug ? '📦' : '🧱', parentSlug,
+      sort: (parentSlug ? childrenOf(parentSlug).length : heads.length) + 1, active: true, isNew: true,
+    })
+  }
+
+  function startEdit(c: Category) {
+    setError('')
+    setDraft({
+      slug: c.slug, name: c.name, icon: c.icon || '🧱',
+      parentSlug: c.parentSlug || '', sort: c.sort ?? 0, active: c.active !== false, isNew: false,
+    })
+  }
+
+  async function submit() {
+    if (!draft) return
+    if (!draft.slug.trim()) return setError('Напиши адрес категории (латиницей): например, smartfony.')
+    if (draft.name.trim().length < 2) return setError('Название — минимум 2 символа.')
+    setBusy(true)
+    setError('')
+    const r = await store.adminSaveCategory({
+      slug: draft.slug, name: draft.name, icon: draft.icon,
+      parentSlug: draft.parentSlug || null, sort: draft.sort, active: draft.active,
+    })
+    setBusy(false)
+    if (!r.ok) return setError(r.error || 'Не удалось сохранить категорию')
+    p.notify(draft.isNew ? `✅ Категория «${draft.name}» добавлена` : `✅ Категория «${draft.name}» обновлена`)
+    setDraft(null)
+    p.onRefresh()
+  }
+
+  async function remove(c: Category) {
+    if (!window.confirm(`Удалить категорию «${c.name}»? Товары в ней должны отсутствовать.`)) return
+    const r = await store.adminDeleteCategory(c.slug)
+    p.notify(r.ok ? `🗑 Категория «${c.name}» удалена` : '⚠️ ' + (r.error || 'Не удалось удалить'))
+    if (r.ok) p.onRefresh()
+  }
+
+  function Row({ c, child }: { c: Category; child?: boolean }) {
+    const on = c.active !== false
+    return (
+      <div className={`cat-row ${child ? 'child' : ''} ${on ? '' : 'off'}`}>
+        <span className="cat-row-ic">{c.icon || '🧱'}</span>
+        <div className="cat-row-main">
+          <b>{c.name}</b>
+          <small>{c.slug} · {p.countByCategory(c.slug)} товаров · порядок {c.sort ?? 0}</small>
+        </div>
+        <button
+          className={`toggle ${on ? 'on' : ''}`}
+          title={on ? 'Скрыть из каталога' : 'Показать в каталоге'}
+          onClick={() => { p.onToggleCategory(c.slug); p.notify(`${c.icon} «${c.name}» ${on ? 'скрыта из каталога' : 'снова видна покупателям'}`) }}
+        />
+        {!child && <button className="act-btn" onClick={() => startNew(c.slug)}>＋ Подкатегория</button>}
+        <button className="act-btn" onClick={() => startEdit(c)}>✏️ Изменить</button>
+        <button className="act-btn warn" onClick={() => remove(c)}>🗑</button>
+      </div>
+    )
+  }
+
+  return (
+    <>
+      <div className="panel">
+        <div className="panel-head-row">
+          <div>
+            <h3>🧱 Дерево каталога</h3>
+            <div className="panel-sub">
+              Категории и подкатегории покупателя. Скрытая категория не показывается в каталоге,
+              удалить можно только пустую (без товаров и подкатегорий).
+            </div>
+          </div>
+          <button className="btn-add" onClick={() => startNew('')}>＋ Добавить категорию</button>
+        </div>
+
+        {heads.length === 0 && <div className="empty-hint">Категорий нет — добавь первую.</div>}
+
+        {heads.map((c) => (
+          <div className="cat-group" key={c.slug}>
+            <Row c={c} />
+            {childrenOf(c.slug).map((ch) => <Row key={ch.slug} c={ch} child />)}
+          </div>
+        ))}
+      </div>
+
+      {draft && (
+        <div className="modal-bg" onClick={(e) => e.target === e.currentTarget && setDraft(null)}>
+          <div className="modal sm">
+            <div className="modal-head">
+              <div>
+                <h2>{draft.isNew ? '＋ Новая категория' : '✏️ Категория'}</h2>
+                <p>Категория сразу появляется у покупателя и у продавцов в форме товара.</p>
+              </div>
+              <button className="x-btn" onClick={() => setDraft(null)}>✕</button>
+            </div>
+
+            <div className="form-grid">
+              <div className="field">
+                <label>Название *</label>
+                <input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="Смартфоны" />
+              </div>
+              <div className="field">
+                <label>Иконка</label>
+                <input value={draft.icon} onChange={(e) => setDraft({ ...draft, icon: e.target.value })} placeholder="📱" />
+              </div>
+            </div>
+            <div className="field">
+              <label>Адрес (латиницей) *</label>
+              <input
+                value={draft.slug}
+                onChange={(e) => setDraft({ ...draft, slug: e.target.value })}
+                disabled={!draft.isNew}
+                placeholder="smartfony"
+                lang="en"
+                autoCapitalize="none"
+              />
+              {!draft.isNew && <small style={{ color: '#94a3b8' }}>Адрес не меняется — иначе потеряются товары.</small>}
+            </div>
+            <div className="form-grid">
+              <div className="field">
+                <label>Родительская категория</label>
+                <select value={draft.parentSlug} onChange={(e) => setDraft({ ...draft, parentSlug: e.target.value })}>
+                  <option value="">— верхний уровень —</option>
+                  {heads.filter((h) => h.slug !== draft.slug).map((h) => (
+                    <option key={h.slug} value={h.slug}>{h.icon} {h.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label>Порядок</label>
+                <input type="number" value={draft.sort} onChange={(e) => setDraft({ ...draft, sort: Number(e.target.value) })} />
+              </div>
+            </div>
+            <div className="flags-row" style={{ border: 'none', padding: 0 }}>
+              <div>
+                <b>Показывать покупателям</b>
+                <small>Скрытая категория остаётся в панели, но не видна в каталоге</small>
+              </div>
+              <button className={`toggle ${draft.active ? 'on' : ''}`} onClick={() => setDraft({ ...draft, active: !draft.active })} />
+            </div>
+
+            {error && <div className="note-box" style={{ background: '#fef2f2', borderColor: '#fecaca', color: '#991b1b' }}>⚠️ {error}</div>}
+
+            <div className="modal-actions">
+              <button className="btn-cancel" onClick={() => setDraft(null)}>Отмена</button>
+              <button className="btn-primary" disabled={busy} onClick={submit}>{busy ? 'Сохраняю…' : 'Сохранить'}</button>
+            </div>
+          </div>
+        </div>
       )}
     </>
   )

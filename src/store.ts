@@ -6,7 +6,7 @@
 
 import { supabase, rpc, rpcResult, select, invokeFunction, isOnline, PASSWORD_RECOVERY_LINK, AUTH_LINK_ERROR } from './lib/supabase'
 import { authErrorMessage, displayLogin, loginToEmail, normalizeLogin, normalizePhone } from './lib/login'
-import { mapRows, toCategory, toDateTimeHuman, toOrder, toPlan, toProduct, toPromo, toStore, toZone } from './lib/mappers'
+import { fromDateDMY, mapRows, toCategory, toDateTimeHuman, toOrder, toPlan, toProduct, toPromo, toStore, toZone } from './lib/mappers'
 import type { Category, DemoOrder, Promo, Product, Store, Zone } from './data'
 
 export type { Category, DemoOrder, Promo, Product, Store, Zone }
@@ -38,7 +38,7 @@ function save(key: string, value: unknown) {
 }
 
 // ============ Демо-данные (как в data.ts, но без SEED_* export) ============
-import { CATEGORIES, SEED_ORDERS, SEED_PRODUCTS, SEED_PROMOS, SEED_STORES, SEED_ZONES } from './data'
+import { CATEGORIES, PLANS, SEED_ORDERS, SEED_PRODUCTS, SEED_PROMOS, SEED_STORES, SEED_ZONES } from './data'
 
 export interface CartState {
   cart: Record<number, number>
@@ -975,6 +975,317 @@ export async function loginParviz(identifier: string, password: string): Promise
 
 export async function logoutParviz(): Promise<void> {
   if (LIVE && supabase) await supabase.auth.signOut()
+}
+
+// ============ Этап 5: админка Парвиза ============
+
+/** Тариф платформы целиком: цена, срок, лимиты, условия (редактируется в админке). */
+export interface PlanRow {
+  code: string
+  name: string
+  price: number
+  period: string
+  days: number
+  isTrial: boolean
+  badge: string
+  sort: number
+  active: boolean
+  features: string[]
+  limits: { products: number; branches: number }
+}
+
+export async function loadPlans(): Promise<PlanRow[]> {
+  if (!(LIVE && supabase)) {
+    return PLANS.map((p) => ({
+      code: p.id,
+      name: p.name,
+      price: p.price,
+      period: p.period,
+      days: p.id === 'trial' ? 14 : p.id === 'quarter' ? 90 : p.id === 'year' ? 365 : 30,
+      isTrial: p.id === 'trial',
+      badge: p.badge || '',
+      sort: 0,
+      active: true,
+      features: p.features,
+      limits: { products: 500, branches: 2 },
+    }))
+  }
+  const rows = await select<Record<string, unknown>>('subscription_plans', '*')
+  return mapRows(rows, (row) => {
+    const limits = (row.limits && typeof row.limits === 'object' ? row.limits : {}) as Record<string, unknown>
+    const features = Array.isArray(row.features) ? row.features.map((f) => String(f)) : []
+    return {
+      code: String(row.code ?? ''),
+      name: String(row.name ?? ''),
+      price: Number(row.price ?? 0),
+      period: String(row.period ?? ''),
+      days: Number(row.days ?? 30),
+      isTrial: Boolean(row.is_trial),
+      badge: String(row.badge ?? ''),
+      sort: Number(row.sort ?? 0),
+      active: row.active === undefined ? true : Boolean(row.active),
+      features,
+      limits: { products: Number(limits.products ?? 0), branches: Number(limits.branches ?? 0) },
+    }
+  }).sort((a, b) => (a.sort || a.price) - (b.sort || b.price))
+}
+
+/** Сохранить тариф (панель Парвиза): цена, срок, лимиты, условия. */
+export async function adminSavePlan(plan: PlanRow): Promise<{ ok: boolean; error?: string }> {
+  if (!(LIVE && supabase)) return { ok: true }
+  const r = await rpc<{ ok?: boolean; error?: string }>('admin_save_plan', {
+    p_code: plan.code,
+    p_name: plan.name,
+    p_price: plan.price,
+    p_period: plan.period,
+    p_days: plan.days,
+    p_features: plan.features,
+    p_limits: plan.limits,
+    p_badge: plan.badge,
+    p_sort: plan.sort,
+  })
+  if (r?.ok) return { ok: true }
+  return { ok: false, error: r?.error || 'plan_save_failed' }
+}
+
+/** Чек продавца за тариф — строка очереди «💳 Оплаты продавцов». */
+export interface SellerPayment {
+  id: number
+  storeId: number
+  storeName: string
+  planCode: string
+  planName: string
+  amount: number
+  days: number
+  status: 'pending' | 'approved' | 'rejected'
+  receiptUrl: string
+  receiptText: string
+  note: string
+  reviewNote: string
+  createdAt: string
+  paidUntil: string
+  access: string
+}
+
+export async function loadSellerPayments(status = 'all'): Promise<SellerPayment[]> {
+  if (!(LIVE && supabase)) return []
+  const rows = await rpc<unknown>('admin_seller_payments', { p_status: status })
+  return mapRows(rows, (row) => ({
+    id: Number(row.id ?? 0),
+    storeId: Number(row.store_id ?? 0),
+    storeName: String(row.store_name ?? ''),
+    planCode: String(row.plan_code ?? ''),
+    planName: String(row.plan_name ?? ''),
+    amount: Number(row.amount ?? 0),
+    days: Number(row.days ?? 0),
+    status: String(row.status ?? 'pending') as SellerPayment['status'],
+    receiptUrl: String(row.receipt_url ?? ''),
+    receiptText: String(row.receipt_text ?? ''),
+    note: String(row.note ?? ''),
+    reviewNote: String(row.review_note ?? ''),
+    createdAt: toDateTimeHuman(row.created_at as string),
+    paidUntil: toDateDMYHuman(row.paid_until),
+    access: String(row.access_status ?? ''),
+  }))
+}
+
+function toDateDMYHuman(value: unknown): string {
+  return value ? fromDateDMY(value) || '—' : '—'
+}
+
+/** Подтвердить (продлевает paid_until) или отклонить чек продавца. */
+export async function adminReviewSellerPayment(
+  id: number,
+  action: 'approve' | 'reject' | 'wait',
+  note = '',
+): Promise<{ ok: boolean; error?: string; paidUntil?: string }> {
+  if (!(LIVE && supabase)) return { ok: true }
+  const r = await rpc<{ ok?: boolean; error?: string; paid_until?: string }>('admin_review_seller_payment', {
+    p_payment_id: id,
+    p_action: action,
+    p_note: note,
+  })
+  if (r?.ok) return { ok: true, paidUntil: r.paid_until }
+  return { ok: false, error: r?.error || 'review_failed' }
+}
+
+/** Продавец присылает чек за тариф → попадает в очередь «Оплаты продавцов». */
+export async function submitSellerPayment(input: {
+  storeId: number
+  planCode: string
+  amount: number
+  days: number
+  receiptUrl?: string
+  receiptText?: string
+  note?: string
+}): Promise<{ ok: boolean; error?: string }> {
+  if (!(LIVE && supabase)) return { ok: true }
+  const { error } = await supabase.from('seller_payments').insert({
+    store_id: input.storeId,
+    plan_code: input.planCode,
+    amount: Math.max(0, input.amount),
+    days: Math.max(1, input.days),
+    receipt_url: input.receiptUrl || '',
+    receipt_text: input.receiptText || '',
+    note: input.note || '',
+    status: 'pending',
+  })
+  if (error) {
+    console.warn('insert error', 'seller_payments', error)
+    return { ok: false, error: 'Не удалось отправить чек. Попробуй ещё раз.' }
+  }
+  return { ok: true }
+}
+
+/** Мои чеки за тариф (история для продавца). */
+export async function loadMySellerPayments(storeId: number): Promise<SellerPayment[]> {
+  if (!(LIVE && supabase)) return []
+  const { data } = await supabase.from('seller_payments').select('*').eq('store_id', storeId).order('id', { ascending: false })
+  return mapRows((data ?? []) as unknown, (row) => ({
+    id: Number(row.id ?? 0),
+    storeId: Number(row.store_id ?? 0),
+    storeName: '',
+    planCode: String(row.plan_code ?? ''),
+    planName: String(row.plan_code ?? ''),
+    amount: Number(row.amount ?? 0),
+    days: Number(row.days ?? 0),
+    status: String(row.status ?? 'pending') as SellerPayment['status'],
+    receiptUrl: String(row.receipt_url ?? ''),
+    receiptText: String(row.receipt_text ?? ''),
+    note: String(row.note ?? ''),
+    reviewNote: String(row.review_note ?? ''),
+    createdAt: toDateTimeHuman(row.created_at as string),
+    paidUntil: '',
+    access: '',
+  }))
+}
+
+/** Ручная выдача доступа: магазин → тариф → до какой даты. */
+export async function adminGrantAccess(
+  storeId: number,
+  planCode: string,
+  until: string,
+  note = '',
+): Promise<{ ok: boolean; error?: string }> {
+  if (!(LIVE && supabase)) return { ok: true }
+  const r = await rpc<{ ok?: boolean; error?: string }>('admin_grant_access', {
+    p_store_id: storeId,
+    p_plan_code: planCode,
+    p_until: fromDateDMY(until),
+    p_note: note,
+  })
+  if (r?.ok) return { ok: true }
+  return { ok: false, error: r?.error || 'grant_failed' }
+}
+
+/** Автопауза: просроченные магазины уходят в «Паузу». Возвращает, сколько закрыто. */
+export async function runStoreAutopause(): Promise<number> {
+  if (!(LIVE && supabase)) return 0
+  const r = await rpc<number>('run_store_autopause')
+  return Number(r ?? 0)
+}
+
+/** Каталог платформы: добавить/изменить категорию или подкатегорию. */
+export async function adminSaveCategory(input: {
+  slug: string
+  name: string
+  icon?: string
+  parentSlug?: string | null
+  sort?: number
+  active?: boolean
+}): Promise<{ ok: boolean; error?: string }> {
+  if (!(LIVE && supabase)) return { ok: true }
+  const r = await rpc<{ ok?: boolean; error?: string }>('admin_save_category', {
+    p_slug: input.slug,
+    p_name: input.name,
+    p_icon: input.icon || '🧱',
+    p_parent_slug: input.parentSlug || null,
+    p_sort: input.sort ?? 0,
+    p_active: input.active ?? true,
+  })
+  if (r?.ok) return { ok: true }
+  return { ok: false, error: categoryErrorText(r?.error) }
+}
+
+export async function adminDeleteCategory(slug: string): Promise<{ ok: boolean; error?: string }> {
+  if (!(LIVE && supabase)) return { ok: true }
+  const r = await rpc<{ ok?: boolean; error?: string; products?: number; children?: number }>('admin_delete_category', {
+    p_slug: slug,
+  })
+  if (r?.ok) return { ok: true }
+  if (r?.error === 'category_in_use') return { ok: false, error: `В категории ${r.products} товаров — сначала перенеси их.` }
+  if (r?.error === 'has_subcategories') return { ok: false, error: `Внутри ${r.children} подкатегорий — сначала удали их.` }
+  return { ok: false, error: categoryErrorText(r?.error) }
+}
+
+function categoryErrorText(code?: string): string {
+  if (!code) return 'Не удалось сохранить категорию.'
+  if (code === 'bad_slug') return 'Адрес категории — латиницей: a-z, 0-9, дефис (от 2 символов).'
+  if (code === 'bad_name') return 'Название категории — минимум 2 символа.'
+  if (code === 'self_parent') return 'Категория не может быть родителем сама себе.'
+  if (code === 'parent_not_found') return 'Такой родительской категории нет.'
+  if (code === 'forbidden') return 'Это может делать только Парвиз.'
+  if (code === 'no_store') return 'Категории магазина доступны продавцу.'
+  return code
+}
+
+/** Свои категории магазина (этап 5, перенесённый 3.5). */
+export interface StoreCategory {
+  slug: string
+  name: string
+  icon: string
+  parentSlug: string
+  sort: number
+  visible: boolean
+}
+
+export async function loadMyStoreCategories(storeId: number): Promise<StoreCategory[]> {
+  if (!(LIVE && supabase)) return []
+  const { data } = await supabase.from('store_categories').select('*').eq('store_id', storeId)
+  const rows = (data ?? []) as Record<string, unknown>[]
+  return mapRows(rows, (row) => ({
+    slug: String(row.slug ?? ''),
+    name: String(row.name ?? ''),
+    icon: String(row.icon ?? '🧱'),
+    parentSlug: String(row.parent_slug ?? ''),
+    sort: Number(row.sort ?? 0),
+    visible: row.visible === undefined ? true : Boolean(row.visible),
+  }))
+}
+
+export async function saveStoreCategory(input: {
+  slug: string
+  name: string
+  icon?: string
+  parentSlug?: string | null
+  sort?: number
+  visible?: boolean
+}): Promise<{ ok: boolean; error?: string }> {
+  if (!(LIVE && supabase)) return { ok: true }
+  const r = await rpc<{ ok?: boolean; error?: string }>('seller_save_category', {
+    p_slug: input.slug,
+    p_name: input.name,
+    p_icon: input.icon || '🧱',
+    p_parent_slug: input.parentSlug || null,
+    p_sort: input.sort ?? 0,
+    p_visible: input.visible ?? true,
+  })
+  if (r?.ok) return { ok: true }
+  return { ok: false, error: categoryErrorText(r?.error) }
+}
+
+export async function deleteStoreCategory(slug: string): Promise<{ ok: boolean; error?: string }> {
+  if (!(LIVE && supabase)) return { ok: true }
+  const r = await rpc<{ ok?: boolean; error?: string }>('seller_delete_category', { p_slug: slug })
+  if (r?.ok) return { ok: true }
+  return { ok: false, error: categoryErrorText(r?.error) }
+}
+
+export async function hidePlatformCategory(slug: string, hidden = true): Promise<{ ok: boolean; error?: string }> {
+  if (!(LIVE && supabase)) return { ok: true }
+  const r = await rpc<{ ok?: boolean; error?: string }>('seller_hide_category', { p_slug: slug, p_hidden: hidden })
+  if (r?.ok) return { ok: true }
+  return { ok: false, error: categoryErrorText(r?.error) }
 }
 
 export async function adminUpdateStore(id: number, patch: Partial<Store>): Promise<void> {

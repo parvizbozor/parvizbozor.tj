@@ -31,6 +31,7 @@ import {
   settlements,
 } from '../src/lib/locations.ts'
 import {
+  fromDateDMY,
   mapRows,
   toCategory,
   toDateDMY,
@@ -1007,7 +1008,7 @@ console.log('\n12. Этап 3 — программа продавца: фили�
   check('товар: фото загружается на сервер', /onUploadPhoto\(file\)/.test(adminTs))
   check('товар: остаток подставляется при правке', /initialStock/.test(adminTs))
   check('тариф: показан остаток дней', /осталось \$\{daysLeft\} дн/.test(adminTs) || /осталось/.test(adminTs))
-  check('тариф: карточки тарифов платформы', /PLAN_CARDS/.test(adminTs) && /149/.test(adminTs) && /1490/.test(adminTs))
+  check('тариф: карточки тарифов берутся из базы', /store\.loadPlans\(\)/.test(adminTs) && /tariff-card/.test(adminTs))
 
   const sellerTs = readFileSync(new URL('../src/seller-main.tsx', import.meta.url), 'utf8')
   check('продавец: грузится только своя сеть', /store\.loadMyChain\(\)/.test(sellerTs) && !/store\.loadStores\(\)/.test(sellerTs))
@@ -1110,6 +1111,86 @@ console.log('\n13. Этап 4 — «есть в филиалах», заказ �
   check('стили: шторка выбора филиала', /\.branch-choice\b/.test(css13) && /\.branch-choices/.test(css13))
   check('стили: фильтр «есть здесь»', /\.only-here-chip/.test(css13))
   check('стили: тёмная тема для филиалов', (css13.match(/:root\[data-theme="dark"\] \.branch/g) || []).length >= 3)
+}
+
+// ============ 14. Этап 5: админка Парвиза ============
+
+console.log('\n14. Этап 5 — тарифы, оплаты продавцов, каталог, автопауза')
+{
+  // 14.1 Миграция 019.
+  const m019 = readFileSync(new URL('../supabase/migrations/019_admin_platform.sql', import.meta.url), 'utf8')
+  check('019: у тарифа появились срок, лимиты и условия', /add column if not exists days integer/.test(m019) && /features jsonb/.test(m019) && /limits jsonb/.test(m019))
+  check('019: тариф сохраняется из админки', /create or replace function public\.admin_save_plan/i.test(m019) && /on conflict \(code\) do update/i.test(m019))
+  check('019: менять тариф может только владелец', /admin_save_plan[\s\S]{0,1600}is_super_admin\(\)/.test(m019))
+  check('019: таблица чеков продавцов', /create table if not exists public\.seller_payments/i.test(m019))
+  check('019: очередь чеков для админки', /create or replace function public\.admin_seller_payments/i.test(m019))
+  check('019: подтверждение продлевает доступ', /admin_review_seller_payment[\s\S]{0,2000}paid_until = v_until/.test(m019) && /access_status = 'active'/.test(m019))
+  check('019: отклонение с причиной', /status = 'rejected', review_note = coalesce\(p_note/.test(m019))
+  check('019: повторно чек не подтвердить', /already_reviewed/.test(m019))
+  check('019: ручная выдача доступа', /create or replace function public\.admin_grant_access/i.test(m019) && /p_until date/.test(m019))
+  check('019: ручная выдача пишется в историю', /insert into public\.seller_payments[\s\S]{0,300}'approved'/.test(m019))
+  check('019: автопауза просроченным', /create or replace function public\.run_store_autopause/i.test(m019) && /paid_until < current_date/.test(m019))
+  check('019: автопауза по расписанию pg_cron', /cron\.schedule\('bozortj_store_autopause'/.test(m019))
+  check('019: категорию можно добавить и изменить', /create or replace function public\.admin_save_category/i.test(m019))
+  check('019: удаление категории с товарами запрещено', /category_in_use/.test(m019))
+  check('019: и с подкатегориями тоже', /has_subcategories/.test(m019))
+  check('019: свои категории магазина', /create or replace function public\.seller_save_category/i.test(m019) && /my_store_id\(\)/.test(m019))
+  check('019: продавец скрывает платформенную категорию только у себя', /create or replace function public\.seller_hide_category/i.test(m019) && /store_id, slug/.test(m019))
+  check('019: чеки читают своя сеть и владелец', /seller_payments read[\s\S]{0,220}in_my_chain\(store_id\)/.test(m019))
+
+  // 14.2 Слой данных.
+  const storeSrc = readFileSync(new URL('../src/store.ts', import.meta.url), 'utf8')
+  check('store: тарифы читаются целиком', /export async function loadPlans/.test(storeSrc) && /select<Record<string, unknown>>\('subscription_plans'/.test(storeSrc))
+  check('store: тариф сохраняется через RPC', /adminSavePlan[\s\S]{0,400}'admin_save_plan'/.test(storeSrc))
+  check('store: очередь чеков продавцов', /loadSellerPayments[\s\S]{0,300}'admin_seller_payments'/.test(storeSrc))
+  check('store: подтверждение чека', /adminReviewSellerPayment[\s\S]{0,400}'admin_review_seller_payment'/.test(storeSrc))
+  check('store: ручная выдача доступа', /adminGrantAccess[\s\S]{0,400}'admin_grant_access'/.test(storeSrc))
+  check('store: автопауза вызывается из клиента', /runStoreAutopause[\s\S]{0,200}'run_store_autopause'/.test(storeSrc))
+  check('store: категория платформы сохраняется', /adminSaveCategory[\s\S]{0,400}'admin_save_category'/.test(storeSrc))
+  check('store: удаление категории объясняет причину', /category_in_use/.test(storeSrc) && /В категории \$\{r\.products\} товаров/.test(storeSrc))
+  check('store: свои категории магазина', /loadMyStoreCategories\(storeId: number\)/.test(storeSrc) && /saveStoreCategory/.test(storeSrc) && /deleteStoreCategory/.test(storeSrc))
+  check('store: скрытие платформенной категории', /hidePlatformCategory[\s\S]{0,300}'seller_hide_category'/.test(storeSrc))
+  check('store: продавец отправляет чек за тариф', /submitSellerPayment[\s\S]{0,600}from\('seller_payments'\)\.insert/.test(storeSrc))
+  check('store: продавец видит свои чеки', /loadMySellerPayments/.test(storeSrc) && /eq\('store_id', storeId\)/.test(storeSrc))
+  check('маппер: дата ДД.ММ.ГГГГ → ГГГГ-ММ-ДД', fromDateDMY('31.03.2027') === '2027-03-31' && fromDateDMY('2027-03-31') === '2027-03-31' && fromDateDMY('—') === null)
+
+  // 14.3 Админка Парвиза.
+  const parviz = readFileSync(new URL('../src/parviz.tsx', import.meta.url), 'utf8')
+  check('админка: раздела «Заявки» больше нет', !/page === 'applications'/.test(parviz) && !/ApplicationsPage/.test(parviz))
+  check('админка: есть раздел «Оплаты продавцов»', /'seller-payments'/.test(parviz) && /label: 'Оплаты продавцов'/.test(parviz))
+  check('админка: редактор тарифов', /function PaymentsPage/.test(parviz) && /plan-edit-grid/.test(parviz) && /adminSavePlan\(d\)/.test(parviz))
+  check('админка: в тарифе правятся цена, срок, лимиты, условия', /Лимит товаров/.test(parviz) && /Условия \(по одной строке\)/.test(parviz) && /Срок, дней/.test(parviz))
+  check('админка: таблица всех магазинов и филиалов', /Магазины, филиалы и сроки оплаты/.test(parviz) && /s\.parentId \? '🏬 ' : ''/.test(parviz))
+  check('админка: просроченные подсвечены', /только просроченные|Только просроченные/.test(parviz) && /просрочено/.test(parviz))
+  check('админка: очередь чеков с подтверждением', /function SellerPaymentsPage/.test(parviz) && /Подтвердить и продлить/.test(parviz) && /Отклонить/.test(parviz))
+  check('админка: ручная выдача доступа', /function GrantAccessModal/.test(parviz) && /Выдать доступ вручную/.test(parviz))
+  check('админка: карточка магазина с филиалами', /function StoreCardModal/.test(parviz) && /Филиалы этой сети/.test(parviz))
+  check('админка: в карточке тариф, комиссия, дата, блокировка', /Комиссия платформы, %/.test(parviz) && /Оплачен до/.test(parviz) && /Заблокировать/.test(parviz))
+  check('админка: каталог — дерево категорий', /function CatalogPage/.test(parviz) && /cat-group/.test(parviz) && /Подкатегория/.test(parviz))
+  check('админка: категорию можно удалить и скрыть', /adminDeleteCategory\(c\.slug\)/.test(parviz) && /onToggleCategory/.test(parviz))
+  check('админка: ошибки категорий показываются', /setError\(r\.error/.test(parviz))
+
+  // 14.4 Программа продавца: свои категории и тариф из базы.
+  const adminTs = readFileSync(new URL('../src/admin.tsx', import.meta.url), 'utf8')
+  check('продавец: раздел «Категории»', /key: 'categories'/.test(adminTs) && /function SellerCategoriesPage/.test(adminTs))
+  check('продавец: скрывает платформенные категории у себя', /hidePlatformCategory/.test(adminTs) && /Категории платформы/.test(adminTs))
+  check('продавец: свои категории и подкатегории', /saveStoreCategory/.test(adminTs) && /deleteStoreCategory/.test(adminTs))
+  check('продавец: тариф и срок из базы', /store\.loadPlans\(\)/.test(adminTs) && /оплачено до/.test(adminTs))
+  check('продавец: «Продлить» отправляет чек', /submitSellerPayment\(/.test(adminTs) && /Отправить чек/.test(adminTs))
+  check('продавец: история своих чеков', /loadMySellerPayments\(head\.id\)/.test(adminTs) && /Мои чеки за тариф/.test(adminTs))
+  const sellerMain = readFileSync(new URL('../src/seller-main.tsx', import.meta.url), 'utf8')
+  check('продавец: автопауза при входе в панель', /store\.runStoreAutopause\(\)/.test(sellerMain))
+  const parvizMain = readFileSync(new URL('../src/parviz-main.tsx', import.meta.url), 'utf8')
+  check('админ: автопауза при открытии панели', /store\.runStoreAutopause\(\)/.test(parvizMain) && /закрыто: срок оплаты истёк/.test(parvizMain))
+
+  // 14.5 Оформление.
+  const css14 = readFileSync(new URL('../src/index.css', import.meta.url), 'utf8')
+  check('стили: карточки редактора тарифов', /\.plan-edit-card/.test(css14) && /\.plan-edit-grid/.test(css14))
+  check('стили: строки каталога', /\.cat-row/.test(css14) && /\.cat-group/.test(css14))
+  check('стили: карточка магазина и филиалы', /\.store-card-branches/.test(css14) && /\.branch-mini/.test(css14))
+  check('стили: ссылка на чек', /\.receipt-link/.test(css14) && /\.receipt-pre/.test(css14))
+  check('стили: тёмная тема для админки', (css14.match(/:root\[data-theme="dark"\] \.(plan-edit-card|cat-group|stat-mini-row)/g) || []).length >= 3)
+  check('стили: мои чеки за тариф', /\.my-pay-row/.test(css14))
 }
 
 // ============ Итог ============

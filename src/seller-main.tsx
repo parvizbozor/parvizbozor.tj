@@ -29,6 +29,8 @@ export default function SellerApp() {
   const [loading, setLoading] = useState(true)
 
   const refresh = useCallback(async () => {
+    // Автопауза (этап 5): если срок оплаты истёк — магазин закрывается сам.
+    await store.runStoreAutopause()
     // Сеть магазина: головной + его филиалы (чужие магазины продавцу не показываем).
     const [catalog, chain, allProducts] = await Promise.all([
       store.loadCatalog(),

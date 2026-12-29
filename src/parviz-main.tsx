@@ -18,7 +18,12 @@ export default function ParvizApp() {
   const [loading, setLoading] = useState(true)
   const [recovery, setRecovery] = useState(store.PASSWORD_RECOVERY)
 
+  const notify = useCallback((msg: string) => setToast(msg), [])
+
   const refresh = useCallback(async () => {
+    // Автопауза (этап 5): просроченные магазины закрываются при входе в панель.
+    const paused = await store.runStoreAutopause()
+    if (paused > 0) notify(`⏸ ${paused} магазин(ов) закрыто: срок оплаты истёк — товары скрыты из каталога`)
     const [catalog, st, pr] = await Promise.all([
       store.loadCatalog(),
       store.loadStores(),
@@ -29,7 +34,7 @@ export default function ParvizApp() {
     setProducts(pr)
     setOrders(await store.loadAllOrders())
     setLoading(false)
-  }, [])
+  }, [notify])
 
   useEffect(() => {
     refresh()
@@ -46,15 +51,13 @@ export default function ParvizApp() {
       notify('❌ Ссылка недействительна: ' + store.AUTH_LINK_ERROR_TEXT)
       window.history.replaceState(null, '', window.location.pathname)
     }
-  }, [])
+  }, [notify])
 
   useEffect(() => {
     if (!toast) return
     const t = setTimeout(() => setToast(''), 3400)
     return () => clearTimeout(t)
   }, [toast])
-
-  const notify = (msg: string) => setToast(msg)
 
   function loginParviz(email: string, password: string) {
     store.loginParviz(email, password).then((res) => {
