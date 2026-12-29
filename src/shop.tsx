@@ -6,6 +6,7 @@ import * as store from './store'
 import BuyerProfile from './buyer-profile'
 import StorePage from './store-page'
 import PhotoStrip from './components/photo-strip'
+import { askConfirm } from './components/ask'
 import { BranchSheet, BranchesBlock, type BranchChoice } from './components/branch-picker'
 import LocationSheet from './components/location-sheet'
 import { deliveryCity, distanceKm as distanceBetween, formatAddress, loadSavedAddress, saveAddress, type AddressValue } from './lib/locations'
@@ -138,7 +139,6 @@ export default function Shop(props: ShopProps) {
   const [fPayment, setFPayment] = useState<'cash' | 'online_pending'>('cash')
   const [formError, setFormError] = useState('')
   const [lastOrderNumber, setLastOrderNumber] = useState<number | null>(null)
-  const [paymentCode, setPaymentCode] = useState('')
   const [payMethod, setPayMethod] = useState<'dcity' | 'amonat' | 'alif' | 'eskhata'>('dcity')
   const [payReceiptText, setPayReceiptText] = useState('')
   const [payAmount, setPayAmount] = useState('')
@@ -466,7 +466,6 @@ export default function Shop(props: ShopProps) {
         return
       }
       setLastOrderNumber(res.number)
-      setPaymentCode(res.paymentCode || '')
       props.onClearCart()
       setAppliedPromo(null)
       setPromoInput('')
@@ -512,8 +511,12 @@ export default function Shop(props: ShopProps) {
     reader.readAsDataURL(file)
   }
 
+  // Магазин для оплаты: сначала по заказу (корзина после оформления уже пустая),
+  // потом по товару из корзины.
+  const payOrder = orders.find((o) => o.number === lastOrderNumber)
+  const payStoreFromOrder = payOrder ? props.stores.find((s) => s.id === payOrder.store_id) : undefined
   const payStore = props.stores.find((s) => props.products.some((p) => p.id === cartItems[0]?.product.id && p.storeId === s.id))
-  const payStoreInfo = payStore
+  const payStoreInfo = payStoreFromOrder || payStore
   // Обновление «потяни вниз»: новые товары и магазины подтягиваются вручную.
   const [ptrPull, setPtrPull] = useState(0)
   const [ptrBusy, setPtrBusy] = useState(false)
@@ -557,9 +560,10 @@ export default function Shop(props: ShopProps) {
 
   const [orderBusy, setOrderBusy] = useState<number | null>(null)
 
-  /** Покупатель: «получено» или «отменить», пока продавец не принял. */
-  const orderAction = async (o: DemoOrder, action: 'received' | 'cancel') => {
-    if (action === 'cancel' && !window.confirm(`Отменить заказ №${o.number}?`)) return
+  /** Покупатель: «получено», «отменить» (пока не приняли) или «удалить» отменённый. */
+  const orderAction = async (o: DemoOrder, action: 'received' | 'cancel' | 'delete') => {
+    if (action === 'cancel' && !(await askConfirm(`Отменить заказ №${o.number}?`, { text: 'Магазин получит отмену и не повезёт заказ.', confirmLabel: 'Да, отменить', danger: false }))) return
+    if (action === 'delete' && !(await askConfirm('Удалить заказ из списка?', { text: 'Он исчезнет из ваших заказов.', confirmLabel: 'Да, удалить' }))) return
     setOrderBusy(o.id)
     const r = await store.buyerOrderAction(o.id, action, buyer?.email || '')
     setOrderBusy(null)
@@ -567,7 +571,11 @@ export default function Shop(props: ShopProps) {
       notify(`⚠️ ${r.error || 'Не получилось'}`)
       return
     }
-    notify(action === 'received' ? '✅ Спасибо! Заказ отмечен как полученный' : '❌ Заказ отменён')
+    notify(
+      action === 'received' ? '✅ Спасибо! Заказ отмечен как полученный'
+        : action === 'cancel' ? '❌ Заказ отменён'
+        : '🗑 Заказ удалён из списка',
+    )
     try { await props.onRefresh() } catch { /* данные обновятся при следующем открытии */ }
   }
 
@@ -612,7 +620,6 @@ export default function Shop(props: ShopProps) {
     } catch { done() }
   }
 
-  const payOrder = orders.find((o) => o.number === lastOrderNumber)
   const payTotal = payOrder?.total ?? total
 
   const renderRow = (p: Product) => {
@@ -1151,17 +1158,10 @@ export default function Shop(props: ShopProps) {
               <h2>Заказ принят!</h2>
               <p>Спасибо за покупку. Менеджер скоро позвонит<br />и подтвердит заказ.<br />Статус можно смотреть в разделе «Заказы».</p>
               <div className="ord-num">Заказ № {lastOrderNumber}</div>
-              {paymentCode && (
-                <div className="pay-code" style={{ margin: '14px 0 0' }}>
-                  <div className="pay-code-top">
-                    <span className="pc-label"><Icon e="🔑" /> Код оплаты</span>
-                    <button type="button" className="pc-copy" onClick={() => copyToClipboard(paymentCode)}>
-                      {payCopied ? 'Скопировано ✓' : 'Скопировать'}
-                    </button>
-                  </div>
-                  <b className="pc-value">{paymentCode}</b>
-                  <small>Напиши этот код в комментарии к переводу — так оплата найдётся сама.</small>
-                </div>
+              {fPayment === 'online_pending' && (
+                <button className="btn-primary" style={{ width: '100%', marginTop: 16 }} onClick={() => setScreen('pay')}>
+                  <Icon e="💳" /> Оплатить переводом на карту
+                </button>
               )}
               <div style={{ display: 'flex', gap: 9, marginTop: 22 }}>
                 <button className="btn-outline" onClick={() => setScreen('orders')}>Мои заказы</button>
@@ -1181,16 +1181,6 @@ export default function Shop(props: ShopProps) {
                   <Icon e="💳" /> <b>Заказ {fmt(payTotal)} с.</b> Переведите сумму на карту магазина (детали ниже),<br />
                   загрузите чек перевода — система сама проверит чек, сумму, карту и статус,<br />
                   и активирует заказ, если всё совпадёт.
-                </div>
-                <div className="pay-code">
-                  <div className="pay-code-top">
-                    <span className="pc-label"><Icon e="🔑" /> Код оплаты</span>
-                    <button type="button" className="pc-copy" onClick={() => copyToClipboard(paymentCode)}>
-                      {payCopied ? 'Скопировано ✓' : 'Скопировать'}
-                    </button>
-                  </div>
-                  <b className="pc-value">{paymentCode}</b>
-                  <small>Впиши этот код в комментарий к переводу — чек сам привяжется к заказу.</small>
                 </div>
                 {payStoreInfo && (
                   <div className="field" style={{ marginTop: 12 }}>
@@ -1473,11 +1463,10 @@ export default function Shop(props: ShopProps) {
                       <span className={`pill ${o.paymentStatus}`}>{o.paymentStatus === 'paid' ? '✓ Оплачен' : o.paymentStatus === 'underpaid' ? '⚠ Недоплата' : 'Оплата при получении'}</span>
                       <b style={{ fontSize: 15 }}>Итого: {fmt(o.total)} с.</b>
                     </div>
-                    {o.paymentCode && (
-                      <div className="oc-code">
-                        <span><Icon e="🔑" /> Код оплаты:</span>
-                        <b>{o.paymentCode}</b>
-                      </div>
+                    {o.paymentMethod === 'online_pending' && o.paymentStatus !== 'paid' && o.status !== 'cancelled' && (
+                      <button className="oc-pay" onClick={() => { setLastOrderNumber(o.number); setScreen('pay') }}>
+                        <Icon e="💳" /> Перевести оплату
+                      </button>
                     )}
                     <div className="oc-when">
                       <span>📅 Оформлен: <b>{o.date}</b></span>
@@ -1486,7 +1475,7 @@ export default function Shop(props: ShopProps) {
                       {o.deliveredAt && <span>🏁 Получен: <b>{whenText(o.deliveredAt)}</b></span>}
                       {o.cancelledAt && <span>✕ Отменён: <b>{whenText(o.cancelledAt)}</b></span>}
                     </div>
-                    {(o.status === 'new' || o.status === 'delivering') && (
+                    {(o.status === 'new' || o.status === 'delivering' || o.status === 'cancelled') && (
                       <div className="oc-actions">
                         {o.status === 'new' && (
                           <button className="oc-cancel" disabled={orderBusy === o.id} onClick={() => orderAction(o, 'cancel')}>
@@ -1496,6 +1485,11 @@ export default function Shop(props: ShopProps) {
                         {o.status === 'delivering' && (
                           <button className="oc-received" disabled={orderBusy === o.id} onClick={() => orderAction(o, 'received')}>
                             ✓ Заказ получен
+                          </button>
+                        )}
+                        {o.status === 'cancelled' && (
+                          <button className="oc-cancel" disabled={orderBusy === o.id} onClick={() => orderAction(o, 'delete')}>
+                            🗑 Удалить из списка
                           </button>
                         )}
                       </div>

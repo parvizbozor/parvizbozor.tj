@@ -1893,8 +1893,8 @@ console.log('\n19. Дизайн продавца и админки, одно п�
 
   check('покупатель: способы оплаты только разрешённые магазином', /allowCash &&/.test(shopSrc24) && /allowOnline &&/.test(shopSrc24) && /Магазин временно не принимает заказы/.test(shopSrc24))
   check('покупатель: города из базы, иначе список по умолчанию', /const cityZones = zones.length \? zones : DEFAULT_ZONES/.test(shopSrc24) && /const DEFAULT_ZONES: Zone\[\]/.test(shopSrc24))
-  check('покупатель: код оплаты на белом фоне и крупно', /className="pay-code"/.test(shopSrc24) && /\.pay-code \.pc-value \{[^}]*background: #f8fafc/.test(readRel('src/index.css')))
-  check('покупатель: кнопка «скопировать» код оплаты', /pc-copy/.test(shopSrc24) && /Скопировать/.test(shopSrc24))
+  check('покупатель: код оплаты не показываем — он нужен только программе', !/Код оплаты/.test(shopSrc24) && /paymentCode/.test(storeSrc24))
+  check('покупатель: реквизиты продавца видны и копируются', /className="pay-req"/.test(shopSrc24) && /Скопировать номер/.test(shopSrc24))
   check('покупатель: «получено» и отмена заказа', /buyerOrderAction/.test(shopSrc24) && /Заказ получен/.test(shopSrc24) && /Отменить заказ/.test(shopSrc24))
   check('покупатель: даты и время статусов видны', /когдаText|whenText/.test(shopSrc24) && /Принят:/.test(shopSrc24) && /Прибудет:/.test(shopSrc24))
 
@@ -1907,6 +1907,33 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('каталог: категории плитками как на главной', (shopSrc24.match(/className="cat-tiles"/g) || []).length >= 2)
   check('главная: объявления внутри баннера, популярные блоки убраны', /className="hero-perks"/.test(shopSrc24) && !/className="top-duo"/.test(shopSrc24))
   check('главная: заголовки и «Все товары ›» читаемым цветом', /\.link-more \{[^}]*color: #334155/.test(readRel('src/index.css')))
+
+  // ============ 25. Удаление заказов, оплата и вход без вылетов ============
+  const shop25 = readRel('src/shop.tsx')
+  const admin25 = readRel('src/admin.tsx')
+  const parviz25 = readRel('src/parviz.tsx')
+  const store25 = readRel('src/store.ts')
+  const supabase25 = readRel('src/lib/supabase.ts')
+  const ask25 = readRel('src/components/ask.tsx')
+  const mig25 = readRel('supabase/migrations/025_order_delete_and_buyer_cleanup.sql')
+  const sellerMain25 = readRel('src/seller-main.tsx')
+  const parvizMain25 = readRel('src/parviz-main.tsx')
+
+  check('удаление: функция чистит чеки в правильной таблице', /delete from public\.payment_submissions where order_id/.test(mig25) && !/delete from public\.order_payments/.test(mig25))
+  check('удаление: своё окно вместо системного «Сообщение с сайта»', /export function askConfirm/.test(ask25) && !/window\.confirm/.test(admin25) && !/window\.confirm/.test(parviz25) && !/window\.confirm/.test(shop25))
+  check('удаление: продавец подтверждает в своём окне', /askConfirm\(`Отменить заказ №/.test(admin25))
+  check('покупатель: удаляет свой отменённый заказ', /p_action = 'delete'/.test(mig25) && /Удалить из списка/.test(shop25) && /'delete'/.test(store25))
+  check('покупатель: у отменённого заказа есть кнопка удаления', /o\.status === 'cancelled' && \(/.test(shop25))
+
+  check('оплата: реквизиты берутся из заказа, а не из пустой корзины', /payStoreFromOrder/.test(shop25) && /s.id === payOrder.store_id/.test(shop25))
+  check('оплата: в доставку нельзя без оплаты онлайн-заказа', /o\.paymentMethod !== 'cash' && o\.paymentStatus !== 'paid'/.test(admin25))
+  check('оплата: продавцу видно «Оплатил / ещё не оплатил»', /Покупатель оплатил/.test(admin25) && /Покупатель ещё не оплатил/.test(admin25))
+  check('оплата: покупателю кнопка «Перевести оплату»', /Перевести оплату/.test(shop25))
+
+  check('вход: сессия восстанавливается до проверки профиля', /export async function waitForSession/.test(supabase25) && /store\.waitForSession\(\)/.test(sellerMain25) && /store\.waitForSession\(\)/.test(parvizMain25))
+  check('уведомления: счётчик гаснет после открытия', /markNotificationsRead\(\)\.then\(\(\) => \{ setUnread\(0\)/.test(admin25))
+  check('тёмная тема: время заказа видно', /\.order-time \{[^}]*color: var\(--gray\)/.test(readRel('src/program.css')) === false && /\.order-time\{display:flex[^}]*color:var\(--gray\)/.test(readRel('src/program.css')))
+  check('тёмная тема: подписи «Оформлен/Принят/Получен» читаемы', /\.order-time b\{color:var\(--ink\)/.test(readRel('src/program.css')) && /\.oc-when b \{ color: var\(--ink\)/.test(readRel('src/index.css')))
 
 // ============ Итог ============
 

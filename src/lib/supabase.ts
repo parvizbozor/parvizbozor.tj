@@ -1,4 +1,4 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js'
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, IS_LIVE_MODE } from '../config'
 
 // Реальный Supabase-клиент (только когда ключ настроен).
@@ -31,6 +31,38 @@ export const supabase: SupabaseClient | null = IS_LIVE
 
 export function isOnline() {
   return IS_LIVE
+}
+
+/**
+ * Ждём, пока supabase-js восстановит сохранённую сессию из хранилища.
+ * Без этого при обновлении страницы первый запрос уходил без входа и панель
+ * «выкидывала» человека из аккаунта.
+ */
+export async function waitForSession(timeoutMs = 6000) {
+  if (!supabase) return null
+  const { data } = await supabase.auth.getSession()
+  if (data.session) return data.session
+  return await new Promise<Session | null>((resolve) => {
+    let done = false
+    const finish = (value: Session | null) => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      sub.subscription.unsubscribe()
+      resolve(value)
+    }
+    const timer = setTimeout(() => finish(null), timeoutMs)
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (session) finish(session)
+    })
+  })
+}
+
+/** true, если человек уже вошёл (сессия восстановлена). */
+export async function hasSession(): Promise<boolean> {
+  if (!supabase) return false
+  const session = await waitForSession()
+  return Boolean(session)
 }
 
 // Безопасный вызов: в демо-режиме возвращает null.

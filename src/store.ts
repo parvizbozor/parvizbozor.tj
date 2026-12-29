@@ -4,7 +4,7 @@
 //  - DEMO: localStorage — полная эмулирация backend в браузере.
 // Программы получают одинаковый API и работают в любом режиме.
 
-import { supabase, rpc, rpcResult, select, invokeFunction, isOnline, PASSWORD_RECOVERY_LINK, AUTH_LINK_ERROR } from './lib/supabase'
+import { supabase, rpc, rpcResult, select, invokeFunction, isOnline, waitForSession, hasSession, PASSWORD_RECOVERY_LINK, AUTH_LINK_ERROR } from './lib/supabase'
 import { authErrorMessage, displayLogin, loginToEmail, normalizeLogin, normalizePhone } from './lib/login'
 import { bustCache, clearCache, swr } from './lib/cache'
 import { compressImage } from './lib/image'
@@ -630,7 +630,7 @@ export async function sellerCancelOrder(orderId: number): Promise<{ ok: boolean;
 /** Покупатель: «заказ получен» или «отменить заказ» (пока продавец не принял). */
 export async function buyerOrderAction(
   orderId: number,
-  action: 'received' | 'cancel',
+  action: 'received' | 'cancel' | 'delete',
   email = '',
 ): Promise<{ ok: boolean; error?: string }> {
   if (!(LIVE && supabase)) return { ok: true }
@@ -1017,6 +1017,8 @@ export async function adminRpc<T extends { ok?: boolean; error?: string }>(
   }
   return res
 }
+
+export { waitForSession, hasSession }
 
 /** Понятный текст вместо «forbidden». */
 export const FORBIDDEN_HINT =

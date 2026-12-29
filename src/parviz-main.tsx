@@ -49,11 +49,16 @@ export default function ParvizApp() {
 
   useEffect(() => {
     refresh().catch(() => setLoading(false))
-    if (store.LIVE) {
-      store.getMyProfile().then((p) => {
-        if (p?.role === 'super_admin') setParvizLoggedIn(true)
-      })
-    }
+    if (!store.LIVE) return
+    let alive = true
+    // Ждём восстановления сохранённого входа: иначе после обновления страницы
+    // панель Парвиза просила войти заново.
+    store.waitForSession().then(async (session) => {
+      if (!alive || !session) return
+      const p = await store.getMyProfile()
+      if (alive && p?.role === 'super_admin') setParvizLoggedIn(true)
+    })
+    return () => { alive = false }
   }, [refresh])
 
   // Гибрид: кэш обновился в фоне — тихо перечитываем панель.

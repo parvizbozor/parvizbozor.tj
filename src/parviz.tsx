@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Icon } from './icons'
+import { askConfirm } from './components/ask'
 import ThemeToggle from './components/theme-toggle'
 import type { AccessStatus, Category, DemoOrder, Product, Store } from './data'
 import { fmt } from './data'
@@ -506,7 +507,7 @@ function StoresPage(p: {
                       <button className="act-btn go" onClick={() => p.onProlong(s)}>💳 Продлить</button>
                     )}
                     {s.access !== 'blocked' ? (
-                      <button className="act-btn warn" onClick={() => { if (window.confirm(`Заблокировать ${s.name}? Магазин потеряет доступ к программе.`)) { p.onUpdateStore(s.id, { access: 'blocked' }); p.notify(`⛔ ${s.name} заблокирован`) } }}>⛔ Блок</button>
+                      <button className="act-btn warn" onClick={async () => { if (await askConfirm(`Заблокировать ${s.name}?`, { text: 'Магазин потеряет доступ к программе.', confirmLabel: 'Да, заблокировать' })) { p.onUpdateStore(s.id, { access: 'blocked' }); p.notify(`⛔ ${s.name} заблокирован`) } }}>⛔ Блок</button>
                     ) : (
                       <button className="act-btn go" onClick={() => { p.onUpdateStore(s.id, { access: 'trial', paidUntil: fmtDateAdd(14) }); p.notify(`🔓 ${s.name} разблокирован — пробный доступ 14 дней`) }}>🔓 Разблок.</button>
                     )}
@@ -682,9 +683,9 @@ function StoreCardModal(p: {
           <button className="act-btn" onClick={() => setGrant(true)}>📅 Выдать доступ</button>
           <button
             className="act-btn warn"
-            onClick={() => {
+            onClick={async () => {
               if (s.access === 'blocked') { p.onUpdate({ access: 'trial', paidUntil: toDateDMY(new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10)) }); p.notify('🔓 Магазин разблокирован — пробный доступ'); return }
-              if (window.confirm(`Заблокировать «${s.name}»? Магазин потеряет доступ, товары скроются.`)) {
+              if (await askConfirm(`Заблокировать «${s.name}»?`, { text: 'Магазин потеряет доступ, товары скроются.', confirmLabel: 'Да, заблокировать' })) {
                 p.onUpdate({ access: 'blocked' })
                 p.notify('⛔ Магазин заблокирован')
               }
@@ -1405,7 +1406,7 @@ function CatalogPage(p: {
   }
 
   async function remove(c: Category) {
-    if (!window.confirm(`Удалить категорию «${c.name}»? Товары в ней должны отсутствовать.`)) return
+    if (!(await askConfirm(`Удалить категорию «${c.name}»?`, { text: 'Товары в ней должны отсутствовать.', confirmLabel: 'Да, удалить' }))) return
     const r = await store.adminDeleteCategory(c.slug)
     p.notify(r.ok ? `🗑 Категория «${c.name}» удалена` : '⚠️ ' + (r.error || 'Не удалось удалить'))
     if (r.ok) p.onRefresh()

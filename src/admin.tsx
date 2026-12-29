@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Icon } from './icons'
 import ThemeToggle from './components/theme-toggle'
 import DesktopDownload from './components/desktop-download'
+import { askConfirm } from './components/ask'
 import type { Category, DemoOrder, Product, Promo, StatusKey, Store, Zone } from './data'
 import { STATUS_FLOW, STATUS_LABELS, effPrice, fmt } from './data'
 import LocationSheet from './components/location-sheet'
@@ -479,7 +480,7 @@ function ProductsPage(p: {
                 <td>
                   <div className="row-actions">
                     <button className="icon-act" title="Изменить" onClick={() => p.onEdit(x)}>✏️</button>
-                    <button className="icon-act danger" title="Удалить" onClick={() => { if (window.confirm('Удалить этот товар из дизайна?')) { p.onDelete(x.id); p.notify('🗑 Товар удалён (дизайн)') } }}>🗑</button>
+                    <button className="icon-act danger" title="Удалить" onClick={async () => { if (await askConfirm('Удалить этот товар?')) { p.onDelete(x.id); p.notify('🗑 Товар удалён (дизайн)') } }}>🗑</button>
                   </div>
                 </td>
               </tr>
@@ -845,6 +846,13 @@ function OrderDetailModal(p: {
         </div>
 
         <h3 style={{ fontSize: 15, margin: '18px 0 4px' }}>Что делаем с заказом</h3>
+        <div className={`pay-state ${o.paymentStatus === 'paid' ? 'ok' : 'wait'}`}>
+          {o.paymentStatus === 'paid'
+            ? '✅ Покупатель оплатил — можно принимать заказ и везти'
+            : o.paymentMethod === 'cash'
+              ? '💵 Оплата при получении: деньги покупатель отдаст курьеру'
+              : '⏳ Покупатель ещё не оплатил — в доставку отправлять нельзя'}
+        </div>
         <div className="order-time">
           <span>📅 Оформлен: <b>{o.date}</b></span>
           {o.acceptedAt && <span>✅ Принят: <b>{whenLabel(o.acceptedAt)}</b></span>}
@@ -885,7 +893,8 @@ function OrderDetailModal(p: {
           </div>
           <button
             className={`sf-btn ${o.status === 'delivering' ? 'cur' : 'next'}`}
-            disabled={busy || o.status === 'delivered' || o.status === 'cancelled'}
+            disabled={busy || o.status === 'delivered' || o.status === 'cancelled' || (o.paymentMethod !== 'cash' && o.paymentStatus !== 'paid')}
+            title={o.paymentMethod !== 'cash' && o.paymentStatus !== 'paid' ? 'Сначала отметьте оплату — иначе в доставку нельзя' : 'В доставку'}
             onClick={async () => {
               setBusy(true)
               const r = await p.onDeliver(o.id, minutes)
@@ -900,7 +909,7 @@ function OrderDetailModal(p: {
             style={{ color: '#991b1b', borderColor: '#fecaca' }}
             disabled={busy}
             onClick={async () => {
-              if (!window.confirm(`Отменить и удалить заказ №${o.number}? Он исчезнет и у покупателя, и из базы.`)) return
+              if (!(await askConfirm(`Отменить заказ №${o.number}?`, { text: 'Заказ исчезнет и у покупателя, и из базы.', confirmLabel: 'Да, отменить' }))) return
               setBusy(true)
               const r = await p.onDelete(o.id)
               setBusy(false)
@@ -912,7 +921,9 @@ function OrderDetailModal(p: {
           </button>
         </div>
         <p className="hint" style={{ marginTop: 8 }}>
-          Покупатель видит эти статусы у себя и может отменить заказ, пока вы его не приняли.
+          {o.paymentMethod !== 'cash' && o.paymentStatus !== 'paid'
+            ? 'Сначала подтвердите оплату кнопкой «💰 Отметить оплаченным» — потом можно отправлять в доставку.'
+            : 'Покупатель видит эти статусы у себя и может отменить заказ, пока вы его не приняли.'}
         </p>
 
         <div className="modal-actions">
@@ -1170,7 +1181,7 @@ function PromosPage(p: {
                 <td className="muted">{x.expires}</td>
                 <td>{x.used} раз</td>
                 <td><button className={`toggle ${x.active ? 'on' : ''}`} onClick={() => p.onToggle(x.id)} /></td>
-                <td><button className="icon-act danger" onClick={() => { if (window.confirm(`Удалить промокод ${x.code}?`)) p.onDelete(x.id) }}>🗑</button></td>
+                <td><button className="icon-act danger" onClick={async () => { if (await askConfirm(`Удалить промокод ${x.code}?`)) p.onDelete(x.id) }}>🗑</button></td>
               </tr>
             ))}
           </tbody>
@@ -1205,7 +1216,7 @@ function DeliveryPage(p: {
                 <td><input className="inline-num" type="number" value={z.cost} onChange={(e) => p.onUpdate({ ...z, cost: Number(e.target.value) })} /></td>
                 <td><input className="inline-num" type="number" value={z.freeFrom ?? ''} placeholder="—" onChange={(e) => p.onUpdate({ ...z, freeFrom: e.target.value === '' ? null : Number(e.target.value) })} /></td>
                 <td><input style={{ border: '1.5px solid var(--line)', borderRadius: 9, padding: '6px 9px', fontSize: 13, fontWeight: 600, width: 130 }} value={z.days} onChange={(e) => p.onUpdate({ ...z, days: e.target.value })} /></td>
-                <td><button className="icon-act danger" onClick={() => { if (window.confirm(`Убрать город ${z.city} из доставки?`)) p.onDelete(z.id) }}>🗑</button></td>
+                <td><button className="icon-act danger" onClick={async () => { if (await askConfirm(`Убрать город ${z.city} из доставки?`)) p.onDelete(z.id) }}>🗑</button></td>
               </tr>
             ))}
           </tbody>
@@ -1738,7 +1749,19 @@ export function NotificationsBell() {
 
   return (
     <div className="bell-wrap">
-      <button className={`bell-btn ${unread > 0 ? 'has' : ''}`} onClick={() => { setOpen(!open); if (!open) reload() }} title="Уведомления">
+      <button
+        className={`bell-btn ${unread > 0 ? 'has' : ''}`}
+        onClick={() => {
+          const next = !open
+          setOpen(next)
+          if (next) {
+            reload()
+            // Колокольчик открыли — значит уведомления увидели: счётчик больше не висит.
+            store.markNotificationsRead().then(() => { setUnread(0); setItems((prev) => prev.map((n) => ({ ...n, read: true }))) }).catch(() => {})
+          }
+        }}
+        title="Уведомления"
+      >
         🔔{unread > 0 && <span className="bell-cnt">{unread}</span>}
       </button>
       {open && (
@@ -2165,7 +2188,7 @@ function SellerCategoriesPage(p: {
   }
 
   async function remove(slug: string, name: string) {
-    if (!window.confirm(`Удалить свою категорию «${name}»?`)) return
+    if (!(await askConfirm(`Удалить свою категорию «${name}»?`))) return
     const r = await store.deleteStoreCategory(slug)
     p.notify(r.ok ? `🗑 «${name}» удалена` : '⚠️ ' + (r.error || 'Не удалось'))
     if (r.ok) load()
