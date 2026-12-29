@@ -96,10 +96,6 @@ export default function ShopApp() {
 
   return (
     <>
-      <div className="app-topbar">
-        <a className="app-topbar-brand" href="./index.html">🎨 BozorTJ</a>
-        <span className="app-topbar-status">{LIVE ? '✅ онлайн' : 'демо'}</span>
-      </div>
       {toast && <div className="toast">{toast}</div>}
       <Shop
         shopName={shopName}

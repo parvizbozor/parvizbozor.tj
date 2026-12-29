@@ -16,7 +16,8 @@ interface ParvizProps {
   onToggleCategory: (slug: string) => void
   onRefresh: () => void
   onResetPassword: (email: string) => void
-  onAssignSeller: (email: string, storeId: number) => void
+  onResetLoginPassword: (login: string, newPassword: string) => void
+  onAssignSeller: (login: string, storeId: number) => void
   onReviewPayment: (submissionId: number, action: 'approve' | 'reject' | 'wait', note: string) => void
 }
 
@@ -89,7 +90,7 @@ export function ParvizLogin(p: { onLogin: (email: string, password: string) => v
           <button type="button" className={`chip-f ${mode === 'reset' ? 'on' : ''}`} onClick={() => { setMode('reset'); setMsg(null) }}>🔄 Сброс пароля</button>
         </div>
         <div className="field">
-          <label>Логин владельца</label>
+          <label>Email владельца</label>
           <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="parvizbozor.tj@gmail.com" />
         </div>
         {mode === 'login' && (
@@ -376,7 +377,7 @@ export default function Parviz(props: ParvizProps) {
           </div>
         )}
 
-        {page === 'settings' && <ParvizSettings notify={props.notify} stores={stores} onResetPassword={props.onResetPassword} onAssignSeller={props.onAssignSeller} />}
+        {page === 'settings' && <ParvizSettings notify={props.notify} stores={stores} onResetPassword={props.onResetPassword} onResetLoginPassword={props.onResetLoginPassword} onAssignSeller={props.onAssignSeller} />}
       </main>
     </div>
   )
@@ -702,12 +703,14 @@ function ReceiptsPage(p: {
 
 /* ---------------- Настройки платформы ---------------- */
 
-function ParvizSettings(p: { notify: (m: string) => void; stores: Store[]; onResetPassword: (email: string) => void; onAssignSeller: (email: string, storeId: number) => void }) {
+function ParvizSettings(p: { notify: (m: string) => void; stores: Store[]; onResetPassword: (email: string) => void; onResetLoginPassword: (login: string, newPassword: string) => void; onAssignSeller: (login: string, storeId: number) => void }) {
   const [commission, setCommission] = useState('5')
   const [supportPhone, setSupportPhone] = useState('+992 90 000 00 00')
   const [supportEmail, setSupportEmail] = useState('support@bozortj.tj')
   const [resetEmail, setResetEmail] = useState('parvizbozor.tj@gmail.com')
-  const [sellerEmail, setSellerEmail] = useState('')
+  const [resetLogin, setResetLogin] = useState('')
+  const [resetNewPassword, setResetNewPassword] = useState('')
+  const [sellerLogin, setSellerLogin] = useState('')
   const [sellerStore, setSellerStore] = useState<number>(p.stores[0]?.id ?? 1)
   return (
     <>
@@ -736,8 +739,8 @@ function ParvizSettings(p: { notify: (m: string) => void; stores: Store[]; onRes
       </div>
 
       <div className="panel" style={{ maxWidth: 720 }}>
-        <h3>🔑 Сброс пароля</h3>
-        <div className="panel-sub">Отправь запрос сброса пароля на email администратора. На почту придёт ссылка для смены пароля.</div>
+        <h3>🔑 Сброс пароля Парвиза</h3>
+        <div className="panel-sub">Пароль главного администратора сбрасывается на почту. На почту придёт ссылка для смены пароля.</div>
         <div className="field">
           <label>Email администратора</label>
           <input value={resetEmail} onChange={(e) => setResetEmail(e.target.value)} />
@@ -747,12 +750,28 @@ function ParvizSettings(p: { notify: (m: string) => void; stores: Store[]; onRes
       </div>
 
       <div className="panel" style={{ maxWidth: 720 }}>
-        <h3>🤝 Выдача доступа продавцу</h3>
-        <div className="panel-sub">Привяжи продавца к магазину, чтобы он мог войти в панель магазина.</div>
+        <h3>🔐 Сброс пароля магазина / покупателя</h3>
+        <div className="panel-sub">Если продавец или покупатель забыл пароль, напишите им новый пароль — вы установите его прямо здесь.</div>
         <div className="form-grid">
           <div className="field" style={{ gridColumn: '1 / -1' }}>
-            <label>Email продавца</label>
-            <input value={sellerEmail} onChange={(e) => setSellerEmail(e.target.value)} placeholder="magazin@bozortj.tj" />
+            <label>Логин магазина / покупателя</label>
+            <input value={resetLogin} onChange={(e) => setResetLogin(e.target.value)} placeholder="логин, например magazin_faraz" />
+          </div>
+          <div className="field" style={{ gridColumn: '1 / -1' }}>
+            <label>Новый пароль</label>
+            <input type="password" value={resetNewPassword} onChange={(e) => setResetNewPassword(e.target.value)} placeholder="минимум 6 символов" />
+          </div>
+        </div>
+        <button className="btn-primary" style={{ flex: 'none', padding: '12px 28px' }} disabled={!resetLogin.trim() || resetNewPassword.length < 6} onClick={() => { p.onResetLoginPassword(resetLogin.trim(), resetNewPassword); setResetLogin(''); setResetNewPassword('') }}>✅ Сбросить пароль</button>
+      </div>
+
+      <div className="panel" style={{ maxWidth: 720 }}>
+        <h3>🤝 Выдача доступа продавцу</h3>
+        <div className="panel-sub">Привяжи продавца к магазину по логину, чтобы он мог войти в панель магазина.</div>
+        <div className="form-grid">
+          <div className="field" style={{ gridColumn: '1 / -1' }}>
+            <label>Логин продавца</label>
+            <input value={sellerLogin} onChange={(e) => setSellerLogin(e.target.value)} placeholder="логин продавца" />
           </div>
           <div className="field" style={{ gridColumn: '1 / -1' }}>
             <label>Магазин для доступа</label>
@@ -761,7 +780,7 @@ function ParvizSettings(p: { notify: (m: string) => void; stores: Store[]; onRes
             </select>
           </div>
         </div>
-        <button className="btn-primary" style={{ flex: 'none', padding: '12px 28px' }} disabled={!sellerEmail.trim()} onClick={() => { p.onAssignSeller(sellerEmail.trim(), sellerStore); setSellerEmail('') }}>✅ Выдать доступ</button>
+        <button className="btn-primary" style={{ flex: 'none', padding: '12px 28px' }} disabled={!sellerLogin.trim()} onClick={() => { p.onAssignSeller(sellerLogin.trim(), sellerStore); setSellerLogin('') }}>✅ Выдать доступ</button>
       </div>
 
       <div className="panel" style={{ maxWidth: 720 }}>

@@ -750,7 +750,6 @@ function SettingsPage(p: {
 }) {
   const [name, setName] = useState(p.shopName)
   const [phone, setPhone] = useState(p.shopPhone)
-  const [email, setEmail] = useState('info@bozortj.tj')
   const [address, setAddress] = useState('г. Душанбе, пр. Рудаки, 12')
   const [hours, setHours] = useState('Пн–Сб 09:00–20:00')
   return (
@@ -766,10 +765,6 @@ function SettingsPage(p: {
           <div className="field">
             <label>Телефон магазина</label>
             <input value={phone} onChange={(e) => setPhone(e.target.value)} />
-          </div>
-          <div className="field">
-            <label>Email</label>
-            <input value={email} onChange={(e) => setEmail(e.target.value)} />
           </div>
           <div className="field">
             <label>Валюта</label>

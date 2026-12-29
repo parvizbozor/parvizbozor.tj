@@ -74,7 +74,7 @@ export default function Shop(props: ShopProps) {
   const [fCity, setFCity] = useState('Душанбе')
   const [fAddress, setFAddress] = useState('')
   const [fComment, setFComment] = useState('')
-  const [fEmail, setFEmail] = useState('')
+  const [fEmail, setFEmail] = useState('') // legacy: остаётся для демо-режима, в живом режиме используется email профиля
   const [fPayment, setFPayment] = useState<'cash' | 'online_pending'>('cash')
   const [formError, setFormError] = useState('')
   const [lastOrderNumber, setLastOrderNumber] = useState<number | null>(null)
@@ -94,8 +94,8 @@ export default function Shop(props: ShopProps) {
   // ============ Аккаунт покупателя ============
   const [buyer, setBuyer] = useState<store.BuyerProfile | null>(null)
   const [accOpen, setAccOpen] = useState(false)
-  const [accMode, setAccMode] = useState<'login' | 'register' | 'reset'>('login')
-  const [aEmail, setAEmail] = useState('')
+  const [accMode, setAccMode] = useState<'login' | 'register'>('login')
+  const [aLogin, setALogin] = useState('')
   const [aPassword, setAPassword] = useState('')
   const [aName, setAName] = useState('')
   const [aSurname, setASurname] = useState('')
@@ -118,28 +118,22 @@ export default function Shop(props: ShopProps) {
     setAccBusy(true); setAccMsg(null)
     try {
       if (accMode === 'register') {
-        if (!aName.trim() || !aSurname.trim() || !aPhone.trim() || !aEmail.trim() || !aPassword.trim()) {
-          setAccMsg({ type: 'err', text: 'Заполни все поля: имя, фамилия, телефон, email и пароль.' }); setAccBusy(false); return
+        if (!aName.trim() || !aSurname.trim() || !aPhone.trim() || !aLogin.trim() || !aPassword.trim()) {
+          setAccMsg({ type: 'err', text: 'Заполни все поля: имя, фамилия, телефон, логин и пароль.' }); setAccBusy(false); return
         }
-        const r = await store.registerBuyer(aEmail.trim(), aPassword, `${aName.trim()} ${aSurname.trim()}`, aPhone.trim())
-        if (!r.ok) { setAccMsg({ type: 'err', text: 'Регистрация не прошла. Проверь email и пароль.' }); setAccBusy(false); return }
-        await store.buyerLogin(aEmail.trim(), aPassword)
+        const r = await store.registerBuyer(aLogin.trim(), aPassword, `${aName.trim()} ${aSurname.trim()}`, aPhone.trim())
+        if (!r.ok) { setAccMsg({ type: 'err', text: 'Регистрация не прошла. Проверь логин и пароль.' }); setAccBusy(false); return }
         const p = await store.getBuyerProfile()
         if (p) { setBuyer(p); setFName(p.fullName.split(' ')[0] || p.fullName); setFPhone(p.phone); setFEmail(p.email) }
         setAccMsg({ type: 'ok', text: '✅ Аккаунт создан! Теперь ты в своей учётке.' })
         setAccMode('login')
       } else if (accMode === 'login') {
-        if (!aEmail.trim() || !aPassword.trim()) { setAccMsg({ type: 'err', text: 'Введи email и пароль.' }); setAccBusy(false); return }
-        const r = await store.buyerLogin(aEmail.trim(), aPassword)
-        if (!r.ok) { setAccMsg({ type: 'err', text: 'Неверный email или пароль.' }); setAccBusy(false); return }
+        if (!aLogin.trim() || !aPassword.trim()) { setAccMsg({ type: 'err', text: 'Введи логин и пароль.' }); setAccBusy(false); return }
+        const r = await store.buyerLogin(aLogin.trim(), aPassword)
+        if (!r.ok) { setAccMsg({ type: 'err', text: 'Неверный логин или пароль.' }); setAccBusy(false); return }
         const p = await store.getBuyerProfile()
         if (p) { setBuyer(p); setFName(p.fullName.split(' ')[0] || p.fullName); setFPhone(p.phone); setFEmail(p.email) }
         setAccMsg({ type: 'ok', text: '✅ Вы вошли в аккаунт.' })
-      } else if (accMode === 'reset') {
-        if (!aEmail.trim()) { setAccMsg({ type: 'err', text: 'Введи email.' }); setAccBusy(false); return }
-        const r = await store.buyerResetPassword(aEmail.trim())
-        if (!r.ok) { setAccMsg({ type: 'err', text: 'Аккаунта с этим email нет.' }); setAccBusy(false); return }
-        setAccMsg({ type: 'ok', text: '✉️ Письмо со сбросом пароля отправлено на почту.' })
       }
     } catch {
       setAccMsg({ type: 'err', text: 'Ошибка. Проверь связь с интернетом.' })
@@ -258,7 +252,7 @@ export default function Shop(props: ShopProps) {
         city: fCity,
         address: fAddress.trim(),
         comment: fComment.trim(),
-        email: fEmail.trim(),
+        email: buyer?.email || fEmail.trim(),
         paymentMethod: fPayment,
         items: cartItems.map((x) => ({ productId: x.product.id, name: x.product.name, qty: x.qty, price: effPrice(x.product) })),
         subtotal,
@@ -652,10 +646,6 @@ export default function Shop(props: ShopProps) {
                 <input placeholder="+992 90 000 00 00" value={fPhone} onChange={(e) => setFPhone(e.target.value)} />
               </div>
               <div className="field">
-                <label>Email (необязательно)</label>
-                <input placeholder="email@example.com — для чужих заказов и проверки" value={fEmail} onChange={(e) => setFEmail(e.target.value)} />
-              </div>
-              <div className="field">
                 <label>Город доставки *</label>
                 <select value={fCity} onChange={(e) => setFCity(e.target.value)}>
                   {zones.map((z) => <option key={z.id} value={z.city}>{z.city} — {z.days}</option>)}
@@ -968,7 +958,7 @@ export default function Shop(props: ShopProps) {
                 <div className="kv-grid" style={{ marginBottom: 14 }}>
                   <div><div className="k">Имя</div><div className="v">{buyer.fullName || '—'}</div></div>
                   <div><div className="k">Телефон</div><div className="v">{buyer.phone || '—'}</div></div>
-                  <div><div className="k">Email</div><div className="v">{buyer.email}</div></div>
+                  <div><div className="k">Логин</div><div className="v">{buyer.login || buyer.email}</div></div>
                   <div><div className="k">Роль</div><div className="v">Покупатель</div></div>
                 </div>
                 <div className="modal-actions">
@@ -981,7 +971,6 @@ export default function Shop(props: ShopProps) {
                 <div className="chips" style={{ marginBottom: 14 }}>
                   <button className={`chip-f ${accMode === 'login' ? 'on' : ''}`} onClick={() => { setAccMode('login'); setAccMsg(null) }}>🔑 Войти</button>
                   <button className={`chip-f ${accMode === 'register' ? 'on' : ''}`} onClick={() => { setAccMode('register'); setAccMsg(null) }}>✨ Регистрация</button>
-                  <button className={`chip-f ${accMode === 'reset' ? 'on' : ''}`} onClick={() => { setAccMode('reset'); setAccMsg(null) }}>🔄 Сброс пароля</button>
                 </div>
 
                 {accMode === 'register' && (
@@ -995,16 +984,14 @@ export default function Shop(props: ShopProps) {
                 )}
 
                 <div className="field">
-                  <label>Email</label>
-                  <input type="email" value={aEmail} onChange={(e) => setAEmail(e.target.value)} placeholder="email@example.com" />
+                  <label>Логин</label>
+                  <input value={aLogin} onChange={(e) => setALogin(e.target.value)} placeholder="ваш логин" />
                 </div>
 
-                {accMode !== 'reset' && (
-                  <div className="field">
-                    <label>Пароль</label>
-                    <input type="password" value={aPassword} onChange={(e) => setAPassword(e.target.value)} placeholder="••••••" />
-                  </div>
-                )}
+                <div className="field">
+                  <label>Пароль</label>
+                  <input type="password" value={aPassword} onChange={(e) => setAPassword(e.target.value)} placeholder="••••••" />
+                </div>
 
                 {accMsg && (
                   <div className={`note-box ${accMsg.type === 'ok' ? '' : ''}`} style={accMsg.type === 'ok' ? { background: '#ecfdf5', borderColor: '#a7f3d0', color: '#065f46' } : { background: '#fef2f2', borderColor: '#fecaca', color: '#991b1b' }}>
@@ -1013,15 +1000,11 @@ export default function Shop(props: ShopProps) {
                 )}
 
                 <div className="modal-actions">
-                  {accMode === 'reset' ? (
-                    <button className="btn-primary" disabled={accBusy} onClick={doAcc}>{accBusy ? 'Отправка…' : 'Отправить письмо'}</button>
-                  ) : (
-                    <button className="btn-primary" disabled={accBusy} onClick={doAcc}>{accBusy ? 'Подожди…' : accMode === 'login' ? 'Войти' : 'Создать аккаунт'}</button>
-                  )}
+                  <button className="btn-primary" disabled={accBusy} onClick={doAcc}>{accBusy ? 'Подожди…' : accMode === 'login' ? 'Войти' : 'Создать аккаунт'}</button>
                   <button className="btn-cancel" onClick={() => setAccOpen(false)}>Отмена</button>
                 </div>
                 <p className="hint" style={{ textAlign: 'center', marginTop: 8 }}>
-                  {accMode === 'login' ? 'Не хочешь регистрироваться? Продолжай как <b>гость</b> — ничего не нужно вводить.' : 'Пароль отправляется на почту для сброса.'}
+                  {accMode === 'login' ? 'Не хочешь регистрироваться? Продолжай как <b>гость</b> — ничего не нужно вводить.' : 'Забыли пароль? Напишите владельцу Парвизу — он сбросит его из админ-панели.'}
                 </p>
               </>
             )}
