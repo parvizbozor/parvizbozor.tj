@@ -5,10 +5,13 @@ import DesktopDownload from './components/desktop-download'
 import type { Category, DemoOrder, Product, Promo, StatusKey, Store, Zone } from './data'
 import { STATUS_FLOW, STATUS_LABELS, effPrice, fmt } from './data'
 import LocationSheet from './components/location-sheet'
+import { PhotoLibraryModal } from './components/photo-library'
 import { formatAddress, type AddressValue } from './lib/locations'
 import type { BranchInput, StockMove } from './store'
 import * as store from './store'
 import { checkReceipt, providerLabel, receiptAutoCheck } from './lib/receipt'
+import { humanBytes } from './lib/image'
+import { slugify } from './lib/slug'
 import { goToRole } from './lib/role'
 
 const prettyCardNumber = store.prettyCardNumber
@@ -58,7 +61,7 @@ interface AdminProps {
   onSetStock: (productId: number, storeId: number, stock: number) => Promise<{ ok: boolean; error?: string }>
   onStockDeltaBranch: (productId: number, storeId: number, delta: number) => Promise<{ ok: boolean; error?: string }>
   onSetFlags: (storeId: number, flags: { showBranches?: boolean; acceptBranchOrders?: boolean }) => void
-  onUploadPhoto: (file: File) => Promise<{ ok: boolean; url?: string; error?: string }>
+  onUploadPhoto: (file: File) => Promise<{ ok: boolean; url?: string; error?: string; bytes?: number }>
   onRefresh: () => void
 }
 
@@ -468,7 +471,7 @@ function ProductFormModal(p: {
   initial: Product | null; categories: Category[]; notify: (m: string) => void
   chain: Store[]; defaultStoreId: number
   initialStock: Record<number, number>
-  onUploadPhoto: (file: File) => Promise<{ ok: boolean; url?: string; error?: string }>
+  onUploadPhoto: (file: File) => Promise<{ ok: boolean; url?: string; error?: string; bytes?: number }>
   onClose: () => void
   onSave: (prod: Product, isNew: boolean, stockByBranch: Record<number, number>) => Promise<{ ok: boolean; error?: string } | void>
 }) {
@@ -488,7 +491,8 @@ function ProductFormModal(p: {
   const [specsText, setSpecsText] = useState(() =>
     p.initial ? Object.entries(p.initial.specs).map(([k, v]) => `${k}: ${v}`).join('\n') : 'Экран: \nПамять: \nКамера: ',
   )
-  const [imgUrl, setImgUrl] = useState('')
+  const [library, setLibrary] = useState(false)
+  const [removedPhotos, setRemovedPhotos] = useState<string[]>([])
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
 
@@ -502,6 +506,7 @@ function ProductFormModal(p: {
       if (res.ok && res.url) {
         const url = res.url
         setD((prev) => ({ ...prev, images: [...prev.images, url], image: prev.image || url }))
+        if (res.bytes) p.notify(`🖼 Фото сжато до ${humanBytes(res.bytes)} и загружено`)
       } else {
         // без сервера (демо) — хотя бы превью
         const preview = await new Promise<string>((resolve) => {
@@ -549,6 +554,7 @@ function ProductFormModal(p: {
       setError(res.error || 'Товар не сохранился. Попробуй ещё раз.')
       return
     }
+    if (removedPhotos.length) void store.deleteFilesByUrls(removedPhotos)
     p.notify(isNew ? '✅ Товар добавлен — он уже в магазине!' : '✅ Товар обновлён')
     p.onClose()
   }
@@ -571,25 +577,36 @@ function ProductFormModal(p: {
           <label className="photo-drop">
             <input type="file" accept="image/*" multiple hidden disabled={uploading} onChange={(e) => onFiles(e.target.files)} />
             <div className="big">{uploading ? '⏳' : '🖼️'}</div>
-            <b>{uploading ? 'Загружаем фото…' : 'Нажми и загрузи фото с телефона или компьютера'}</b>
-            <span>можно несколько · первое фото — главное · фото сразу попадут на сервер</span>
+            <b>{uploading ? 'Сжимаем и загружаем фото…' : 'Нажми и загрузи фото с телефона или компьютера'}</b>
+            <span>можно несколько · первое фото — главное · фото сжимаются автоматически, место в хранилище не тратится</span>
           </label>
-          <div style={{ display: 'flex', gap: 8, marginTop: 9 }}>
-            <input style={{ flex: 1, border: '1.5px solid var(--line)', borderRadius: 11, padding: '9px 11px', fontSize: 13 }} placeholder="…или вставь ссылку на фото (URL)" value={imgUrl} onChange={(e) => setImgUrl(e.target.value)} />
-            <button type="button" className="btn-view-shop" onClick={() => { if (imgUrl.trim()) { setD((prev) => ({ ...prev, images: [...prev.images, imgUrl.trim()], image: prev.image || imgUrl.trim() })); setImgUrl('') } }}>Добавить</button>
+          <div style={{ display: 'flex', gap: 8, marginTop: 9, flexWrap: 'wrap' }}>
+            <button type="button" className="btn-view-shop" onClick={() => setLibrary(true)}>
+              🗂 Выбрать из коллекции фото
+            </button>
+            <span style={{ alignSelf: 'center', fontSize: 12, color: 'var(--gray)' }}>
+              готовые фото техники, одежды, мебели — без загрузки
+            </span>
           </div>
           {d.images.length > 0 && (
             <div className="photo-previews">
               {d.images.map((im, i) => (
                 <span className="pp" key={i}>
                   <img src={im} alt="" />
-                  <button type="button" onClick={() => setD((prev) => ({ ...prev, images: prev.images.filter((_, x) => x !== i), image: prev.images.find((_, x) => x !== i) || '' }))}>✕</button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = d.images[i]
+                      if (target && target.includes('/storage/v1/object/')) setRemovedPhotos((prev) => [...prev, target])
+                      setD((prev) => ({ ...prev, images: prev.images.filter((_, x) => x !== i), image: prev.images.find((_, x) => x !== i) || '' }))
+                    }}
+                  >✕</button>
                   {i === 0 && <span style={{ position: 'absolute', bottom: -6, left: 0, right: 0, textAlign: 'center', fontSize: 9.5, fontWeight: 800, color: '#2563eb' }}>ГЛАВНОЕ</span>}
                 </span>
               ))}
             </div>
           )}
-          <div className="hint">В рабочей версии фото загрузятся на сервер и будут доступны покупателям. Сейчас — только превью на экране.</div>
+          <div className="hint">Ссылку на фото вставлять не нужно: только файл или готовое фото из коллекции. Каждое фото уменьшается до ~1000 px и ~110 КБ.</div>
         </div>
 
         <div className="form-grid">
@@ -613,7 +630,12 @@ function ProductFormModal(p: {
           </div>
           <div className="field">
             <label>Артикул (SKU)</label>
-            <input placeholder="SAM-S24-128" value={d.sku} onChange={(e) => set({ sku: e.target.value })} />
+            <input
+              placeholder="оставь пустым — придумаем сами (ART-00124)"
+              value={d.sku}
+              onChange={(e) => set({ sku: e.target.value })}
+            />
+            <div className="hint">Пусто — программа сама присвоит артикул при сохранении.</div>
           </div>
           <div className="field full">
             <label>Склад: сколько штук в каждом филиале *</label>
@@ -664,10 +686,18 @@ function ProductFormModal(p: {
         {error && <div className="note-box" style={{ background: '#fef2f2', borderColor: '#fecaca', color: '#991b1b' }}>⚠️ {error}</div>}
         <div className="modal-actions">
           <button className="btn-cancel" onClick={p.onClose}>Отмена</button>
-          <button className="btn-primary" disabled={saving} onClick={save}>
+          <button className="btn-primary" disabled={saving || uploading} onClick={save}>
             {saving ? 'Сохраняю…' : isNew ? 'Добавить товар' : 'Сохранить изменения'}
           </button>
         </div>
+
+        {library && (
+          <PhotoLibraryModal
+            notify={p.notify}
+            onClose={() => setLibrary(false)}
+            onPick={(urls) => setD((prev) => ({ ...prev, images: [...prev.images, ...urls], image: prev.image || urls[0] }))}
+          />
+        )}
       </div>
     </div>
   )
@@ -1453,6 +1483,7 @@ function PlanPage(p: { store: Store; headStore: Store; notify: (m: string) => vo
   const [subs, setSubs] = useState<store.Subscription[]>([])
   const [payPlan, setPayPlan] = useState<store.PlanRow | null>(null)
   const [receipt, setReceipt] = useState({ url: '', text: '', note: '', cardId: 0 })
+  const [receiptUploading, setReceiptUploading] = useState(false)
   const [busy, setBusy] = useState(false)
 
   const reload = useCallback(() => {
@@ -1467,8 +1498,27 @@ function PlanPage(p: { store: Store; headStore: Store; notify: (m: string) => vo
   // Автопроверка: то же, что увидит Парвиз в очереди чеков.
   const check = payPlan && receipt.text.trim() ? checkReceipt(receipt.text, payPlan.price) : null
 
+  /** Фото чека: сжимаем в браузере и кладём в Storage — Парвиз откроет его в очереди. */
+  async function onReceiptFile(files: FileList | null) {
+    const file = files?.[0]
+    if (!file) return
+    setReceiptUploading(true)
+    const r = await store.uploadReceiptPhoto(head.id, file, file.name)
+    setReceiptUploading(false)
+    if (!r.ok || !r.url) {
+      p.notify('⚠️ ' + (r.error || 'Не удалось загрузить чек'))
+      return
+    }
+    setReceipt((prev) => ({ ...prev, url: r.url as string }))
+    p.notify(`🧾 Чек прикреплён${r.bytes ? ` (${humanBytes(r.bytes)})` : ''} — Парвиз увидит его в очереди`)
+  }
+
   async function sendReceipt() {
     if (!payPlan) return
+    if (!receipt.url && !receipt.text.trim()) {
+      p.notify('⚠️ Прикрепи фото чека или напиши текст перевода')
+      return
+    }
     setBusy(true)
     const r = await store.submitSellerPayment({
       storeId: head.id,
@@ -1665,18 +1715,49 @@ function PlanPage(p: { store: Store; headStore: Store; notify: (m: string) => vo
             <div className="pay-step">
               <span>2</span>
               <div>
-                <b>Пришли чек</b>
-                <small>ссылкой на файл или просто текстом перевода</small>
+                <b>Прикрепи фото чека</b>
+                <small>сфотографируй экран банка или квитанцию — этого достаточно, ссылку искать не нужно</small>
               </div>
             </div>
 
             <div className="field">
-              <label>Ссылка на чек</label>
-              <input value={receipt.url} onChange={(e) => setReceipt({ ...receipt, url: e.target.value })} placeholder="https://…" />
+              <label>Фото чека</label>
+              <label className="photo-drop">
+                <input
+                  type="file"
+                  accept="image/*"
+                  hidden
+                  disabled={receiptUploading}
+                  onChange={(e) => onReceiptFile(e.target.files)}
+                />
+                <div className="big">{receiptUploading ? '⏳' : receipt.url ? '✅' : '🧾'}</div>
+                <b>
+                  {receiptUploading
+                    ? 'Загружаем чек…'
+                    : receipt.url
+                      ? 'Чек прикреплён — нажми, чтобы заменить'
+                      : 'Нажми и выбери фото чека'}
+                </b>
+                <span>фото сжимается автоматически · можно снять камерой</span>
+              </label>
+              {receipt.url && (
+                <div className="photo-previews">
+                  <span className="pp">
+                    <img src={receipt.url} alt="Чек" />
+                    <button type="button" onClick={() => setReceipt({ ...receipt, url: '' })}>✕</button>
+                  </span>
+                </div>
+              )}
             </div>
             <div className="field">
-              <label>Текст перевода (если ссылки нет)</label>
-              <textarea rows={3} value={receipt.text} onChange={(e) => setReceipt({ ...receipt, text: e.target.value })} placeholder="Перевод 149 с. на карту 5100 **** 4567, 29.12.2026, статус: успешный" />
+              <label>Текст перевода — по желанию</label>
+              <textarea
+                rows={2}
+                value={receipt.text}
+                onChange={(e) => setReceipt({ ...receipt, text: e.target.value })}
+                placeholder="Перевод 149 с. на карту 5100 **** 4567, 29.12.2026, статус: успешный"
+              />
+              <div className="hint">Если фото не получилось — хватит и текста перевода.</div>
             </div>
 
             {check && (
@@ -1702,7 +1783,13 @@ function PlanPage(p: { store: Store; headStore: Store; notify: (m: string) => vo
             </div>
             <div className="modal-actions">
               <button className="btn-cancel" onClick={() => setPayPlan(null)}>Отмена</button>
-              <button className="btn-primary" disabled={busy} onClick={sendReceipt}>{busy ? 'Отправляю…' : 'Отправить чек'}</button>
+              <button
+                className="btn-primary"
+                disabled={busy || receiptUploading || (!receipt.url && !receipt.text.trim())}
+                onClick={sendReceipt}
+              >
+                {busy ? 'Отправляю…' : 'Отправить чек на проверку'}
+              </button>
             </div>
           </div>
         </div>
@@ -1723,6 +1810,10 @@ function SellerCategoriesPage(p: {
   const [own, setOwn] = useState<store.StoreCategory[]>([])
   const [loading, setLoading] = useState(true)
   const [draft, setDraft] = useState<{ slug: string; name: string; icon: string; parentSlug: string; sort: number; isNew: boolean } | null>(null)
+  const [slugTouched, setSlugTouched] = useState(false)
+  const [sub, setSub] = useState<{ parent: Category; name: string; icon: string } | null>(null)
+  const [subBusy, setSubBusy] = useState(false)
+  const [subError, setSubError] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -1747,7 +1838,6 @@ function SellerCategoriesPage(p: {
 
   async function submit() {
     if (!draft) return
-    if (!draft.slug.trim()) return setError('Адрес категории — латиницей, например «svet».')
     if (draft.name.trim().length < 2) return setError('Название — минимум 2 символа.')
     setBusy(true)
     setError('')
@@ -1760,6 +1850,20 @@ function SellerCategoriesPage(p: {
     p.notify(`✅ Категория «${draft.name}» сохранена`)
     setDraft(null)
     load()
+    p.onRefresh()
+  }
+
+  /** Продавец добавляет подкатегорию в общий каталог: «Телефоны → Аксессуары». */
+  async function saveSub() {
+    if (!sub) return
+    if (sub.name.trim().length < 2) return setSubError('Название — минимум 2 символа.')
+    setSubBusy(true)
+    setSubError('')
+    const r = await store.sellerAddSubcategory(sub.parent.slug, sub.name.trim(), sub.icon || '📦')
+    setSubBusy(false)
+    if (!r.ok) return setSubError(r.error || 'Не удалось создать подкатегорию')
+    p.notify(`✅ Подкатегория «${sub.name.trim()}» добавлена в «${sub.parent.name}»`)
+    setSub(null)
     p.onRefresh()
   }
 
@@ -1782,7 +1886,7 @@ function SellerCategoriesPage(p: {
         </div>
         <button
           className="btn-add"
-          onClick={() => { setError(''); setDraft({ slug: '', name: '', icon: '🧱', parentSlug: '', sort: own.length + 1, isNew: true }) }}
+          onClick={() => { setError(''); setSlugTouched(false); setDraft({ slug: '', name: '', icon: '🧱', parentSlug: '', sort: own.length + 1, isNew: true }) }}
         >
           ＋ Своя категория
         </button>
@@ -1798,6 +1902,15 @@ function SellerCategoriesPage(p: {
               <b>{c.name}</b>
               <button className={`toggle ${hidden ? '' : 'on'}`} onClick={() => togglePlatform(c.slug, c.name)} />
               <small>{hidden ? 'скрыта у вас' : 'показывается'}</small>
+              {!c.parentSlug && (
+                <button
+                  className="act-btn"
+                  title={`Добавить подкатегорию в «${c.name}»`}
+                  onClick={() => { setSubError(''); setSub({ parent: c, name: '', icon: '📦' }) }}
+                >
+                  ＋ Подкатегория
+                </button>
+              )}
             </div>
           )
         })}
@@ -1837,7 +1950,14 @@ function SellerCategoriesPage(p: {
             <div className="form-grid">
               <div className="field">
                 <label>Название *</label>
-                <input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="Свет" />
+                <input
+                  value={draft.name}
+                  onChange={(e) => {
+                    const name = e.target.value
+                    setDraft({ ...draft, name, slug: draft.isNew && !slugTouched ? slugify(name) : draft.slug })
+                  }}
+                  placeholder="Свет"
+                />
               </div>
               <div className="field">
                 <label>Иконка</label>
@@ -1845,8 +1965,15 @@ function SellerCategoriesPage(p: {
               </div>
             </div>
             <div className="field">
-              <label>Адрес (латиницей) *</label>
-              <input value={draft.slug} onChange={(e) => setDraft({ ...draft, slug: e.target.value })} disabled={!draft.isNew} placeholder="svet" lang="en" />
+              <label>Адрес (латиницей)</label>
+              <input
+                value={draft.slug}
+                onChange={(e) => { setSlugTouched(true); setDraft({ ...draft, slug: e.target.value }) }}
+                disabled={!draft.isNew}
+                placeholder="заполнится сам из названия"
+                lang="en"
+              />
+              <div className="hint">Можно не заполнять — программа сделает адрес сама.</div>
             </div>
             <div className="form-grid">
               <div className="field">
@@ -1867,6 +1994,46 @@ function SellerCategoriesPage(p: {
             <div className="modal-actions">
               <button className="btn-cancel" onClick={() => setDraft(null)}>Отмена</button>
               <button className="btn-primary" disabled={busy} onClick={submit}>{busy ? 'Сохраняю…' : 'Сохранить'}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {sub && (
+        <div className="modal-bg" onClick={(e) => e.target === e.currentTarget && setSub(null)}>
+          <div className="modal sm">
+            <div className="modal-head">
+              <div>
+                <h2>＋ Подкатегория в «{sub.parent.name}»</h2>
+                <p>
+                  Появится в каталоге внутри «{sub.parent.name}» — сможешь выбрать её в товаре
+                  и покупатели увидят её в магазине.
+                </p>
+              </div>
+              <button className="x-btn" onClick={() => setSub(null)}>✕</button>
+            </div>
+            <div className="form-grid">
+              <div className="field">
+                <label>Название *</label>
+                <input
+                  autoFocus
+                  value={sub.name}
+                  onChange={(e) => setSub({ ...sub, name: e.target.value })}
+                  placeholder="Аксессуары"
+                />
+              </div>
+              <div className="field">
+                <label>Иконка</label>
+                <input value={sub.icon} onChange={(e) => setSub({ ...sub, icon: e.target.value })} placeholder="📦" />
+              </div>
+            </div>
+            <div className="hint">Адрес (латиницей) программа сделает сама.</div>
+            {subError && (
+              <div className="note-box" style={{ background: '#fef2f2', borderColor: '#fecaca', color: '#991b1b' }}>⚠️ {subError}</div>
+            )}
+            <div className="modal-actions">
+              <button className="btn-cancel" onClick={() => setSub(null)}>Отмена</button>
+              <button className="btn-primary" disabled={subBusy} onClick={saveSub}>{subBusy ? 'Сохраняю…' : 'Создать подкатегорию'}</button>
             </div>
           </div>
         </div>

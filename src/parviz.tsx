@@ -7,6 +7,11 @@ import { fromDateDMY, toDateDMY } from './lib/mappers'
 import * as store from './store'
 import { PasswordInput, RecoveryScreen, ResetPasswordPanel, hasCirillic } from './auth-ui'
 import { providerLabel } from './lib/receipt'
+import { slugify } from './lib/slug'
+
+// Банки и кошельки Таджикистана — подсказки, чтобы быстро завести реквизиты под каждый банк.
+const BANK_PRESETS = ['Душанбе Сити', 'Амонатбанк', 'Эсхата', 'Алиф Банк', 'Ориёнбанк', 'Корти Милли', 'Тджулобилкоин']
+const WALLET_PRESETS = ['Алиф Моби', 'Душанбе Сити (кошелёк)']
 
 const prettyCardNumber = store.prettyCardNumber
 import { NotificationsBell } from './admin'
@@ -956,6 +961,36 @@ function PaymentsPage(p: {
               <label>Название</label>
               <input value={cardDraft.title} onChange={(e) => setCardDraft({ ...cardDraft, title: e.target.value })} placeholder="Карта Душанбе Сити" />
             </div>
+            <div className="flags-row" style={{ border: 'none', padding: 0, flexWrap: 'wrap', gap: 6 }}>
+              {BANK_PRESETS.map((bank) => (
+                <button
+                  key={bank}
+                  type="button"
+                  className={`chip-f ${cardDraft.bank === bank ? 'on' : ''}`}
+                  onClick={() => setCardDraft({
+                    ...cardDraft,
+                    bank,
+                    title: cardDraft.title?.trim() ? cardDraft.title : `Карта ${bank}`,
+                  })}
+                >
+                  {bank}
+                </button>
+              ))}
+              {WALLET_PRESETS.map((bank) => (
+                <button
+                  key={bank}
+                  type="button"
+                  className={`chip-f ${cardDraft.bank === bank ? 'on' : ''}`}
+                  onClick={() => setCardDraft({
+                    ...cardDraft,
+                    bank,
+                    title: cardDraft.title?.trim() ? cardDraft.title : `Кошелёк ${bank}`,
+                  })}
+                >
+                  💰 {bank}
+                </button>
+              ))}
+            </div>
             <div className="form-grid">
               <div className="field">
                 <label>Банк / сервис</label>
@@ -1016,6 +1051,7 @@ function GrantAccessModal(p: {
   onDone: () => void
 }) {
   const [storeId, setStoreId] = useState<number>(p.initial?.id ?? p.stores[0]?.id ?? 0)
+  const [query, setQuery] = useState('')
   const [planCode, setPlanCode] = useState<string>(p.initial?.plan || p.plans[1]?.code || p.plans[0]?.code || 'month')
   const plan = p.plans.find((x) => x.code === planCode)
   const today = new Date()
@@ -1024,6 +1060,12 @@ function GrantAccessModal(p: {
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+
+  // Быстрый поиск нужного магазина или филиала: по названию, городу и id.
+  const q = query.trim().toLowerCase()
+  const found = p.stores.filter((s) => !q
+    || `${s.name} ${s.city} ${s.id} ${s.owner}`.toLowerCase().includes(q))
+  const visibleStores = q ? found : p.stores
 
   async function submit() {
     if (!storeId) return setError('Выбери магазин.')
@@ -1048,11 +1090,34 @@ function GrantAccessModal(p: {
 
         <div className="field">
           <label>Магазин / филиал</label>
-          <select value={storeId} onChange={(e) => setStoreId(Number(e.target.value))}>
-            {p.stores.map((s) => (
-              <option key={s.id} value={s.id}>{s.parentId ? '🏬 ' : '🏪 '}{s.name}{s.city ? ` · ${s.city}` : ''}</option>
-            ))}
-          </select>
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="🔍 Поиск: название, город или номер магазина"
+          />
+          {p.stores.length === 0 ? (
+            <div className="note-box warn" style={{ marginTop: 8 }}>
+              Магазинов пока нет. Продавец появится здесь сразу после регистрации — нажми
+              «Обновить список».
+              <div style={{ marginTop: 8 }}>
+                <button className="btn-view-shop" onClick={p.onDone}>↻ Обновить список</button>
+              </div>
+            </div>
+          ) : (
+            <select
+              style={{ marginTop: 8 }}
+              value={storeId}
+              onChange={(e) => setStoreId(Number(e.target.value))}
+            >
+              {visibleStores.length === 0 && <option value={0}>— по запросу «{query}» ничего не найдено —</option>}
+              {visibleStores.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.parentId ? '🏬 ' : '🏪 '}{s.name}{s.city ? ` · ${s.city}` : ''} · #{s.id}
+                </option>
+              ))}
+            </select>
+          )}
+          <div className="hint">Найдено: {visibleStores.length} из {p.stores.length}. Филиалы — со значком 🏬.</div>
         </div>
         <div className="field">
           <label>Тариф</label>
@@ -1290,6 +1355,7 @@ function CatalogPage(p: {
   onRefresh: () => void
 }) {
   const [draft, setDraft] = useState<CategoryDraft | null>(null)
+  const [slugTouched, setSlugTouched] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -1301,6 +1367,7 @@ function CatalogPage(p: {
 
   function startNew(parentSlug = '') {
     setError('')
+    setSlugTouched(false)
     setDraft({
       slug: '', name: '', icon: parentSlug ? '📦' : '🧱', parentSlug,
       sort: (parentSlug ? childrenOf(parentSlug).length : heads.length) + 1, active: true, isNew: true,
@@ -1317,7 +1384,6 @@ function CatalogPage(p: {
 
   async function submit() {
     if (!draft) return
-    if (!draft.slug.trim()) return setError('Напиши адрес категории (латиницей): например, smartfony.')
     if (draft.name.trim().length < 2) return setError('Название — минимум 2 символа.')
     setBusy(true)
     setError('')
@@ -1398,7 +1464,14 @@ function CatalogPage(p: {
             <div className="form-grid">
               <div className="field">
                 <label>Название *</label>
-                <input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="Смартфоны" />
+                <input
+                  value={draft.name}
+                  onChange={(e) => {
+                    const name = e.target.value
+                    setDraft({ ...draft, name, slug: draft.isNew && !slugTouched ? slugify(name) : draft.slug })
+                  }}
+                  placeholder="Смартфоны"
+                />
               </div>
               <div className="field">
                 <label>Иконка</label>
@@ -1406,16 +1479,18 @@ function CatalogPage(p: {
               </div>
             </div>
             <div className="field">
-              <label>Адрес (латиницей) *</label>
+              <label>Адрес (латиницей)</label>
               <input
                 value={draft.slug}
-                onChange={(e) => setDraft({ ...draft, slug: e.target.value })}
+                onChange={(e) => { setSlugTouched(true); setDraft({ ...draft, slug: e.target.value }) }}
                 disabled={!draft.isNew}
-                placeholder="smartfony"
+                placeholder="заполнится сам: smartfony"
                 lang="en"
                 autoCapitalize="none"
               />
-              {!draft.isNew && <small style={{ color: '#94a3b8' }}>Адрес не меняется — иначе потеряются товары.</small>}
+              {!draft.isNew
+                ? <small style={{ color: '#94a3b8' }}>Адрес не меняется — иначе потеряются товары.</small>
+                : <small style={{ color: '#94a3b8' }}>Можно не заполнять — программа сделает адрес сама из названия.</small>}
             </div>
             <div className="form-grid">
               <div className="field">

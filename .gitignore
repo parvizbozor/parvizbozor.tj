@@ -32,3 +32,6 @@ native/android/keys/*.txt
 # Архив ключа подписи — только в закрытом Drive, не в Git
 BozorTJ_Android_Release_Key*.zip
 google_drive/
+
+# Исходники картинок для коллекции (готовые webp — в public/catalog)
+tmp/
