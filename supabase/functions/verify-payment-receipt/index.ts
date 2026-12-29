@@ -50,6 +50,23 @@ export function parseOperationNumber(text: string): string {
   return m ? m[1] : ''
 }
 
+/** Дата и время перевода из текста чека (Душанбе = UTC+5). */
+export function parseReceiptAt(text: string): string {
+  const d = text.match(/(?:дата(?:\s*операции)?)[^\d]{0,12}(\d{1,2})[.\-/](\d{1,2})[.\-/](\d{2,4})/i)
+  if (!d) return ''
+  const t = text.match(/(?:время(?:\s*операции)?)[^\d]{0,12}(\d{1,2}):(\d{2})(?::(\d{2}))?/i)
+  const year = Number(d[3]) < 100 ? 2000 + Number(d[3]) : Number(d[3])
+  const month = Number(d[2])
+  const day = Number(d[1])
+  if (!year || !month || !day) return ''
+  const hours = t ? Number(t[1]) : 0
+  const minutes = t ? Number(t[2]) : 0
+  const seconds = t && t[3] ? Number(t[3]) : 0
+  const ms = Date.UTC(year, month - 1, day, hours - 5, minutes, seconds)
+  if (!Number.isFinite(ms)) return ''
+  return new Date(ms).toISOString()
+}
+
 export function looksSuccessful(text: string): boolean {
   if (!text) return false
   if (SUCCESS_RE.test(text)) return true
@@ -174,6 +191,7 @@ Deno.serve(async (req: Request) => {
     const confirmed = looksSuccessful(ocrText)
     const recipient = parseRecipient(ocrText)
     const operationNumber = parseOperationNumber(ocrText)
+    const receiptAt = parseReceiptAt(ocrText)
 
     const payload = {
       source: imageBase64 ? 'photo' : ocrText ? 'receipt' : 'client',
@@ -181,6 +199,7 @@ Deno.serve(async (req: Request) => {
       status_confirmed: confirmed,
       recipient_account: recipient,
       receipt_number: operationNumber,
+      receipt_at: receiptAt,
       ocr_text: ocrText.slice(0, 4000),
     }
 
@@ -208,7 +227,16 @@ Deno.serve(async (req: Request) => {
     return new Response(
       JSON.stringify({
         ...data,
-        parsed: { amount, ocr_amount: parsedAmount, status_confirmed: confirmed, recipient, receipt_hash: receiptHash, ocr: Boolean(ocrText) },
+        parsed: {
+          amount,
+          ocr_amount: parsedAmount,
+          status_confirmed: confirmed,
+          recipient,
+          receipt_number: operationNumber,
+          receipt_at: receiptAt,
+          receipt_hash: receiptHash,
+          ocr: Boolean(ocrText),
+        },
       }),
       { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
     )

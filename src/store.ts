@@ -1606,6 +1606,10 @@ export interface OrderReceipt {
   createdAt: string
   confirmed: boolean
   note: string
+  /** Номер операции банка — главный признак «чек уже был». */
+  number: string
+  /** Дата и время перевода из чека. */
+  at: string
 }
 
 export async function loadOrderReceipt(orderId: number): Promise<OrderReceipt | null> {
@@ -1621,6 +1625,8 @@ export async function loadOrderReceipt(orderId: number): Promise<OrderReceipt | 
     createdAt: toDateTimeHuman(r.created_at as string),
     confirmed: Boolean(r.status_confirmed),
     note: String(r.note ?? ''),
+    number: String(r.receipt_number ?? ''),
+    at: r.receipt_at ? toDateTimeHuman(r.receipt_at as string) : '',
   }
 }
 

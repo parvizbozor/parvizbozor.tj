@@ -897,6 +897,10 @@ function OrderDetailModal(p: {
             <div style={{ fontSize: 13, color: '#334155' }}>
               Сумма: <b>{fmt(receipt.amount)} с.</b> · {receipt.createdAt} · {receipt.status === 'approved' ? 'принят' : receipt.status === 'underpaid' ? 'недоплата' : 'на проверке'}
             </div>
+            <div style={{ fontSize: 12, color: '#64748b', marginTop: 4 }}>
+              {receipt.at ? <>Перевод: <b>{receipt.at}</b> · </> : null}
+              {receipt.number ? <>№ операции <b>{receipt.number}</b></> : 'номер операции не распознан'}
+            </div>
             {receipt.note && (
               <div style={{ marginTop: 6, fontSize: 12, color: '#9a3412', background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 8, padding: '6px 8px' }}>
                 ⚠️ {receipt.note}
