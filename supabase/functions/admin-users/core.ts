@@ -91,6 +91,34 @@ function readablePassword(): string {
   return `BZ-${chars.slice(0, 4).join('')}-${chars.slice(4, 8).join('')}`
 }
 
+/**
+ * Email для сброса пароля. Логин ищем сначала в profiles (там лежит настоящий
+ * email: у магазинов `<логин>@bozortj.local`, у Парвиза — реальная почта),
+ * и только потом пробуем шаблон — как `reset_password` в SmartMaktab,
+ * который принимает user_id или email.
+ */
+async function resolveTargetEmail(
+  fetchImpl: FetchImpl,
+  baseUrl: string,
+  serviceKey: string,
+  login: string,
+  emailRaw: string,
+): Promise<string> {
+  if (emailRaw) return emailRaw
+  const handle = login.toLowerCase().trim()
+  if (!handle) return ''
+  const res = await sbFetch(
+    fetchImpl,
+    `${baseUrl}/rest/v1/profiles?login=eq.${encodeURIComponent(handle)}&select=email&limit=1`,
+    { method: 'GET', headers: serviceHeaders(serviceKey) },
+  )
+  const fromProfile = Array.isArray(res.data) && res.data[0] && typeof res.data[0].email === 'string'
+    ? String(res.data[0].email).toLowerCase()
+    : ''
+  if (fromProfile) return fromProfile
+  return loginEmail(login)
+}
+
 export function createAdminUsersHandler(deps: AdminDeps) {
   const fetchImpl: FetchImpl = deps.fetchImpl ?? fetch
   const env = deps.env
@@ -132,7 +160,7 @@ export function createAdminUsersHandler(deps: AdminDeps) {
     if (action === 'reset_password') {
       const login = typeof body.login === 'string' ? body.login.trim() : ''
       const emailRaw = typeof body.email === 'string' ? body.email.trim().toLowerCase() : ''
-      const targetEmail = emailRaw || loginEmail(login)
+      const targetEmail = await resolveTargetEmail(fetchImpl, baseUrl, env.serviceKey, login, emailRaw)
       if (!targetEmail) return json(400, { error: 'login_required' })
 
       const custom = typeof body.password === 'string' ? body.password.trim() : ''
@@ -162,7 +190,7 @@ export function createAdminUsersHandler(deps: AdminDeps) {
     if (action === 'find_user') {
       const login = typeof body.login === 'string' ? body.login.trim() : ''
       const emailRaw = typeof body.email === 'string' ? body.email.trim().toLowerCase() : ''
-      const targetEmail = emailRaw || loginEmail(login)
+      const targetEmail = await resolveTargetEmail(fetchImpl, baseUrl, env.serviceKey, login, emailRaw)
       if (!targetEmail) return json(400, { error: 'login_required' })
       const id = await findUserIdByEmail(fetchImpl, baseUrl, env.serviceKey, targetEmail)
       return json(200, { ok: true, exists: !!id, user_id: id || null, email: targetEmail })

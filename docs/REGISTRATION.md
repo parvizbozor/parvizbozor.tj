@@ -194,26 +194,35 @@ npm ci && npm run build      # затем выложить содержимое 
 из `grant execute on function public.register_by_login(...)` и
 `public.login_by_login(...)`.
 
-### 5.7. Сброс пароля
+### 5.7. Сброс пароля — как в SmartMaktab (без писем)
 
-Три пути, от надёжного к запасному:
+В SmartMaktab пароли **не сбрасываются письмами вообще**: супер-админ вызывает
+`admin-users` → `reset_password` (по `user_id`/`email`), Admin API меняет пароль,
+а панель показывает новый (или владелец задаёт его сам). BozorTJ приведён к тому же
+виду:
 
-1. **В панели, без почты (рекомендую).** Парвиз → Настройки → «🔑 Мой пароль»:
-   новый пароль сохраняется прямо в его сессию (`auth.updateUser`). Так же
-   сбрасываются пароли магазинов/покупателей — блок «🔐 Сброс пароля магазина /
-   покупателя» (Edge Function `admin-users`, Admin API, без писем).
-2. **По ссылке из письма.** Кнопка «Сброс пароля» на `parviz.html` →
-   `resetPasswordForEmail(email, { redirectTo })`. `redirectTo` теперь передаётся
-   явно (`…/parviz.html`), поэтому письмо больше не уводит в корень
-   `parvizbozor.github.io` (там сайта нет — отсюда была ошибка). Приложение
-   распознаёт `#access_token=…&type=recovery` и показывает экран «Новый пароль»
-   (`auth.updateUser`), а на просроченную ссылку — понятное сообщение.
-3. **Supabase → Authentication → Users → Reset password** — если почта недоступна.
+| Кто | Как меняет пароль |
+|---|---|
+| Парвиз (свой) | Панель → **Настройки → «🔑 Мой пароль»** (`auth.updateUser`, почта не нужна) |
+| Продавец / покупатель | Парвиз → **Настройки → «🔐 Сброс пароля магазина / покупателя»** → логин + новый пароль (Edge Function `admin-users`, Admin API) |
+| Парвиз (забыл совсем, войти не может) | Supabase → **Authentication → Users → Reset password**; ссылка из письма откроет `parviz.html` с экраном «Новый пароль» |
 
-В `uri_allow_list` добавлены `https://parvizbozor.github.io/**` и
-`https://parvizbozor.tj/**`, иначе Supabase подменяет `redirect_to` на `site_url`.
+Что изменено относительно прежней версии:
 
-### 5.7. Если проект новый (с нуля)
+* кнопка «Сброс пароля» по почте **убрана** с экрана входа `parviz.html`
+  (вместо неё подсказка, где менять пароль);
+* `admin-users` ищет email по логину в `profiles` — поэтому сброс работает и для
+  Парвиза: достаточно ввести `parviz`, а не его настоящий gmail;
+* вход в панель принимает **и логин, и email**: для логина реальный адрес
+  разрешается серверным `login_by_login`, поэтому `parviz` тоже пускает;
+* экран «🔄 Новый пароль» (`type=recovery`) остался как страховка — если Парвиз
+  сделает сброс из Dashboard, ссылка приведёт на `parviz.html` и попросит новый
+  пароль, а не покажет ошибку;
+* `uri_allow_list` = `https://parvizbozor.github.io/**`, `https://parvizbozor.tj/**`,
+  `http://localhost:5173/**`, `http://localhost:4173/**`, `http://127.0.0.1:5173/**`;
+  `site_url` = `https://parvizbozor.github.io/parvizbozor.tj/`.
+
+### 5.8. Если проект новый (с нуля)
 
 ```bash
 supabase link --project-ref <ref>

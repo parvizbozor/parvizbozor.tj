@@ -449,6 +449,14 @@ console.log('\n8. Миграции 001 / 008 / 009')
   check('008: закрывает set_profile_details для authenticated', /'set_profile_details'/.test(hardening))
   check('008: починяет старые аккаунты (instance_id + identities)', /instance_id = coalesce\(instance_id, '00000000-0000-0000-0000-000000000000'::uuid\)/i.test(hardening) && /insert into auth\.identities/i.test(hardening))
 
+  const adminCore = readFileSync(new URL('../supabase/functions/admin-users/core.ts', import.meta.url), 'utf8')
+  check('admin-users: email для сброса берётся из profiles по логину', /profiles\?login=eq\./.test(adminCore))
+  check('admin-users: сброс пароля не зависит от писем', !/resetPasswordForEmail|mailer|smtp/i.test(adminCore))
+
+  const parvizUi = readFileSync(new URL('../src/parviz.tsx', import.meta.url), 'utf8')
+  check('панель: нет сброса пароля по почте', !/resetPasswordForEmail|onResetPassword/.test(parvizUi))
+  check('панель: есть смена своего пароля', /changeOwnPassword/.test(parvizUi))
+
   const compat = readFileSync(new URL('../supabase/migrations/009_register_by_login_compat.sql', import.meta.url), 'utf8')
   check('009: register_by_login пишет GoTrue-совместимую строку', /aud/.test(compat) && /instance_id/.test(compat) && /crypt\(p_password, gen_salt\('bf', 10\)\)/i.test(compat))
   check('009: register_by_login создаёт auth.identities', /insert into auth\.identities/i.test(compat))
