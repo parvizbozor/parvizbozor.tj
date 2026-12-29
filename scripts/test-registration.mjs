@@ -2116,6 +2116,24 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   )
 }
 
+// 34. Защита по номеру операции и времени перевода.
+{
+  const mig34 = readRel('supabase/migrations/034_receipt_number_and_time.sql')
+  const fn34 = readRel('supabase/functions/verify-payment-receipt/index.ts')
+  const admin34 = readRel('src/admin.tsx')
+  const store34 = readRel('src/store.ts')
+  const mod34 = await import('../supabase/functions/verify-payment-receipt/index.ts')
+
+  const dc = 'Дата операции: 29.12.2026\nВремя операции: 21:38:41\nНомер операции: 2341579769\nСчет получателя: 992206800600\nСумма операции: 2.00 TJS\nСтатус: Успешный'
+  check('чек: номер операции распознаётся', mod34.parseOperationNumber(dc) === '2341579769')
+  check('чек: дата и время перевода распознаются', mod34.parseReceiptAt(dc) === '2026-12-29T16:38:41.000Z')
+  check('чек: ключ по номеру операции', /'op:' \|\| v_number/.test(mig34))
+  check('чек: ключ по времени и сумме', /'time:' \|\| to_char\(v_at/.test(mig34))
+  check('чек: старый чек не засчитывается сам', /interval '48 hours'/.test(mig34) && /старый, нужна проверка/.test(mig34))
+  check('чек: похожая оплата за час — на проверку', /interval '60 minutes'/.test(mig34) && /Похожая оплата по этому номеру/.test(mig34))
+  check('чек: продавец видит номер операции и время', /receipt_number: operationNumber/.test(fn34) && /receipt_at: receiptAt/.test(fn34) && /№ операции/.test(admin34) && /receipt_at/.test(store34))
+}
+
 // ============ Итог ============
 
 console.log(`\n${failed === 0 ? '✅' : '❌'} Проверок пройдено: ${passed}, провалено: ${failed}`)
