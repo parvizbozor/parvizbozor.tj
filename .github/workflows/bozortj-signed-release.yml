@@ -117,6 +117,9 @@ jobs:
       # только на этом запуске. APK из такой сборки нельзя публиковать.
       - name: Временный ключ (только для проверки сборки)
         if: ${{ inputs.temp_key }}
+        env:
+          # Временному ключу нечего сверять с боевым сертификатом.
+          ANDROID_CERT_SHA256: ''
         run: |
           set -euo pipefail
           KS="$RUNNER_TEMP/keys/release-temp.p12"
