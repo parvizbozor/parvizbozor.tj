@@ -1242,18 +1242,25 @@ console.log('\n15. Этап 6 — реквизиты, автопроверка �
   const auto = receiptAutoCheck(ok)
   check('чек: payload для очереди админа', auto.amount === 149 && auto.verdict === 'ok' && auto.status === 'успешно' && auto.card_last4 === '5678')
 
-  // Парсер в Edge Function и в панели не разъехались.
+  // Функция проверки чека: принимает реальный чек и никогда не «отклоняет» оплату.
   globalThis.Deno = { serve: () => {}, env: { get: () => '' } }
   const edge = await import('../supabase/functions/verify-payment-receipt/index.ts')
-  const samples = [
-    'Душанбе Сити. Перевод 149 сомони. Статус: успешный. Карта **** 4567. 29.12.2026',
-    'Алиф: операция выполнена, сумма 100 с., 28.12.2026',
-    'Амонатбонк. Перевод отклонён. Сумма 149 сомони',
-    'перевод 399 сомони на счёт +992900000000 выполнен',
-  ]
   check(
-    'чек: Edge Function и панель разбирают чек одинаково',
-    samples.every((x) => JSON.stringify(coreParseReceipt(x)) === JSON.stringify(edge.parseReceiptText(x))),
+    'чек: сумма из фото чека распознаётся',
+    edge.parseAmount('Душанбе Сити. Перевод 149 сомони. Карта **** 4567') === 149 &&
+      edge.parseAmount('Алиф: операция выполнена, сумма 100 с., 28.12.2026') === 100 &&
+      edge.parseAmount('Итого к оплате: 2 490 с.') === 2490,
+  )
+  check(
+    'чек: нераспознанный текст не считается провалом',
+    edge.looksSuccessful('перевод 399 сомони на счёт +992900000000 выполнен') === true &&
+      edge.looksSuccessful('нет тут ничего') === true &&
+      edge.looksSuccessful('Перевод отклонён. Сумма 149 сомони') === false,
+  )
+  const edgeSrc = readFileSync(new URL('../supabase/functions/verify-payment-receipt/index.ts', import.meta.url), 'utf8')
+  check(
+    'чек: функция пишет в базу через submit_payment_receipt_v2 и не отвечает 4xx',
+    /submit_payment_receipt_v2/.test(edgeSrc) && !/status: 4\d\d/.test(edgeSrc) && !/status: 5\d\d/.test(edgeSrc),
   )
 
   // 15.3 Слой данных.
@@ -1995,6 +2002,25 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('покупатели: отдельный раздел со списком', /page === 'buyers'/.test(parviz27) && /admin_buyers/.test(mig27))
   check('склад: свои товары видны после блокировки/разблокировки', /loadOwnProducts/.test(store27) && /loadOwnProducts\(chain\.map/.test(seller27))
   check('склад: удобные карточки с итогом и поиском', /stock-cards/.test(css27) && /sc-total/.test(css27) && /stock-search/.test(admin27))
+
+// 28. Чек покупателя: принимается всегда, как в SmartMaktab.
+{
+  const store28 = readRel('src/store.ts')
+  const shop28 = readRel('src/shop.tsx')
+  const admin28 = readRel('src/admin.tsx')
+  const mig28 = readRel('supabase/migrations/028_receipt_accept_like_smartmaktab.sql')
+  const fn28 = readRel('supabase/functions/verify-payment-receipt/index.ts')
+
+  check('чек: «не прошёл проверку» больше не пугает покупателя', !/Чек не прошёл проверку/.test(shop28) && !/payResult === 'rejected'/.test(shop28))
+  check('чек: фото сжимается до отправки', /export async function receiptImageBase64/.test(store28) && /maxBytes: 180 \* 1024/.test(store28))
+  check('чек: фото уходит в хранилище для продавца', /uploadOrderReceipt/.test(store28) && /uploadOrderReceipt\(payStoreInfo/.test(shop28))
+  check('чек: запасной путь мимо функции', /submit_payment_receipt_v2/.test(store28) && /if \(r && r\.ok\) return r/.test(store28))
+  check('чек: в базе сумма не распозналась — берём сумму заказа', /v_amount := coalesce\(nullif\(p_amount, 0\), v_expected\)/.test(mig28))
+  check('чек: база не отклоняет оплату без нужды', /'status', 'paid'/.test(mig28) && /'status', 'underpaid'/.test(mig28) && /'status', 'pending'/.test(mig28))
+  check('чек: продавец видит фото чека в заказе', /loadOrderReceipt/.test(store28) && /Чек от покупателя/.test(admin28) && /get_order_receipt/.test(mig28))
+  check('чек: функция не отвечает 4xx/5xx на чек', /submit_payment_receipt_v2/.test(fn28) && !/status: 4\d\d/.test(fn28) && !/status: 5\d\d/.test(fn28))
+  check('чек: функция принимает неуверенное распознавание', /looksSuccessful/.test(fn28) && /parseAmount/.test(fn28))
+}
 
 // ============ Итог ============
 

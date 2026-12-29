@@ -143,8 +143,11 @@ export default function Shop(props: ShopProps) {
   const [payReceiptText, setPayReceiptText] = useState('')
   const [payAmount, setPayAmount] = useState('')
   const [payBusy, setPayBusy] = useState(false)
-  const [payResult, setPayResult] = useState<'pending' | 'paid' | 'underpaid' | 'rejected' | null>(null)
+  type PayResultStatus = 'pending' | 'paid' | 'underpaid' | 'error'
+  const [payResult, setPayResult] = useState<PayResultStatus | null>(null)
   const [payFile, setPayFile] = useState<string>('')
+  const [payPhoto, setPayPhoto] = useState<File | null>(null)
+  const [payFileName, setPayFileName] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
   const [catalogCat, setCatalogCat] = useState<string | null>(null)
   const [onlyDiscount, setOnlyDiscount] = useState(false)
@@ -479,7 +482,11 @@ export default function Shop(props: ShopProps) {
       setPromoInput('')
       setPayResult(null)
       setPayReceiptText('')
-      setPayAmount('')
+      // Сумма заказа уже подставлена: если чек не распознается, оплата всё равно засчитается.
+      setPayAmount(String(total))
+      setPayPhoto(null)
+      setPayFile('')
+      setPayFileName('')
       setScreen(fPayment === 'online_pending' ? 'pay' : 'success')
     } catch {
       setFormError('Ошибка создания заказа. Проверь связь с интернетом.')
@@ -490,33 +497,55 @@ export default function Shop(props: ShopProps) {
 
   async function submitPayment() {
     if (!lastOrderNumber) return
+    if (!payReceiptText.trim() && !payFile && !payPhoto) {
+      props.notify('⚠️ Пришлите текст перевода или фото чека')
+      return
+    }
     setPayBusy(true)
     try {
-      const res = await store.submitPayment(lastOrderNumber, payReceiptText, payAmount ? Number(payAmount) : undefined, payMethod, payFile)
+      // Фото кладём в хранилище, чтобы продавец видел чек. Если не вышло — не страшно.
+      let receiptUrl = ''
+      if (payPhoto) receiptUrl = await store.uploadOrderReceipt(payStoreInfo?.id || 0, payPhoto)
+
+      const res = await store.submitPayment(
+        lastOrderNumber,
+        payReceiptText,
+        payAmount ? Number(payAmount) : undefined,
+        payMethod,
+        payFile,
+        receiptUrl,
+      )
+      setPayBusy(false)
       if (res.ok) {
-        setPayResult(res.status as any)
-        setPayBusy(false)
+        setPayResult((res.status || 'pending') as PayResultStatus)
         if (res.status === 'paid') {
-          props.notify('Оплата прошла успешно!')
+          setPayPhoto(null)
+          props.notify('✅ Оплата принята — заказ оплачен')
           props.onRefresh()
         } else if (res.status === 'underpaid') {
-          props.notify('Недоплата — подожди Парвиза')
+          props.notify('⚠️ На чеке сумма меньше заказа — продавец свяжется')
+        } else {
+          props.notify('⏳ Чек отправлен продавцу — он подтвердит оплату')
+          props.onRefresh()
         }
       } else {
-        setPayResult('rejected')
-        setPayBusy(false)
+        setPayResult('error')
       }
     } catch {
-      setPayResult('rejected')
       setPayBusy(false)
+      setPayResult('error')
     }
   }
 
-  function onPayFile(file: File | null) {
+  /** Фото чека: сжимаем сразу в браузере — иначе с телефона уходят мегабайты и проверка падает. */
+  async function onPayFile(file: File | null) {
     if (!file) return
-    const reader = new FileReader()
-    reader.onload = () => setPayFile(String(reader.result || '').split(',')[1] || '')
-    reader.readAsDataURL(file)
+    setPayFileName(file.name)
+    setPayPhoto(file)
+    const base64 = await store.receiptImageBase64(file)
+    setPayFile(base64)
+    if (base64) props.notify('🖼 Фото чека добавлено')
+    else props.notify('⚠️ Фото не прочиталось — пришлите текст перевода')
   }
 
   // Магазин для оплаты: сначала по заказу (корзина после оформления уже пустая),
@@ -1281,8 +1310,11 @@ export default function Shop(props: ShopProps) {
                   />
                 </div>
                 <div className="field" style={{ marginTop: 12 }}>
-                  <label><Icon e="📷" /> Загрузить фото чека (необязательно)</label>
+                  <label><Icon e="📷" /> Фото чека из банка</label>
                   <input ref={fileRef} type="file" accept="image/*" capture="environment" style={{ fontSize: 12 }} onChange={(e) => onPayFile(e.target.files?.[0] ?? null)} />
+                  {payFileName && (
+                    <div className="hint">✓ {payFileName} — чек прикреплён, можно отправлять</div>
+                  )}
                 </div>
 
                 {payResult === 'paid' && (
@@ -1291,15 +1323,19 @@ export default function Shop(props: ShopProps) {
                 {payResult === 'underpaid' && (
                   <div className="note-box" style={{ background: '#fffbeb', borderColor: '#fde68a', color: '#92400e' }}><Icon e="⚠" /> Недоплата. Заказ поставлен в «ожидание» — Парвиз проверит чек.</div>
                 )}
-                {payResult === 'rejected' && (
-                  <div className="note-box" style={{ background: '#fef2f2', borderColor: '#fecaca', color: '#991b1b' }}><Icon e="✕" /> Чек не прошёл проверку. Проверьте данные и отправьте чек ещё раз.</div>
+                {payResult === 'error' && (
+                  <div className="note-box" style={{ background: '#fef2f2', borderColor: '#fecaca', color: '#991b1b' }}>
+                    <Icon e="✕" /> Не удалось отправить чек — проверьте интернет и нажмите ещё раз. Оплата не потеряется.
+                  </div>
                 )}
                 {payResult === 'pending' && (
-                  <div className="note-box" style={{ background: '#eff6ff', borderColor: '#bfdbfe', color: '#1e40af' }}>⏳ Чек принят в обработку. Парвиз примет решение.</div>
+                  <div className="note-box" style={{ background: '#eff6ff', borderColor: '#bfdbfe', color: '#1e40af' }}>
+                    ⏳ Чек у продавца. Он увидит фото перевода и подтвердит оплату — заказ останется у вас.
+                  </div>
                 )}
 
-                <button className="btn-primary" style={{ width: '100%', marginTop: 16 }} disabled={payBusy || (!payReceiptText && !payFile)} onClick={submitPayment}>
-                  {payBusy ? 'Проверка…' : 'Отправить чек и проверить'}
+                <button className="btn-primary" style={{ width: '100%', marginTop: 16 }} disabled={payBusy || (!payReceiptText.trim() && !payFile && !payPhoto)} onClick={submitPayment}>
+                  {payBusy ? 'Отправляем чек…' : 'Отправить чек продавцу'}
                 </button>
                 <div style={{ display: 'flex', gap: 9, marginTop: 12 }}>
                   <button className="btn-outline" onClick={() => setScreen('orders')}>Статус заказа</button>

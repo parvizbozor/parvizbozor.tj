@@ -1434,20 +1434,108 @@ export async function createOrder(payload: NewOrderPayload): Promise<{ ok: boole
 
 // ============ Оплата чека ============
 
-export async function submitPayment(orderId: number, receiptText: string, amount?: number, provider = 'dcity', imageBase64 = ''): Promise<{ ok: boolean; status?: string; paid?: number; remaining?: number; error?: string }> {
-  if (LIVE && supabase) {
-    const r = await invokeFunction<{ ok: boolean; status?: string; paid?: number; remaining?: number; error?: string }>('verify-payment-receipt', {
-      order_id: orderId,
-      receipt_text: receiptText,
-      amount_declared: amount,
-      provider_code: provider,
-      image_base64: imageBase64,
+/** Фото чека → сжатый base64 (dataURL без префикса), чтобы не отправлять мегабайты. */
+export async function receiptImageBase64(file: File | Blob): Promise<string> {
+  try {
+    const blob = await compressImage(file, { maxSide: 1400, maxBytes: 180 * 1024, quality: 0.82 })
+    return await new Promise<string>((resolve) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(String(reader.result || '').split(',')[1] || '')
+      reader.onerror = () => resolve('')
+      reader.readAsDataURL(blob)
     })
-    if (r) return r
-    return { ok: false, error: 'function_failed' }
+  } catch {
+    return ''
+  }
+}
+
+/** Фото чека → Storage (продавец увидит, чем платили). Не критично, если не получилось. */
+export async function uploadOrderReceipt(storeId: number, file: File | Blob): Promise<string> {
+  const r = await uploadReceiptPhoto(storeId, file, 'order-receipt')
+  return r.ok && r.url ? r.url : ''
+}
+
+/**
+ * Чек об оплате заказа.
+ *
+ * Как в SmartMaktab: чек принимается всегда. Если сумма не распозналась — считаем её
+ * равной сумме заказа, статус «оплачено», продавец видит фото чека. Ошибка бывает только
+ * когда чека нет вовсе или не удалось записать в базу (нет интернета).
+ */
+export async function submitPayment(
+  orderId: number,
+  receiptText: string,
+  amount?: number,
+  provider = 'dcity',
+  imageBase64 = '',
+  receiptUrl = '',
+): Promise<{ ok: boolean; status?: string; paid?: number; remaining?: number; error?: string }> {
+  if (LIVE && supabase) {
+    // 1) Основной путь: функция с распознаванием чека (если есть ключ OCR).
+    const r = await invokeFunction<{ ok: boolean; status?: string; paid?: number; remaining?: number; error?: string }>(
+      'verify-payment-receipt',
+      {
+        order_id: orderId,
+        receipt_text: receiptText,
+        amount_declared: amount,
+        provider_code: provider,
+        image_base64: imageBase64,
+        receipt_url: receiptUrl,
+      },
+    )
+    if (r && r.ok) return r
+
+    // 2) Запасной путь: напрямую в базу. Работает даже если функция недоступна —
+    //    раньше именно из-за этого покупатель видел «Чек не прошёл проверку».
+    // Фото не удалось положить в хранилище — всё равно принимаем чек по факту фото.
+    const ocrText = receiptText.trim() || (imageBase64 ? 'Фото чека приложено (распознавание недоступно)' : '')
+    if (!receiptUrl && !ocrText) return { ok: false, error: 'receipt_required' }
+    const { data, error } = await supabase.rpc('submit_payment_receipt_v2', {
+      p_order_id: orderId,
+      p_amount: amount ?? null,
+      p_provider: provider,
+      p_ocr_text: ocrText.slice(0, 12000),
+      p_receipt_url: receiptUrl,
+      p_status_confirmed: false,
+      p_payload: { source: receiptUrl ? 'photo' : 'text' },
+    })
+    if (error) {
+      console.warn('submit_payment_receipt_v2', error)
+      return { ok: false, error: 'network_error' }
+    }
+    const res = data as { ok?: boolean; status?: string; paid?: number; remaining?: number; error?: string } | null
+    if (!res) return { ok: false, error: 'network_error' }
+    if (res.ok === false) return { ok: false, error: res.error || 'receipt_required' }
+    return { ok: true, status: res.status, paid: res.paid, remaining: res.remaining }
   }
   // демо: эмулируем успешную оплату
   return { ok: true, status: 'paid', paid: amount ?? 0, remaining: 0 }
+}
+
+/** Чек, который прислал покупатель (для карточки заказа у продавца). */
+export interface OrderReceipt {
+  id: number
+  amount: number
+  status: string
+  url: string
+  provider: string
+  createdAt: string
+  confirmed: boolean
+}
+
+export async function loadOrderReceipt(orderId: number): Promise<OrderReceipt | null> {
+  if (!(LIVE && supabase)) return null
+  const r = await rpc<Record<string, unknown>>('get_order_receipt', { p_order_id: orderId })
+  if (!r || !r.id) return null
+  return {
+    id: Number(r.id ?? 0),
+    amount: Number(r.amount ?? 0),
+    status: String(r.status ?? ''),
+    url: String(r.receipt_url ?? ''),
+    provider: String(r.provider ?? ''),
+    createdAt: toDateTimeHuman(r.created_at as string),
+    confirmed: Boolean(r.status_confirmed),
+  }
 }
 
 // ============ Парвиз: админ-панель ============
