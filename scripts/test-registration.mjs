@@ -1445,6 +1445,17 @@ console.log('\n17. Покупатель — дизайн 1:1 по макету �
   check('плавность: кадр экрана входит мягко', /@keyframes screenSea/.test(sea) && /cubic-bezier\(\.22,\.9,\.24,1\) both/.test(sea))
   check('плавность: баннер входит с масштабом', /@keyframes heroIn/.test(sea))
   check('плавность: при «меньше движения» всё стоит', /@media \(prefers-reduced-motion: reduce\)[\s\S]{0,600}\.shop-app \.sheet/.test(sea))
+
+  // 17.11 Ряд категорий — те же плитки, что и четыре преимущества.
+  const chipBlock = sea.slice(sea.indexOf('.shop-app .cat-row .cat-chip {'), sea.indexOf('.shop-app .cat-row .cat-chip .cat-ic {'))
+  check('категории: плитка как у преимуществ', chipBlock.includes('linear-gradient(160deg, rgba(255,255,255,.20), rgba(255,255,255,.07))'))
+  check('категории: тот же радиус и рамка', chipBlock.includes('border-radius: 18px') && chipBlock.includes('border: 1px solid rgba(255,255,255,.34)'))
+  check('категории: иконка сверху, подпись под ней', sea.includes('.shop-app .cat-row .cat-chip .cat-ic {') && sea.includes('.shop-app .cat-row .cat-chip .cat-ic {\n  width: auto; height: 24px;\n  background: none;'))
+  check('категории: подпись как у преимуществ', sea.includes('.shop-app .cat-row .cat-chip > span:not(.cat-ic) {\n  font-size: 10.5px;\n  line-height: 1.25;\n  font-weight: 600;'))
+  check('категории: выбранная — бирюзовая плитка', sea.includes('.shop-app .cat-row .cat-chip.on {\n  background: linear-gradient(160deg, rgba(79,224,255,.42), rgba(55,230,192,.26));'))
+  check('категории: плитки не ломают иконку (span:not(.cat-ic))', !sea.includes('.shop-app .cat-row .cat-chip span {'))
+  check('категории: днём — светлая плитка', sea.includes(':root[data-theme="light"] .shop-app .cat-row .cat-chip {\n  background: linear-gradient(160deg, rgba(255,255,255,.95), rgba(255,255,255,.7));'))
+  check('категории: подъём и нажатие плитки', sea.includes('.shop-app .cat-row .cat-chip:hover { transform: translateY(-2px); }') && sea.includes('.shop-app .cat-row .cat-chip:active { transform: scale(.96); }'))
 }
 
 // ============ Итог ============
