@@ -2,6 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Category, DemoOrder, Product, Promo, Store, Zone } from './data'
 import { STATUS_FLOW, STATUS_LABELS, effPrice, fmt } from './data'
 import * as store from './store'
+import BuyerProfile from './buyer-profile'
+import StorePage from './store-page'
+import LocationSheet from './components/location-sheet'
+import { deliveryCity, formatAddress, loadSavedAddress, saveAddress, type AddressValue } from './lib/locations'
+import { useTheme } from './lib/use-theme'
 
 export interface NewOrderPayload {
   customer: string
@@ -38,7 +43,7 @@ interface ShopProps {
   onRefresh: () => void
 }
 
-type Screen = 'home' | 'detail' | 'cart' | 'checkout' | 'orders' | 'success' | 'catalog' | 'pay'
+type Screen = 'home' | 'detail' | 'cart' | 'checkout' | 'orders' | 'success' | 'catalog' | 'pay' | 'profile' | 'store'
 type SortKey = 'popular' | 'cheap' | 'expensive' | 'discount'
 
 const SHORT_STATUS = ['Новый', 'Принят', 'Сборка', 'Доставка', 'Готово']
@@ -90,6 +95,10 @@ export default function Shop(props: ShopProps) {
   const [onlyDiscount, setOnlyDiscount] = useState(false)
   const [storeFilter, setStoreFilter] = useState<number | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
+  const [address, setAddress] = useState<AddressValue | null>(() => loadSavedAddress())
+  const [addrOpen, setAddrOpen] = useState(false)
+  const [activeStoreId, setActiveStoreId] = useState<number | null>(null)
+  const { theme, toggle: toggleTheme } = useTheme()
 
   // ============ Аккаунт покупателя ============
   const [buyer, setBuyer] = useState<store.BuyerProfile | null>(null)
@@ -155,6 +164,13 @@ export default function Shop(props: ShopProps) {
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: 0 })
   }, [screen])
+
+  // Выбранный адрес подставляется в оформление заказа.
+  useEffect(() => {
+    if (!address) return
+    setFCity(deliveryCity(address))
+    if (address.street) setFAddress(address.street)
+  }, [address])
 
   const storeOf = (p: Product) => props.stores.find((s) => s.id === p.storeId)
   const visibleCategories = props.categories.filter((c) => c.slug === 'all' || c.active !== false)
@@ -228,6 +244,14 @@ export default function Shop(props: ShopProps) {
     setDetailQty(1)
     setScreen('detail')
   }
+
+  /** Страница магазина: все его товары и филиалы. */
+  function openStore(id: number) {
+    setActiveStoreId(id)
+    setScreen('store')
+  }
+
+  const activeStore = activeStoreId != null ? props.stores.find((s) => s.id === activeStoreId) || null : null
 
   function applyPromo(codeRaw?: string) {
     const code = (codeRaw ?? promoInput).trim().toUpperCase()
@@ -331,7 +355,8 @@ export default function Shop(props: ShopProps) {
           {p.discount > 0 && <span className="badge-sale">−{p.discount}%</span>}
         </div>
         <div className="crow-mid" onClick={() => openProduct(p.id)}>
-          <div className="p-brand">{p.brand}{st ? ` · ${st.emoji} ${st.name}` : ''}</div>
+          <div className="p-brand">{p.brand}</div>
+          {st && <button className="p-store" onClick={() => openStore(st.id)}>{st.emoji} {st.name}</button>}
           <div className="crow-name">{p.name}</div>
           <div className="p-rate">★ {p.rating} <span>· {p.sales} продаж</span></div>
           <div className="crow-stock" style={{ color: p.stock === 0 ? '#dc2626' : p.stock <= 5 ? '#d97706' : '#16a34a' }}>
@@ -356,9 +381,14 @@ export default function Shop(props: ShopProps) {
       <div className="shop-head">
         <div className="shop-head-top">
           <Logo name={props.shopName} />
-          <div style={{ display: 'flex', gap: 7, alignItems: 'center' }}>
-            <button className="city-chip" onClick={() => notify('📍 Доставка по всему Таджикистану')}>📍 Душанбе ▾</button>
-            <button className="icon-btn" onClick={() => setAccOpen(true)}>👤</button>
+          <div className="head-actions">
+            <button className="city-chip" onClick={() => setAddrOpen(true)}>
+              <span className="city-pin">📍</span>{address?.settlement || 'Душанбе'} <span className="city-caret">▾</span>
+            </button>
+            <button className="icon-btn" onClick={toggleTheme} aria-label="Светлая или тёмная тема">{theme === 'dark' ? '☀️' : '🌙'}</button>
+            <button className="icon-btn" onClick={() => setScreen('profile')} aria-label="Профиль">
+              {buyer ? <span className="icon-initial">{(buyer.fullName || buyer.login || '?').trim().charAt(0).toUpperCase()}</span> : '👤'}
+            </button>
           </div>
         </div>
         <div className="search-box">
@@ -369,6 +399,52 @@ export default function Shop(props: ShopProps) {
       </div>
 
       <div className="phone-scroll" ref={scrollRef}>
+        <div className="screen-anim" key={screen}>
+        {screen === 'store' && activeStore && (
+          <StorePage
+            store={activeStore}
+            stores={props.stores}
+            products={activeProducts}
+            categories={props.categories}
+            address={address}
+            favs={favs}
+            onAddToCart={props.onAddToCart}
+            onToggleFav={props.onToggleFav}
+            onOpenProduct={openProduct}
+            onOpenStore={openStore}
+            onBack={() => setScreen('home')}
+            notify={notify}
+            onAddress={() => setAddrOpen(true)}
+          />
+        )}
+
+        {screen === 'store' && !activeStore && (
+          <div className="empty-state">
+            <div className="big">🏪</div>
+            <h3>Магазин не найден</h3>
+            <p>Возможно, продавец убрал его с платформы.</p>
+            <button className="btn-primary" style={{ flex: 'none', padding: '12px 26px', marginTop: 16 }} onClick={() => setScreen('home')}>На главную</button>
+          </div>
+        )}
+
+        {screen === 'profile' && (
+          <BuyerProfile
+            buyer={buyer}
+            address={address}
+            ordersCount={orders.length}
+            favsCount={favs.length}
+            cartCount={cartCount}
+            theme={theme}
+            onToggleTheme={toggleTheme}
+            onAddress={() => setAddrOpen(true)}
+            onBack={() => setScreen('home')}
+            onLogin={() => { setAccMode('login'); setAccMsg(null); setAccOpen(true) }}
+            onLogout={doLogout}
+            onProfileChange={(b) => setBuyer(b)}
+            notify={notify}
+          />
+        )}
+
         {screen === 'home' && (
           <>
               <div className="promo-banner">
@@ -429,11 +505,19 @@ export default function Shop(props: ShopProps) {
               </div>
 
               {filtered.length === 0 ? (
-                <div className="empty-state">
-                  <div className="big">🔍</div>
-                  <h3>Ничего не нашлось</h3>
-                  <p>Попробуй другой запрос или категорию.</p>
-                </div>
+                activeProducts.length === 0 ? (
+                  <div className="empty-state">
+                    <div className="big">🏪</div>
+                    <h3>Магазины подключаются</h3>
+                    <p>Товары появятся, как только продавцы их добавят.<br />Продавец может открыть магазин за пару минут.</p>
+                  </div>
+                ) : (
+                  <div className="empty-state">
+                    <div className="big">🔍</div>
+                    <h3>Ничего не нашлось</h3>
+                    <p>Попробуй другой запрос или категорию.</p>
+                  </div>
+                )
               ) : (
                 <div className="grid2">
                   {filtered.map((p) => {
@@ -452,6 +536,11 @@ export default function Shop(props: ShopProps) {
                         <div className="p-body">
                           <div className="p-brand">{p.brand}</div>
                           <div className="p-name" onClick={() => openProduct(p.id)}>{p.name}</div>
+                          {storeOf(p) && (
+                            <button className="p-store" onClick={() => openStore(storeOf(p)!.id)}>
+                              {storeOf(p)!.emoji || '🏪'} {storeOf(p)!.name}
+                            </button>
+                          )}
                           <div className="p-rate">★ {p.rating} <span>· {p.reviews} отзывов</span></div>
                           <div className="p-price-row">
                             <span className="p-price">{fmt(ep)} <small>с.</small></span>
@@ -512,7 +601,7 @@ export default function Shop(props: ShopProps) {
                     <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
                       <span style={{ width: 44, height: 44, flex: 'none', borderRadius: 14, background: `${storeOf(selected)!.color}22`, display: 'grid', placeItems: 'center', fontSize: 23 }}>{storeOf(selected)!.emoji}</span>
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <b style={{ fontSize: 14 }}>{storeOf(selected)!.name}</b>
+                        <b style={{ fontSize: 14, cursor: 'pointer' }} onClick={() => openStore(storeOf(selected)!.id)}>{storeOf(selected)!.name}</b>
                         <span className={`pill ${storeOf(selected)!.type === 'shop' ? 'accepted' : 'delivering'}`} style={{ marginLeft: 7 }}>{storeOf(selected)!.type === 'shop' ? 'Магазин' : 'Услуга'}</span>
                         <div style={{ fontSize: 11.5, color: '#64748b', marginTop: 3 }}>
                           📍 {storeOf(selected)!.city} · ★ {storeOf(selected)!.rating || 'новый'} · на BozorTJ с {storeOf(selected)!.joined}
@@ -522,7 +611,7 @@ export default function Shop(props: ShopProps) {
                     <button
                       className="btn-outline"
                       style={{ width: '100%', marginTop: 10, padding: '10px 0', fontSize: 13 }}
-                      onClick={() => { setStoreFilter(storeOf(selected)!.id); setCatalogCat(null); setSearch(''); setOnlyDiscount(false); setScreen('catalog') }}
+                      onClick={() => openStore(storeOf(selected)!.id)}
                     >
                       Все товары магазина →
                     </button>
@@ -936,6 +1025,7 @@ export default function Shop(props: ShopProps) {
             </>
           )}
         </div>
+        </div>
 
         <div className="bottom-nav">
           <button className={navScreen === 'home' ? 'on' : ''} onClick={() => { setScreen('home'); setCat('all'); setSearch('') }}>🏠<span>Главная</span></button>
@@ -946,6 +1036,20 @@ export default function Shop(props: ShopProps) {
           </button>
           <button className={screen === 'orders' || screen === 'success' || screen === 'pay' ? 'on' : ''} onClick={() => setScreen('orders')}>📦<span>Заказы</span></button>
         </div>
+
+      {addrOpen && (
+        <LocationSheet
+          value={address}
+          notify={notify}
+          onClose={() => setAddrOpen(false)}
+          onSave={(a) => {
+            setAddress(a)
+            saveAddress(a)
+            setAddrOpen(false)
+            notify(`📍 Доставка: ${formatAddress(a)}`)
+          }}
+        />
+      )}
 
       {accOpen && (
         <div className="modal-bg" onClick={(e) => e.target === e.currentTarget && setAccOpen(false)}>

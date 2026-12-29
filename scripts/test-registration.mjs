@@ -9,6 +9,28 @@ import { readFileSync } from 'node:fs'
 import { createRegisterHandler, normalizeLogin as serverNormalize } from '../supabase/functions/register-user/core.ts'
 import { createAdminUsersHandler, loginEmail } from '../supabase/functions/admin-users/core.ts'
 import {
+  THEME_KEY,
+  currentTheme,
+  initTheme,
+  setTheme,
+  storedTheme,
+  systemTheme,
+  toggleTheme,
+} from '../src/lib/theme.ts'
+import {
+  deliveryCity,
+  distanceKm,
+  districtsOf,
+  formatAddress,
+  isLocationsData,
+  loadSavedAddress,
+  nearestSettlements,
+  normalizeQuery,
+  regionNames,
+  searchSettlements,
+  settlements,
+} from '../src/lib/locations.ts'
+import {
   mapRows,
   toCategory,
   toDateDMY,
@@ -759,11 +781,16 @@ console.log('\n10. Этап 1 — поля БД → интерфейс, адре
   const locations = JSON.parse(readFileSync(new URL('../public/locations.json', import.meta.url), 'utf8'))
   check('адреса: 5 регионов', locations.regions.length === 5, String(locations.regions.length))
   check('адреса: районы и джамоаты есть', locations.regions.every((r) => Array.isArray(r.districts) && r.districts.length > 0))
-  check('адреса: 2801 населённый пункт', locations.settlements.length === 2801, String(locations.settlements.length))
+  check('адреса: больше 2500 населённых пунктов', locations.settlements.length > 2500, String(locations.settlements.length))
+  check('адреса: крупные города помечены', locations.settlements.filter((s) => s[4] === 1).length >= 20, String(locations.settlements.filter((s) => s[4] === 1).length))
+  check('адреса: Хуҷанд есть в справочнике', locations.settlements.some((s) => s[0] === 'Хуҷанд' && s[4] === 1))
   check('адреса: у каждого есть регион и координаты', locations.settlements.every((s) => s[1] && Number.isFinite(s[2]) && Number.isFinite(s[3])))
   check('адреса: Душанбе на месте с координатами', locations.settlements.some((s) => s[0] === 'Душанбе' && Math.abs(s[2] - 38.56) < 0.5))
   check('адреса: указан источник kitobkhona', /kitobkhona/.test(locations.source))
   check('адреса лежат в public (грузятся лениво, не в бандле)', readFileSync(new URL('../package.json', import.meta.url), 'utf8').length > 0)
+  const buildLocations = readFileSync(new URL('../scripts/build-locations.mjs', import.meta.url), 'utf8')
+  check('сборка адресов добавляет крупные города', /MAJOR_CITIES/.test(buildLocations) && /Хуҷанд/.test(buildLocations))
+  check('сборка адресов не выдумывает координаты без пометки', /из открытых данных/.test(buildLocations))
 
   // 10.4 Миграции филиалов, склада и дерева каталога.
   const branches = readFileSync(new URL('../supabase/migrations/013_branches.sql', import.meta.url), 'utf8')
@@ -789,6 +816,133 @@ console.log('\n10. Этап 1 — поля БД → интерфейс, адре
   check('чистка: аккаунт super_admin остаётся', /<> 'super_admin'/.test(cleanup))
   check('чистка: тарифы не трогаются', !/delete from public\.subscription_plans/i.test(cleanup))
   check('чистка: категории платформы не удаляются', !/delete from public\.categories/i.test(cleanup))
+}
+
+
+// ============ 11. Этап 2: приложение покупателя ============
+
+console.log('\n11. Этап 2 — каркас экрана, тема, профиль, страница магазина, адреса')
+{
+  // 11.1 Тема: одна на все три программы, запоминается.
+  check('тема: ключ хранения постоянный', THEME_KEY === 'bozortj.theme')
+  check('тема: без выбора в Node — светлая по умолчанию', currentTheme() === 'light', currentTheme())
+  check('тема: setTheme("dark") включает тёмную', setTheme('dark') === 'dark' && currentTheme() === 'dark')
+  check('тема: переключатель работает в обе стороны', toggleTheme() === 'light' && toggleTheme() === 'dark')
+  check('тема: initTheme отдаёт применённую тему', initTheme() === 'dark')
+  check('тема: для админки/продавца можно запретить системную', initTheme({ systemDefault: false }) === 'light')
+  setTheme('light')
+  check('тема: systemTheme всегда light/dark', ['light', 'dark'].includes(systemTheme()))
+  check('тема: storedTheme не падает без localStorage', storedTheme() === null)
+
+  // 11.2 Справочник адресов и работа с ним.
+  const geo = JSON.parse(readFileSync(new URL('../public/locations.json', import.meta.url), 'utf8'))
+  check('адреса: структура распознаётся', isLocationsData(geo))
+  check('адреса: мусор не распознаётся', !isLocationsData({ regions: [] }) && !isLocationsData(null))
+  check('адреса: 5 регионов в списке', regionNames(geo).length === 5, String(regionNames(geo).length))
+  check('адреса: районы Душанбе находятся', districtsOf(geo, 'Шаҳри Душанбе').length >= 4)
+  check('адреса: регион Душанбе есть в списке', regionNames(geo).includes('Шаҳри Душанбе'))
+  check('адреса: преобразование точки в объект', settlements(geo)[0].name.length > 0 && Number.isFinite(settlements(geo)[0].lat))
+  check('адреса: поиск «худжанд» находит Хуҷанд (русская раскладка)', searchSettlements(geo, 'худжанд', 10).some((s) => /Хуҷанд/.test(s.name)))
+  check('адреса: поиск «Хуҷанд» находит то же', searchSettlements(geo, 'Хуҷанд', 10).some((s) => /Хуҷанд/.test(s.name)))
+  check('адреса: поиск по региону («душанбе»)', searchSettlements(geo, 'душанбе', 5).some((s) => /Душанбе/.test(s.region)))
+  check('адреса: города идут первыми в поиске', searchSettlements(geo, 'х', 10)[0]?.city === true)
+  check('адреса: крупные города помечены флагом', settlements(geo).filter((s) => s.city).length >= 20)
+  check('адреса: Хуҷанд — в Согде с координатами', (() => {
+    const k = settlements(geo).find((s) => s.name === 'Хуҷанд')
+    return !!k && k.region === 'Вилояти Суғд' && Math.abs(k.lat - 40.28) < 0.2 && Math.abs(k.lon - 69.63) < 0.2
+  })())
+  check('адреса: поиск понимает «ё» и регистр', normalizeQuery('  Хуҷанд Ё  ') === 'худжанд е')
+  check('адреса: таджикские буквы равны русским', normalizeQuery('Ҳисор') === normalizeQuery('Гиссар') || normalizeQuery('Ҳисор') === 'хисор')
+  check('адреса: пустой запрос даёт подсказки', searchSettlements(geo, '', 5).length === 5)
+  check('адреса: город одной строкой', formatAddress({ region: 'Вилояти Суғд', district: 'Б. Ғафуров', settlement: 'Хистеварз', street: 'ул. Ленина, 5' }) === 'Вилояти Суғд · Б. Ғафуров · Хистеварз · ул. Ленина, 5')
+  check('адреса: город доставки = населённый пункт', deliveryCity({ region: 'Душанбе', settlement: 'Душанбе' }) === 'Душанбе')
+  check('адреса: без адреса — Душанбе', deliveryCity(null) === 'Душанбе')
+
+  // 11.3 Расстояние (та же формула, что в SQL distance_km).
+  const dushanbe = [38.5598, 68.787]
+  const khujand = [40.2833, 69.6333]
+  const km = distanceKm(dushanbe[0], dushanbe[1], khujand[0], khujand[1])
+  check('расстояние Душанбе—Худжанд ≈ 190–215 км', km > 190 && km < 215, String(km))
+  check('расстояние до себя = 0', distanceKm(38.5, 68.7, 38.5, 68.7) === 0)
+  check('расстояние без координат = null', distanceKm(NaN, 1, 2, 3) === null)
+  const near = nearestSettlements(geo, dushanbe[0], dushanbe[1], 3)
+  check('ближайшие пункты к Душанбе — из Душанбе', near.length === 3 && near.every((s) => s.region === 'Шаҳри Душанбе'), near[0]?.region)
+
+  // 11.4 Каркас экрана: шапка и меню не двигаются, скроллбара нет.
+  const css = readFileSync(new URL('../src/index.css', import.meta.url), 'utf8')
+  check('каркас: приложение на всю высоту (100dvh)', /height:\s*100dvh/.test(css))
+  check('каркас: страница не прокручивается в приложении покупателя', /body\.app-viewport\s*\{[^}]*overflow:\s*hidden/.test(css))
+  check('каркас: скроллится только список', /phone-scroll[\s\S]{0,400}overflow-y:\s*auto/.test(css))
+  check('каркас: правый скроллбар скрыт', /scrollbar-width:\s*none/.test(css) && /::-webkit-scrollbar\s*\{\s*width:\s*0/.test(css))
+  check('каркас: учтена зона iPhone снизу', /env\(safe-area-inset-bottom\)/.test(css))
+  check('каркас: учтена зона iPhone сверху', /env\(safe-area-inset-top\)/.test(css))
+  check('каркас: шапка и меню не участвуют в прокрутке', /bottom-nav\s*\{[^}]*flex:\s*none/.test(css) && /shop-head\s*\{[^}]*flex:\s*none/.test(css))
+
+  // 11.5 Тёмная тема в CSS.
+  check('тёмная тема: токены в :root[data-theme=dark]', /:root\[data-theme="dark"\]\s*\{[^}]*--ink:/.test(css))
+  check('тёмная тема: фон приложения отдельный', /--app-bg/.test(css) && /--scroll-bg/.test(css))
+  check('тёмная тема: карточки и поля перекрашиваются', /:root\[data-theme="dark"\] \.p-card/.test(css) && /:root\[data-theme="dark"\] \.field input/.test(css))
+
+  // 11.6 Анимации и тактильные нажатия.
+  check('анимации: плавная смена экранов', /@keyframes screenIn/.test(css) && /\.screen-anim/.test(css))
+  check('анимации: нажатие уменьшает карточку', /\.p-card:active[\s\S]{0,220}scale\(\.98\)/.test(css))
+  check('анимации: скелетоны загрузки', /@keyframes skelShift/.test(css) && /\.skel-card/.test(css))
+  check('анимации: шторка выезжает снизу', /@keyframes sheetUp/.test(css))
+
+  // 11.7 Шапка, профиль, страница магазина в коде.
+  const shop = readFileSync(new URL('../src/shop.tsx', import.meta.url), 'utf8')
+  check('шапка: выбор города из справочника', /setAddrOpen\(true\)/.test(shop) && /address\?\.settlement/.test(shop))
+  check('шапка: переключатель темы', /toggleTheme/.test(shop) && /useTheme\(\)/.test(shop))
+  check('шапка: кнопка профиля ведёт на экран', /setScreen\('profile'\)/.test(shop))
+  check('экран профиля подключён', /<BuyerProfile/.test(shop) && /onProfileChange/.test(shop))
+  check('страница магазина подключена', /<StorePage/.test(shop) && /function openStore/.test(shop))
+  check('в карточке товара — название магазина', /className="p-store"/.test(shop))
+  check('магазин открывается и со страницы товара', /onClick=\{\(\) => openStore\(storeOf\(selected\)!\.id\)\}/.test(shop))
+  check('выбор адреса — отдельной шторкой', /<LocationSheet/.test(shop) && /saveAddress\(a\)/.test(shop))
+  check('экран анимируется при переходе', /className="screen-anim" key=\{screen\}/.test(shop))
+
+  const profile = readFileSync(new URL('../src/buyer-profile.tsx', import.meta.url), 'utf8')
+  check('профиль: можно изменить имя', /updateMyProfile\(\{ fullName, phone, city \}\)/.test(profile))
+  check('профиль: можно сменить логин', /changeMyLogin\(newLogin\)/.test(profile))
+  check('профиль: можно сменить пароль', /changeMyPassword\(pass1\)/.test(profile) && /pass1 !== pass2/.test(profile))
+  check('профиль: тема переключается из профиля', /onToggleTheme/.test(profile))
+  check('профиль: виден адрес доставки', /formatAddress\(props.address\)/.test(profile))
+  check('профиль: выход из аккаунта', /onLogout/.test(profile))
+  check('профиль: гостю предлагают войти', /Ты пока гость/.test(profile))
+
+  const storePage = readFileSync(new URL('../src/store-page.tsx', import.meta.url), 'utf8')
+  check('магазин: визитка с рейтингом и адресом', /store-hero/.test(storePage) && /store-address|store-city/.test(storePage))
+  check('магазин: все его товары с сортировкой', /Товары магазина/.test(storePage) && /Сначала дешевле/.test(storePage))
+  check('магазин: филиалы сети с расстоянием', /Филиалы сети/.test(storePage) && /distanceKm\(myLat, myLon/.test(storePage))
+  check('магазин: переход в другой филиал', /onOpenStore\(b.id\)/.test(storePage))
+
+  // 11.8 Новые возможности в store.ts и схеме.
+  const storeTs = readFileSync(new URL('../src/store.ts', import.meta.url), 'utf8')
+  check('store.ts: правка профиля через RPC', /rpc<\{ ok\?: boolean; error\?: string \}>\)?\('update_my_profile'/.test(storeTs) || /'update_my_profile'/.test(storeTs))
+  check('store.ts: смена логина через Edge Function', /functions\.invoke\('change-login'/.test(storeTs))
+  check('store.ts: смена пароля через auth.updateUser', /auth\.updateUser\(\{ password \}\)/.test(storeTs))
+  check('store.ts: в профиле покупателя есть город', /city: r\.profile\.city \|\| ''/.test(storeTs))
+
+  const migration15 = readFileSync(new URL('../supabase/migrations/015_profile_self.sql', import.meta.url), 'utf8')
+  check('015: город в профиле', /add column if not exists city/i.test(migration15))
+  check('015: RPC правит только свою строку', /where user_id = v_uid/.test(migration15) && /security definer/i.test(migration15))
+  check('015: логин уникален без учёта регистра', /profiles_login_unique[\s\S]{0,80}lower\(login\)/.test(migration15))
+
+  const changeLogin = readFileSync(new URL('../supabase/functions/change-login/index.ts', import.meta.url), 'utf8')
+  check('change-login: проверяет токен пользователя', /auth\/v1\/user/.test(changeLogin) && /not_authenticated/.test(changeLogin))
+  check('change-login: меняет email через Admin API', /auth\/v1\/admin\/users/.test(changeLogin))
+  check('change-login: обновляет профиль', /profiles\?user_id=eq/.test(changeLogin))
+  check('change-login: не отдаёт занятый логин', /login_taken/.test(changeLogin))
+
+  // 11.9 Все три программы инициализируют тему; покупатель — телефонный каркас.
+  for (const [file, label] of [['shop-main.tsx', 'покупатель'], ['seller-main.tsx', 'продавец'], ['parviz-main.tsx', 'админка']]) {
+    const main = readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8')
+    check(`тема подключается: ${label}`, /initTheme\(/.test(main))
+  }
+  const shopMain = readFileSync(new URL('../src/shop-main.tsx', import.meta.url), 'utf8')
+  check('каркас включён только у покупателя', /classList\.add\('app-viewport'\)/.test(shopMain))
+  check('загрузка показывает скелетон, а не текст', /skel-card/.test(shopMain))
+  check('админка и продавец не уходят в тёмную сами', /initTheme\(\{ systemDefault: false \}\)/.test(readFileSync(new URL('../src/seller-main.tsx', import.meta.url), 'utf8')))
 }
 
 // ============ Итог ============

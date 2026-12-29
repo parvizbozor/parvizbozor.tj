@@ -113,6 +113,7 @@ BozorTJ сделан по этой же схеме, но проще: ролей 
 | `012_rls_no_recursion.sql` | `my_role()` / `my_store_id()` (`SECURITY DEFINER`) и переписанные политики — убрана ошибка `500 infinite recursion detected in policy for relation "profiles"` |
 | `013_branches.sql` | филиалы (`stores.parent_id`, `is_branch`), адрес и координаты филиала, склад по филиалам (`product_stock`, `stock_moves`), ближайшие филиалы `nearest_branches()` |
 | `014_catalog_tree.sql` | подкатегории (`categories.parent_slug`) и свои категории магазина (`store_categories` с RLS) |
+| `015_profile_self.sql` | `profiles.city`, уникальность логина без учёта регистра, RPC `update_my_profile()` (правит только свою строку), политика `profiles update own` |
 
 Проверка на живой базе (вызов от имени `anon`):
 
@@ -135,6 +136,7 @@ BozorTJ сделан по этой же схеме, но проще: ролей 
 | `admin-users` | ACTIVE, **v4** (плюс `list_users`, `pending_requests`, `set_contact_email`, автозакрытие заявок) | `true` (только по токену) |
 | `password-reset` | ACTIVE, **v2** (кнопка «Забыли пароль?»: письмо через `/auth/v1/recover` или заявка владельцу) | `false` (кнопку жмёт ещё не вошедший человек) |
 | `verify-payment-receipt` | ACTIVE, v3 (исправлена регулярка `:?+`, из-за которой модуль не загружался) | `false` |
+| `change-login` | ACTIVE, **v1** (смена СВОЕГО логина: проверяет токен, меняет email через Admin API, правит `profiles.login`) | `false` (JWT проверяется внутри функции) |
 
 Проверка живости: открыть
 `https://frqsaojckmhfwfxgaxfr.supabase.co/functions/v1/register-user` — должно
