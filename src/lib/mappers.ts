@@ -73,6 +73,16 @@ export function toDateDMY(value: unknown, empty = '—'): string {
   return raw
 }
 
+/** `01.09.2027` → `2027-09-01` (для RPC, которые ждут настоящую дату). */
+export function fromDateDMY(value: unknown): string | null {
+  const raw = String(value ?? '').trim()
+  const dmy = raw.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/)
+  if (dmy) return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`
+  const iso = raw.match(/^(\d{4})-(\d{2})-(\d{2})/)
+  if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`
+  return null
+}
+
 /** `2027-09-01T14:20:00Z` → `01.09.2027, 14:20` (для списка заказов). */
 export function toDateTimeHuman(value: unknown, empty = '—'): string {
   if (!value) return empty

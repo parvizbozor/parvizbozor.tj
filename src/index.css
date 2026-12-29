@@ -917,3 +917,72 @@ pre {
 :root[data-theme="dark"] .branch-choice.on { background: rgba(37,99,235,.18); }
 :root[data-theme="dark"] .bc-text small.bc-ok { color: #86efac; }
 :root[data-theme="dark"] .branch-skel { background: rgba(148,163,184,.16); }
+
+/* ============================================================
+   Этап 5 · админка Парвиза
+   Редактор тарифов, карточка магазина, категории каталога,
+   категории магазина, очередь чеков продавцов.
+   ============================================================ */
+
+.plan-edit-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; margin-top: 12px; }
+.plan-edit-card { position: relative; border: 1px solid var(--line); border-radius: 16px; background: var(--card); padding: 13px; display: flex; flex-direction: column; gap: 8px; }
+.plan-edit-card.trial { border-color: rgba(59,130,246,.35); background: rgba(59,130,246,.05); }
+.plan-edit-card .field { margin: 0; }
+.plan-edit-card input, .plan-edit-card textarea, .plan-edit-card select { width: 100%; }
+.plan-edit-card textarea { resize: vertical; min-height: 62px; }
+.pec-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pec-code { font-size: 10.5px; font-weight: 900; letter-spacing: .6px; text-transform: uppercase; color: var(--gray); }
+
+.link-name { border: 0; background: transparent; padding: 0; font: inherit; font-weight: 800; color: var(--ink); text-align: left; cursor: pointer; }
+.link-name:hover { color: var(--blue); text-decoration: underline; }
+.tag-branch { display: inline-block; margin-left: 5px; padding: 1px 6px; border-radius: 999px; background: rgba(37,99,235,.12); color: var(--blue); font-size: 9.5px; font-weight: 900; letter-spacing: .3px; text-transform: uppercase; }
+
+.stat-mini-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin: 12px 0; }
+.stat-mini-row > div { border: 1px solid var(--line); border-radius: 13px; padding: 9px 11px; background: var(--card-soft); display: flex; flex-direction: column; gap: 2px; }
+.stat-mini-row span { font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .4px; color: var(--gray); }
+.stat-mini-row b { font-size: 14px; }
+
+.store-card-branches { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 6px; }
+.store-card-branches h4 { font-size: 12.5px; font-weight: 900; margin-bottom: 8px; }
+.branch-mini { display: flex; align-items: center; gap: 9px; padding: 8px 0; border-bottom: 1px dashed var(--line); }
+.branch-mini:last-child { border-bottom: 0; }
+.branch-mini > div { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.branch-mini b { font-size: 12.5px; }
+.branch-mini small { font-size: 11px; color: var(--gray); }
+
+.cat-group { border: 1px solid var(--line); border-radius: 16px; padding: 6px 10px; margin-bottom: 10px; background: var(--card); }
+.cat-row { display: flex; align-items: center; gap: 9px; padding: 8px 4px; border-bottom: 1px solid var(--line); }
+.cat-row:last-child { border-bottom: 0; }
+.cat-row.child { padding-left: 26px; background: rgba(148,163,184,.05); }
+.cat-row.off { opacity: .55; }
+.cat-row-ic { font-size: 20px; flex: none; }
+.cat-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.cat-row-main b { font-size: 13px; font-weight: 850; }
+.cat-row-main small { font-size: 11px; color: var(--gray); }
+.cat-list { display: flex; flex-direction: column; }
+.cat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 9px; }
+.cat-chip-card { display: flex; align-items: center; gap: 7px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
+.cat-chip-card b { flex: 1; font-size: 12.5px; font-weight: 850; }
+.cat-chip-card small { display: none; }
+.cat-chip-card.off { opacity: .55; }
+.cat-chip-ic { font-size: 18px; }
+
+.receipt-link { display: inline-block; margin-top: 9px; font-size: 12.5px; font-weight: 800; color: var(--blue); text-decoration: none; border-bottom: 1px dashed currentColor; }
+.receipt-pre { margin: 10px 0 0; background: rgba(148,163,184,.08); border: 1px solid var(--line); border-radius: 10px; padding: 10px; font-size: 11.5px; white-space: pre-wrap; max-height: 130px; overflow: auto; color: var(--gray); }
+.tariff-features { list-style: none; padding: 0; margin: 6px 0 0; display: flex; flex-direction: column; gap: 3px; }
+.tariff-features li { font-size: 11px; color: var(--gray); }
+.tariff-features li::before { content: '✓ '; color: var(--green); font-weight: 900; }
+
+:root[data-theme="dark"] .plan-edit-card { background: var(--card-soft); }
+:root[data-theme="dark"] .stat-mini-row > div { background: rgba(148,163,184,.08); }
+:root[data-theme="dark"] .cat-group, :root[data-theme="dark"] .cat-chip-card { background: var(--card-soft); }
+:root[data-theme="dark"] .cat-row.child { background: rgba(148,163,184,.08); }
+:root[data-theme="dark"] .link-name { color: #e2e8f0; }
+
+/* Мои чеки за тариф (панель магазина) */
+.my-payments { display: flex; flex-direction: column; gap: 7px; }
+.my-pay-row { display: flex; align-items: center; gap: 10px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 13px; background: var(--card); }
+.my-pay-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.my-pay-main b { font-size: 12.5px; }
+.my-pay-main small { font-size: 11px; color: var(--gray); }
+:root[data-theme="dark"] .my-pay-row { background: var(--card-soft); }
