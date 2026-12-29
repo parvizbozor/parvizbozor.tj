@@ -112,7 +112,23 @@ export default function Admin(props: AdminProps) {
   const [selectedOrderId, setSelectedOrderId] = useState<number | null>(null)
   const [editing, setEditing] = useState<Product | null>(null)
   const [showForm, setShowForm] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
   const { products, orders, promos, zones } = props
+
+  /** «Обновить»: сбрасываем кэш и перечитываем данные без перезагрузки страницы. */
+  async function reloadNow() {
+    if (refreshing) return
+    setRefreshing(true)
+    try {
+      await store.forceRefresh()
+      await Promise.resolve(props.onRefresh())
+      props.notify('🔄 Данные обновлены')
+    } catch {
+      props.notify('⚠️ Не удалось обновить — проверьте интернет')
+    } finally {
+      setTimeout(() => setRefreshing(false), 500)
+    }
+  }
   const selectedStore = props.stores.find((s) => s.id === props.storeId) || props.stores[0]
   const storeProducts = useMemo(
     () => products.filter((p) => p.storeId === selectedStore?.id),
@@ -200,6 +216,14 @@ export default function Admin(props: AdminProps) {
             <span>🔍</span>
             <input placeholder="Поиск по товарам и заказам…" value={globalQuery} onChange={(e) => setGlobalQuery(e.target.value)} />
           </div>
+          <button
+            className={`btn-view-shop refresh-btn ${refreshing ? 'busy' : ''}`}
+            onClick={reloadNow}
+            disabled={refreshing}
+            title="Перечитать товары, заказы и остатки без перезагрузки страницы"
+          >
+            {refreshing ? '⏳ Обновляем…' : '🔄 Обновить'}
+          </button>
           <ThemeToggle />
           <NotificationsBell />
           <button className="btn-view-shop" onClick={props.onViewShop}>👁 Посмотреть магазин</button>
@@ -1242,8 +1266,8 @@ function DeliveryPage(p: {
       <div className="panel">
         <h3>Доставка моего магазина</h3>
         <div className="panel-sub">
-          Эта сумма автоматически подставится в новый товар. У каждого товара её можно поменять —
-          в форме товара есть поле «Доставка».
+          Эту сумму покупатель увидит при оформлении заказа — она важнее цены по городу.
+          Она же подставится в каждый товар, где своя доставка не задана; в форме товара поле «Доставка» можно поменять.
         </div>
         <div style={{ display: 'flex', gap: 9, flexWrap: 'wrap', alignItems: 'flex-end', marginTop: 10 }}>
           <div className="field" style={{ maxWidth: 220 }}>
@@ -1264,7 +1288,11 @@ function DeliveryPage(p: {
             {savingDefault ? 'Сохраняем…' : '💾 Сохранить'}
           </button>
         </div>
-        <div className="hint">0 — значит доставка считается по городу покупателя (таблица ниже).</div>
+        <div className="hint">
+          {Number(defaultDelivery) > 0
+            ? `Покупатель заплатит за доставку ${fmt(Math.max(0, Number(defaultDelivery) || 0))} с. — по всему магазину.`
+            : '0 — доставка считается по городу покупателя (таблица ниже).'}
+        </div>
       </div>
       <div className="panel">
         <h3>Города и стоимость доставки</h3>
@@ -1668,7 +1696,12 @@ function StockPage(p: {
   onAddProduct: () => void
 }) {
   const [draft, setDraft] = useState<Record<string, string>>({})
+  const [search, setSearch] = useState('')
   const total = (id: number) => p.chain.reduce((sum, b) => sum + (p.stock[id]?.[b.id] ?? 0), 0)
+
+  const list = p.products.filter((x) =>
+    !search.trim() ? true : `${x.name} ${x.brand}`.toLowerCase().includes(search.trim().toLowerCase()),
+  )
 
   async function commit(productId: number, storeId: number) {
     const key = `${productId}:${storeId}`
@@ -1689,61 +1722,91 @@ function StockPage(p: {
       <div className="panel">
         <div className="panel-head-row">
           <div>
-            <h3>📊 Остатки по филиалам</h3>
-            <div className="panel-sub">Склад обязателен: где 0 — товар там не продаётся. Изменения сразу видит покупатель.</div>
+            <h3>📦 Остатки по филиалам</h3>
+            <div className="panel-sub">
+              Нажми «＋» или «−» — количество сохранится сразу. Можно вписать число руками. Где 0 — товар там не продаётся.
+            </div>
           </div>
           <button className="btn-add" onClick={p.onAddProduct}>＋ Добавить товар</button>
         </div>
 
-        <div style={{ overflowX: 'auto' }}>
-          <table className="tbl stock-tbl">
-            <thead>
-              <tr>
-                <th>Товар</th>
-                {p.chain.map((b) => <th key={b.id}>{b.isBranch ? '🏬' : '🏪'} {b.name}</th>)}
-                <th>Всего</th>
-              </tr>
-            </thead>
-            <tbody>
-              {p.products.map((x) => (
-                <tr key={x.id}>
-                  <td>
-                    <div className="t-prod">
-                      <img src={x.image} alt="" />
-                      <div>{x.name}<small>{x.brand || '—'} · {fmt(effPrice(x))} с.</small></div>
-                    </div>
-                  </td>
+        <div className="stock-toolbar">
+          <div className="stock-search">
+            <span>🔍</span>
+            <input placeholder="Найти товар…" value={search} onChange={(e) => setSearch(e.target.value)} />
+          </div>
+          <div className="stock-summary">
+            <span><b>{list.length}</b> товаров</span>
+            <span><b>{list.reduce((sum, x) => sum + total(x.id), 0)}</b> шт на складе</span>
+            <span><b>{list.filter((x) => total(x.id) === 0).length}</b> нет в наличии</span>
+          </div>
+        </div>
+
+        <div className="stock-cards">
+          {list.map((x) => {
+            const sum = total(x.id)
+            return (
+              <div className={`stock-card ${sum === 0 ? 'out' : sum <= 5 ? 'low' : ''}`} key={x.id}>
+                <div className="sc-head">
+                  <img src={x.image} alt="" loading="lazy" />
+                  <div className="sc-info">
+                    <b>{x.name}</b>
+                    <small>{x.brand || '—'} · {fmt(effPrice(x))} с. · {x.sku || 'без артикула'}</small>
+                  </div>
+                  <span className={`sc-total ${sum === 0 ? 'out' : sum <= 5 ? 'low' : 'ok'}`}>
+                    {sum === 0 ? 'нет в наличии' : `${sum} шт`}
+                  </span>
+                </div>
+
+                <div className="sc-rows">
                   {p.chain.map((b) => {
                     const key = `${x.id}:${b.id}`
                     const qty = p.stock[x.id]?.[b.id] ?? 0
                     return (
-                      <td key={b.id} className="stock-cell">
-                        <button className="icon-act" title="−1" onClick={async () => { await p.onDelta(x.id, b.id, -1); p.notify('📤 −1 шт') }}>−</button>
-                        <input
-                          type="number"
-                          min={0}
-                          value={draft[key] ?? String(qty)}
-                          onChange={(e) => setDraft((prev) => ({ ...prev, [key]: e.target.value }))}
-                          onBlur={() => commit(x.id, b.id)}
-                          onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
-                          className={qty === 0 ? 'zero' : ''}
-                        />
-                        <button className="icon-act" title="+1" onClick={async () => { await p.onDelta(x.id, b.id, 1); p.notify('📥 +1 шт') }}>＋</button>
-                      </td>
+                      <div className="sc-row" key={b.id}>
+                        <span className="sc-branch">{b.isBranch ? '🏬' : '🏪'} {b.name}</span>
+                        <div className="sc-step">
+                          <button
+                            type="button"
+                            className="sc-minus"
+                            title="Убрать 1"
+                            onClick={async () => { if (qty > 0) { await p.onDelta(x.id, b.id, -1); p.notify(`📤 ${x.name}: −1 шт`) } }}
+                          >−</button>
+                          <input
+                            type="number"
+                            min={0}
+                            inputMode="numeric"
+                            value={draft[key] ?? String(qty)}
+                            onChange={(e) => setDraft((prev) => ({ ...prev, [key]: e.target.value }))}
+                            onBlur={() => commit(x.id, b.id)}
+                            onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
+                            className={qty === 0 ? 'zero' : ''}
+                          />
+                          <button
+                            type="button"
+                            className="sc-plus"
+                            title="Добавить 1"
+                            onClick={async () => { await p.onDelta(x.id, b.id, 1); p.notify(`📥 ${x.name}: +1 шт`) }}
+                          >＋</button>
+                          <button
+                            type="button"
+                            className="sc-plus"
+                            title="Добавить 5"
+                            onClick={async () => { await p.onDelta(x.id, b.id, 5); p.notify(`📥 ${x.name}: +5 шт`) }}
+                          >+5</button>
+                        </div>
+                      </div>
                     )
                   })}
-                  <td>
-                    <span className={`pill ${total(x.id) === 0 ? 'stock-out' : total(x.id) <= 5 ? 'stock-low' : 'stock-ok'}`}>{total(x.id)} шт</span>
-                  </td>
-                </tr>
-              ))}
-              {p.products.length === 0 && (
-                <tr><td colSpan={p.chain.length + 2} style={{ textAlign: 'center', color: '#64748b', padding: '26px 0' }}>
-                  Пока нет товаров. Добавь первый товар — и укажи, сколько его в каждом филиале.
-                </td></tr>
-              )}
-            </tbody>
-          </table>
+                </div>
+              </div>
+            )
+          })}
+          {list.length === 0 && (
+            <div className="stock-empty">
+              Пока нет товаров. Добавь первый товар — и укажи, сколько его в каждом филиале.
+            </div>
+          )}
         </div>
       </div>
 

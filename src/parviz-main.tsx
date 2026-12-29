@@ -25,6 +25,12 @@ export default function ParvizApp() {
   const [toast, setToast] = useState('')
   const [loading, setLoading] = useState(true)
   const [recovery, setRecovery] = useState(store.PASSWORD_RECOVERY)
+  /**
+   * Проверили ли мы сохранённый вход. Пока false — показываем «восстанавливаем вход»,
+   * а не форму логина: иначе после обновления страницы панель выглядит так, будто
+   * Парвиза выкинули из аккаунта.
+   */
+  const [authChecked, setAuthChecked] = useState(!LIVE)
   // Диагностика входа: если сервер не подтверждает права владельца — скажем прямо,
   // а не будем молча получать «forbidden» при сохранении.
   const [ownerIssue, setOwnerIssue] = useState('')
@@ -54,9 +60,13 @@ export default function ParvizApp() {
     // Ждём восстановления сохранённого входа: иначе после обновления страницы
     // панель Парвиза просила войти заново.
     store.waitForSession().then(async (session) => {
-      if (!alive || !session) return
+      if (!alive) return
+      if (!session) return
       const p = await store.getMyProfile()
-      if (alive && p?.role === 'super_admin') setParvizLoggedIn(true)
+      if (!alive) return
+      if (p?.role === 'super_admin') setParvizLoggedIn(true)
+    }).catch(() => { /* вход просто не восстановился */ }).finally(() => {
+      if (alive) setAuthChecked(true)
     })
     return () => { alive = false }
   }, [refresh])
@@ -158,6 +168,19 @@ export default function ParvizApp() {
           setRecovery(false)
         }}
       />
+    )
+  }
+
+  // Ждём восстановления входа — без формы логина и без «выкидывания» из аккаунта.
+  if (!authChecked) {
+    return (
+      <div className="boot-check">
+        <div className="boot-check-card">
+          <div style={{ fontSize: 26, marginBottom: 6 }}>👑</div>
+          <b>Восстанавливаем вход…</b>
+          <span>Проверяем сохранённый аккаунт Парвиза</span>
+        </div>
+      </div>
     )
   }
 

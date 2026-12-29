@@ -40,16 +40,17 @@ export default function SellerApp() {
   /** Кто вошёл: логин, роль и магазин из профиля. */
   const [profile, setProfile] = useState<{ login: string; role: string; storeId: number | null } | null>(null)
   const [autoTried, setAutoTried] = useState(false)
+  /** Сохранённый вход уже проверили? Пока нет — не показываем форму логина. */
+  const [authChecked, setAuthChecked] = useState(!LIVE)
 
   const refresh = useCallback(async () => {
     // Автопауза (этап 5): если срок оплаты истёк — магазин закрывается сам.
     await store.runStoreAutopause()
     // Сеть магазина: головной + его филиалы (чужие магазины продавцу не показываем).
-    const [catalog, chain, allProducts] = await Promise.all([
-      store.loadCatalog(),
-      store.loadMyChain(),
-      store.loadProducts(),
-    ])
+    const [catalog, chain] = await Promise.all([store.loadCatalog(), store.loadMyChain()])
+    // Свои товары берём по каждому магазину сети: они видны даже если доступ
+    // магазина на паузе или его только что разблокировали.
+    const allProducts = await store.loadOwnProducts(chain.map((s) => s.id))
     setCategories(catalog.categories)
     setZones(catalog.zones)
     setPromos(catalog.promos)
@@ -129,6 +130,8 @@ export default function SellerApp() {
         setLoggedIn(true)
         if (p.store_id) setStoreId(p.store_id)
       }
+    }).catch(() => { /* вход не восстановился */ }).finally(() => {
+      if (alive) setAuthChecked(true)
     })
     return () => { alive = false }
   }, [])
@@ -271,6 +274,20 @@ export default function SellerApp() {
       await refresh()
     }
     return r
+  }
+
+  // Ждём восстановления входа: форму логина показываем только когда точно знаем,
+  // что сохранённого аккаунта нет (иначе после F5 кажется, что «выкинуло»).
+  if (!authChecked) {
+    return (
+      <div className="boot-check">
+        <div className="boot-check-card">
+          <div style={{ fontSize: 26, marginBottom: 6 }}>🏪</div>
+          <b>Восстанавливаем вход…</b>
+          <span>Проверяем сохранённый аккаунт магазина</span>
+        </div>
+      </div>
+    )
   }
 
   if (loading) {
