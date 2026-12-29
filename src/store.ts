@@ -622,6 +622,56 @@ export async function adminResetLoginPassword(login: string, newPassword: string
   return { ok: true }
 }
 
+export interface AdminAccount {
+  id: string
+  email: string
+  /** Логин (у магазинов `<логин>@bozortj.local`, у владельца — реальная почта). */
+  login: string
+  full_name: string
+  role: string
+  store_id: number | null
+  store_name: string
+  created_at: string
+  last_sign_in_at: string | null
+  email_confirmed: boolean
+}
+
+/** Список всех аккаунтов — экран «Пользователи» в панели (как в SmartMaktab). */
+export async function adminListAccounts(): Promise<{ ok: boolean; error?: string; accounts: AdminAccount[] }> {
+  if (!supabase) return { ok: false, error: authErrorMessage('network_error'), accounts: [] }
+  try {
+    const { data, error } = await supabase.functions.invoke('admin-users', { body: { action: 'list_users' } })
+    if (error && !data) return { ok: false, error: await functionErrorCode(error), accounts: [] }
+    if (!data?.ok) return { ok: false, error: authErrorMessage(data?.error || 'list_users_failed'), accounts: [] }
+    const list = Array.isArray(data.users) ? (data.users as AdminAccount[]) : []
+    return { ok: true, accounts: list }
+  } catch (e) {
+    return { ok: false, error: await functionErrorCode(e), accounts: [] }
+  }
+}
+
+/**
+ * Новый пароль для любого аккаунта по его id (или логину).
+ * Как `managerResetPassword` в SmartMaktab: Admin API, без писем,
+ * пустой пароль → сервер сгенерирует временный и вернёт его.
+ */
+export async function adminResetAccountPassword(
+  target: { userId?: string; login?: string },
+  newPassword = '',
+): Promise<{ ok: boolean; error?: string; temporaryPassword?: string; login?: string }> {
+  if (!supabase) return { ok: false, error: authErrorMessage('network_error') }
+  try {
+    const { data, error } = await supabase.functions.invoke('admin-users', {
+      body: { action: 'reset_password', user_id: target.userId || '', login: target.login || '', password: newPassword },
+    })
+    if (error && !data) return { ok: false, error: await functionErrorCode(error) }
+    if (!data?.ok) return { ok: false, error: authErrorMessage(data?.error || 'reset_password_failed') }
+    return { ok: true, temporaryPassword: data.temporary_password, login: data.login }
+  } catch (e) {
+    return { ok: false, error: await functionErrorCode(e) }
+  }
+}
+
 export async function adminAssignSeller(login: string, storeId: number, role = 'seller'): Promise<{ ok: boolean; error?: string }> {
   if (LIVE && supabase) {
     const r = await rpc<{ ok: boolean; error?: string }>('admin_assign_seller_by_login', { p_login: login, p_store_id: storeId, p_role: role })
