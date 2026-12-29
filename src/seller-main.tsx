@@ -6,8 +6,9 @@ import './index.css'
 import * as store from './store'
 import { LIVE } from './store'
 import Admin from './admin'
-import type { Category, DemoOrder, Product, Promo, Store, Zone } from './store'
+import type { BranchInput, Category, DemoOrder, Product, Promo, StockMove, Store, Zone } from './store'
 import { initTheme } from './lib/theme'
+import { citiesOf, loadLocations } from './lib/locations'
 
 export default function SellerApp() {
   const [loggedIn, setLoggedIn] = useState(false)
@@ -21,27 +22,40 @@ export default function SellerApp() {
   const [zones, setZones] = useState<Zone[]>([])
   const [categories, setCategories] = useState<Category[]>([])
   const [storeId, setStoreId] = useState<number>(1)
+  const [headId, setHeadId] = useState<number>(0)
+  const [stockMap, setStockMap] = useState<Record<number, Record<number, number>>>({})
+  const [stockMoves, setStockMoves] = useState<StockMove[]>([])
   const [toast, setToast] = useState('')
   const [loading, setLoading] = useState(true)
 
   const refresh = useCallback(async () => {
-    const [catalog, st, pr] = await Promise.all([
+    // Сеть магазина: головной + его филиалы (чужие магазины продавцу не показываем).
+    const [catalog, chain, allProducts] = await Promise.all([
       store.loadCatalog(),
-      store.loadStores(),
+      store.loadMyChain(),
       store.loadProducts(),
     ])
     setCategories(catalog.categories)
     setZones(catalog.zones)
     setPromos(catalog.promos)
-    setStores(st)
-    setProducts(pr)
-    const os = await store.loadStoreOrders(st[0]?.id ?? 1)
-    setOrders(os)
-    if (st[0]) {
-      setShopName(st[0].name)
-      setShopPhone(st[0].phone)
-      if (!storeId || !st.find((s) => s.id === storeId)) setStoreId(st[0].id)
+    setStores(chain)
+
+    const ids = new Set(chain.map((s) => s.id))
+    const own = allProducts.filter((p) => ids.has(p.storeId))
+    setProducts(ids.size ? own : allProducts)
+
+    const head = chain.find((s) => !s.parentId) || chain[0]
+    if (head) setHeadId(head.id)
+    const current = chain.find((s) => s.id === storeId) || head
+    if (current) {
+      if (!storeId || !chain.find((s) => s.id === storeId)) setStoreId(current.id)
+      setShopName(head?.name || current.name)
+      setShopPhone(head?.phone || current.phone)
+      setOrders(await store.loadStoreOrders(current.id))
     }
+    const [stockMap, moves] = await Promise.all([store.loadChainStock(), store.loadStockMoves(40)])
+    setStockMap(stockMap)
+    setStockMoves(moves)
     setLoading(false)
   }, [storeId])
 
@@ -92,13 +106,50 @@ export default function SellerApp() {
     store.adminUpdateStore(id, patch).catch(() => {})
   }
 
-  async function saveProduct(prod: Product, isNew: boolean) {
-    await store.saveProduct(prod, isNew)
+  async function saveProduct(prod: Product, isNew: boolean, stockByBranch?: Record<number, number>) {
+    const saved = await store.saveProduct(prod, isNew)
+    // Склад обязателен: после сохранения раскладываем остаток по филиалам.
+    if (stockByBranch && Object.keys(stockByBranch).length) {
+      const fresh = await store.loadProducts('', prod.storeId)
+      const found =
+        (saved && Number((saved as Product).id) > 0 ? fresh.find((p) => p.id === Number((saved as Product).id)) : undefined) ||
+        fresh.find((p) => p.id === prod.id) ||
+        (prod.sku ? fresh.find((p) => p.sku === prod.sku) : undefined) ||
+        fresh.find((p) => p.name === prod.name)
+      if (found) {
+        for (const [storeKey, qty] of Object.entries(stockByBranch)) {
+          await store.setBranchStock(found.id, Number(storeKey), Number(qty) || 0, isNew ? 'первый приход' : 'правка остатка')
+        }
+      }
+    }
     await refresh()
   }
   async function deleteProduct(id: number) { await store.deleteProduct(id); await refresh() }
   async function toggleProduct(id: number) { await store.toggleProduct(id, true); await refresh() }
-  async function stockDelta(id: number, d: number) { await store.stockDelta(id, d); await refresh() }
+  async function stockDelta(id: number, d: number) { await store.stockDeltaBranch(id, storeId, d); await refresh() }
+  async function setStock(productId: number, targetStoreId: number, value: number) {
+    const r = await store.setBranchStock(productId, targetStoreId, value)
+    await refresh()
+    return r
+  }
+  async function stockDeltaBranch(productId: number, targetStoreId: number, delta: number) {
+    const r = await store.stockDeltaBranch(productId, targetStoreId, delta)
+    await refresh()
+    return r
+  }
+  async function createBranch(input: BranchInput) {
+    const r = await store.createBranch(input)
+    if (r.ok) await refresh()
+    return r
+  }
+  async function setFlags(targetStoreId: number, flags: { showBranches?: boolean; acceptBranchOrders?: boolean }) {
+    const r = await store.setStoreFlags(targetStoreId, flags)
+    if (!r.ok) notify(`⚠️ ${r.error || 'Не удалось сохранить'}`)
+    await refresh()
+  }
+  async function uploadPhoto(file: File) {
+    return store.uploadProductPhoto(storeId, file, file.name)
+  }
   async function updateOrder(id: number, patch: Partial<DemoOrder>) {
     await store.updateOrderStatus(id, (patch.status as any) ?? '', patch.paymentStatus, patch.deliveryInfo)
     await refresh()
@@ -179,6 +230,15 @@ export default function SellerApp() {
           onAddZone={addZone}
           onDeleteZone={deleteZone}
           onSaveSettings={saveSettings}
+          headId={headId}
+          stock={stockMap}
+          stockMoves={stockMoves}
+          onCreateBranch={createBranch}
+          onSetStock={setStock}
+          onStockDeltaBranch={stockDeltaBranch}
+          onSetFlags={setFlags}
+          onUploadPhoto={uploadPhoto}
+          onRefresh={refresh}
         />
       ) : (
         <SellerLogin onLogin={loginSeller} onNotify={notify} />
@@ -198,6 +258,14 @@ function SellerLogin({ onLogin, onNotify }: { onLogin: (login: string, password:
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
   const [reset, setReset] = useState(false)
+  const [cities, setCities] = useState<string[]>(['Душанбе'])
+
+  useEffect(() => {
+    loadLocations().then((data) => {
+      const list = citiesOf(data).map((c) => c.name)
+      if (list.length) setCities(list)
+    })
+  }, [])
 
   async function submit() {
     setBusy(true); setMsg(null)
@@ -251,7 +319,7 @@ function SellerLogin({ onLogin, onNotify }: { onLogin: (login: string, password:
               <div className="field"><label>Название магазина</label><input value={storeName} onChange={(e) => setStoreName(e.target.value)} placeholder="Электроника Фараз" /></div>
               <div className="field"><label>Город</label>
                 <select value={city} onChange={(e) => setCity(e.target.value)}>
-                  <option>Душанбе</option><option>Худжанд</option><option>Бохтар</option><option>Куляб</option><option>Истаравшан</option><option>Пенджикент</option><option>Хорог</option>
+                  {cities.map((c) => <option key={c} value={c}>{c}</option>)}
                 </select>
               </div>
             </div>

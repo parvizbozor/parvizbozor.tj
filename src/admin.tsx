@@ -1,6 +1,9 @@
 import { useMemo, useState } from 'react'
 import type { Category, DemoOrder, Product, Promo, StatusKey, Store, Zone } from './data'
 import { STATUS_FLOW, STATUS_LABELS, effPrice, fmt } from './data'
+import LocationSheet from './components/location-sheet'
+import { formatAddress, type AddressValue } from './lib/locations'
+import type { BranchInput, StockMove } from './store'
 
 export const ACCESS_LABELS: Record<Store['access'], string> = {
   active: 'Доступ активен',
@@ -10,7 +13,7 @@ export const ACCESS_LABELS: Record<Store['access'], string> = {
   blocked: 'Заблокирован',
 }
 
-type AdminPage = 'dash' | 'products' | 'orders' | 'promos' | 'delivery' | 'settings'
+type AdminPage = 'dash' | 'products' | 'stock' | 'branches' | 'orders' | 'promos' | 'delivery' | 'plan' | 'settings'
 
 interface AdminProps {
   shopName: string
@@ -27,7 +30,7 @@ interface AdminProps {
   notify: (msg: string) => void
   onViewShop: () => void
   onLogout: () => void
-  onSaveProduct: (p: Product, isNew: boolean) => void
+  onSaveProduct: (p: Product, isNew: boolean, stockByBranch?: Record<number, number>) => void
   onDeleteProduct: (id: number) => void
   onToggleProduct: (id: number) => void
   onStockDelta: (id: number, delta: number) => void
@@ -39,6 +42,16 @@ interface AdminProps {
   onAddZone: (z: Omit<Zone, 'id'>) => void
   onDeleteZone: (id: number) => void
   onSaveSettings: (name: string, phone: string) => void
+  // ---- филиалы и склад (этап 3) ----
+  headId: number
+  stock: Record<number, Record<number, number>>
+  stockMoves: StockMove[]
+  onCreateBranch: (input: BranchInput) => Promise<{ ok: boolean; error?: string; storeId?: number; login?: string }>
+  onSetStock: (productId: number, storeId: number, stock: number) => Promise<{ ok: boolean; error?: string }>
+  onStockDeltaBranch: (productId: number, storeId: number, delta: number) => Promise<{ ok: boolean; error?: string }>
+  onSetFlags: (storeId: number, flags: { showBranches?: boolean; acceptBranchOrders?: boolean }) => void
+  onUploadPhoto: (file: File) => Promise<{ ok: boolean; url?: string; error?: string }>
+  onRefresh: () => void
 }
 
 const PAGE_TITLES: Record<AdminPage, { title: string; sub: string }> = {
@@ -46,8 +59,19 @@ const PAGE_TITLES: Record<AdminPage, { title: string; sub: string }> = {
   products: { title: 'Товары', sub: 'Добавляй товар, фото, цену и скидку — он сразу появится в магазине' },
   orders: { title: 'Заказы', sub: 'Принимай заказы и меняй статусы — покупатель увидит изменения' },
   promos: { title: 'Акции и промокоды', sub: 'Скидки для покупателей без помощи программиста' },
+  stock: { title: 'Склад', sub: 'Остатки каждого товара по филиалам: видно, что есть и чего не хватает' },
+  branches: { title: 'Филиалы', sub: 'Свой логин и пароль у каждого филиала — и общая сеть магазинов' },
   delivery: { title: 'Доставка', sub: 'Города Таджикистана, стоимость и бесплатная доставка от суммы' },
+  plan: { title: 'Мой тариф', sub: 'Текущий тариф, сколько дней осталось и как продлить' },
   settings: { title: 'Настройки магазина', sub: 'Название, телефон и контакты — видно в магазине' },
+}
+
+/** Сеть магазина: головной первым, дальше филиалы. */
+const chainOf = (p: { stores: Store[]; headId: number }) => {
+  const head = p.stores.find((s) => s.id === p.headId)
+  const branches = p.stores.filter((s) => s.parentId === p.headId)
+  const rest = p.stores.filter((s) => s.id !== p.headId && s.parentId !== p.headId)
+  return [...(head ? [head] : []), ...branches, ...rest]
 }
 
 const catName = (slug: string, list: Category[]) => list.find((c) => c.slug === slug)?.name || slug
@@ -90,9 +114,12 @@ export default function Admin(props: AdminProps) {
   const nav: { key: AdminPage; icon: string; label: string; badge?: number }[] = [
     { key: 'dash', icon: '📊', label: 'Обзор' },
     { key: 'products', icon: '📦', label: 'Товары' },
+    { key: 'stock', icon: '📊', label: 'Склад' },
+    { key: 'branches', icon: '🏬', label: 'Филиалы' },
     { key: 'orders', icon: '🛒', label: 'Заказы', badge: newCount },
     { key: 'promos', icon: '🎁', label: 'Акции и промокоды' },
     { key: 'delivery', icon: '🚚', label: 'Доставка' },
+    { key: 'plan', icon: '💳', label: 'Мой тариф' },
     { key: 'settings', icon: '⚙️', label: 'Настройки' },
   ]
 
@@ -242,7 +269,42 @@ export default function Admin(props: AdminProps) {
             onDelete={props.onDeleteProduct}
             onToggle={props.onToggleProduct}
             onStockDelta={props.onStockDelta}
+            stock={props.stock}
+            chain={chainOf(props)}
           />
+        )}
+
+        {page === 'stock' && (
+          <StockPage
+            // склад — по всей сети: товары головного магазина тоже раскладываются по филиалам
+            products={props.products}
+            chain={chainOf(props)}
+            stock={props.stock}
+            moves={props.stockMoves}
+            storeId={selectedStore?.id ?? props.headId}
+            notify={props.notify}
+            onSetStock={props.onSetStock}
+            onDelta={props.onStockDeltaBranch}
+            onAddProduct={() => { setEditing(null); setShowForm(true) }}
+          />
+        )}
+
+        {page === 'branches' && selectedStore && (
+          <BranchesPage
+            chain={chainOf(props)}
+            headId={props.headId}
+            currentStoreId={selectedStore.id}
+            products={props.products}
+            notify={props.notify}
+            onCreateBranch={props.onCreateBranch}
+            onSetFlags={props.onSetFlags}
+            onRefresh={props.onRefresh}
+            onOpenStore={(id) => props.onStoreChange(id)}
+          />
+        )}
+
+        {page === 'plan' && selectedStore && (
+          <PlanPage store={selectedStore} headStore={chainOf(props).find((s) => s.id === props.headId) || selectedStore} notify={props.notify} />
         )}
 
         {page === 'orders' && (
@@ -272,14 +334,18 @@ export default function Admin(props: AdminProps) {
         )}
       </main>
 
-      {showForm && (
+      {showForm && selectedStore && (
         <ProductFormModal
           initial={editing}
           categories={props.categories}
           notify={props.notify}
+          chain={chainOf(props)}
+          defaultStoreId={selectedStore.id}
+          initialStock={editing ? props.stock[editing.id] || {} : {}}
+          onUploadPhoto={props.onUploadPhoto}
           onClose={() => setShowForm(false)}
-          onSave={(p, isNew) => {
-            props.onSaveProduct({ ...p, storeId: isNew ? selectedStore.id : p.storeId || selectedStore.id }, isNew)
+          onSave={(p, isNew, stockByBranch) => {
+            props.onSaveProduct({ ...p, storeId: isNew ? selectedStore.id : p.storeId || selectedStore.id }, isNew, stockByBranch)
             setShowForm(false)
           }}
         />
@@ -303,6 +369,8 @@ function ProductsPage(p: {
   products: Product[]; categories: Category[]; query: string; notify: (m: string) => void
   onAdd: () => void; onEdit: (prod: Product) => void; onDelete: (id: number) => void
   onToggle: (id: number) => void; onStockDelta: (id: number, d: number) => void
+  stock: Record<number, Record<number, number>>
+  chain: Store[]
 }) {
   const [cat, setCat] = useState('all')
   const [onlySale, setOnlySale] = useState(false)
@@ -343,6 +411,12 @@ function ProductsPage(p: {
                 <td>
                   <span className={`pill ${x.stock === 0 ? 'stock-out' : x.stock <= 5 ? 'stock-low' : 'stock-ok'}`}>{x.stock} шт</span>
                   <button className="icon-act" style={{ marginLeft: 6, width: 27, height: 27, fontSize: 13 }} title="+10 на склад" onClick={() => { p.onStockDelta(x.id, 10); p.notify('📥 Остаток увеличен на 10 шт') }}>＋</button>
+                  <div className="stock-mini">
+                    {p.chain.map((b) => {
+                      const qty = p.stock[x.id]?.[b.id] ?? 0
+                      return <span key={b.id} className={qty > 0 ? '' : 'zero'} title={`${b.name}: ${qty} шт`}>{b.isBranch ? '🏬' : '🏪'} {qty}</span>
+                    })}
+                  </div>
                 </td>
                 <td><button className={`toggle ${x.active ? 'on' : ''}`} title={x.active ? 'Показывается в магазине' : 'Скрыт из магазина'} onClick={() => p.onToggle(x.id)} /></td>
                 <td>
@@ -372,9 +446,24 @@ function blankProduct(): Product {
 
 function ProductFormModal(p: {
   initial: Product | null; categories: Category[]; notify: (m: string) => void
-  onClose: () => void; onSave: (prod: Product, isNew: boolean) => void
+  chain: Store[]; defaultStoreId: number
+  initialStock: Record<number, number>
+  onUploadPhoto: (file: File) => Promise<{ ok: boolean; url?: string; error?: string }>
+  onClose: () => void
+  onSave: (prod: Product, isNew: boolean, stockByBranch: Record<number, number>) => void
 }) {
   const isNew = !p.initial
+  // остаток по каждому филиалу (склад обязателен)
+  const [stockByBranch, setStockByBranch] = useState<Record<number, number>>(() => {
+    if (p.initial) {
+      const base: Record<number, number> = {}
+      for (const b of p.chain) base[b.id] = Number(p.initialStock?.[b.id] ?? 0)
+      if (!Object.values(base).some((v) => v > 0)) base[p.defaultStoreId] = Number(p.initial?.stock ?? 0)
+      return base
+    }
+    return { [p.defaultStoreId]: 0 }
+  })
+  const [uploading, setUploading] = useState(false)
   const [d, setD] = useState<Product>(() => (p.initial ? { ...p.initial, images: [...p.initial.images] } : blankProduct()))
   const [specsText, setSpecsText] = useState(() =>
     p.initial ? Object.entries(p.initial.specs).map(([k, v]) => `${k}: ${v}`).join('\n') : 'Экран: \nПамять: \nКамера: ',
@@ -384,30 +473,52 @@ function ProductFormModal(p: {
 
   const set = (patch: Partial<Product>) => setD((prev) => ({ ...prev, ...patch }))
 
-  function onFiles(files: FileList | null) {
-    if (!files) return
-    Array.from(files).forEach((file) => {
-      const reader = new FileReader()
-      reader.onload = () => {
-        const url = String(reader.result)
+  async function onFiles(files: FileList | null) {
+    if (!files || !files.length) return
+    setUploading(true)
+    for (const file of Array.from(files)) {
+      const res = await p.onUploadPhoto(file)
+      if (res.ok && res.url) {
+        const url = res.url
         setD((prev) => ({ ...prev, images: [...prev.images, url], image: prev.image || url }))
+      } else {
+        // без сервера (демо) — хотя бы превью
+        const preview = await new Promise<string>((resolve) => {
+          const reader = new FileReader()
+          reader.onload = () => resolve(String(reader.result))
+          reader.readAsDataURL(file)
+        })
+        setD((prev) => ({ ...prev, images: [...prev.images, preview], image: prev.image || preview }))
+        p.notify(`⚠️ ${res.error || 'Фото не загрузилось на сервер'}`)
       }
-      reader.readAsDataURL(file)
-    })
-    p.notify('🖼 Фото добавлено в дизайн (пока без сервера)')
+    }
+    setUploading(false)
+    p.notify('🖼 Фото добавлено')
   }
 
   function save() {
     if (!d.name.trim()) return setError('Заполни название товара.')
     if (!(d.price > 0)) return setError('Укажи цену больше нуля.')
+    if (!p.initial && Object.values(stockByBranch).every((v) => !(v > 0))) {
+      return setError('Укажи остаток хотя бы в одном филиале — без склада товар не продаётся.')
+    }
     const specs: Record<string, string> = {}
     specsText.split('\n').forEach((line) => {
       const idx = line.indexOf(':')
       if (idx > 0) specs[line.slice(0, idx).trim()] = line.slice(idx + 1).trim()
     })
+    const totalStock = Object.values(stockByBranch).reduce((sum, v) => sum + Math.max(0, Number(v) || 0), 0)
     p.onSave(
-      { ...d, name: d.name.trim(), images: d.images.length ? d.images : d.image ? [d.image] : [], image: d.images[0] || d.image, specs },
+      {
+        ...d,
+        name: d.name.trim(),
+        images: d.images.length ? d.images : d.image ? [d.image] : [],
+        image: d.images[0] || d.image,
+        specs,
+        stock: totalStock,
+      },
       isNew,
+      stockByBranch,
     )
     p.notify(isNew ? '✅ Товар добавлен — он уже в магазине!' : '✅ Товар обновлён')
   }
@@ -428,10 +539,10 @@ function ProductFormModal(p: {
         <div className="field" style={{ margin: '10px 0 12px' }}>
           <label>Фото товара</label>
           <label className="photo-drop">
-            <input type="file" accept="image/*" multiple hidden onChange={(e) => onFiles(e.target.files)} />
-            <div className="big">🖼️</div>
-            <b>Нажми и загрузи фото с компьютера</b>
-            <span>можно несколько · первое фото — главное</span>
+            <input type="file" accept="image/*" multiple hidden disabled={uploading} onChange={(e) => onFiles(e.target.files)} />
+            <div className="big">{uploading ? '⏳' : '🖼️'}</div>
+            <b>{uploading ? 'Загружаем фото…' : 'Нажми и загрузи фото с телефона или компьютера'}</b>
+            <span>можно несколько · первое фото — главное · фото сразу попадут на сервер</span>
           </label>
           <div style={{ display: 'flex', gap: 8, marginTop: 9 }}>
             <input style={{ flex: 1, border: '1.5px solid var(--line)', borderRadius: 11, padding: '9px 11px', fontSize: 13 }} placeholder="…или вставь ссылку на фото (URL)" value={imgUrl} onChange={(e) => setImgUrl(e.target.value)} />
@@ -474,10 +585,25 @@ function ProductFormModal(p: {
             <label>Артикул (SKU)</label>
             <input placeholder="SAM-S24-128" value={d.sku} onChange={(e) => set({ sku: e.target.value })} />
           </div>
-          <div className="field">
-            <label>Количество на складе</label>
-            <input type="number" min={0} value={d.stock} onChange={(e) => set({ stock: Math.max(0, Number(e.target.value)) })} />
-            <div className="hint">Когда станет 0 — товар покажет «Нет в наличии»</div>
+          <div className="field full">
+            <label>Склад: сколько штук в каждом филиале *</label>
+            <div className="branch-stock-grid">
+              {p.chain.map((b) => (
+                <label key={b.id} className="bs-cell">
+                  <span>{b.isBranch ? '🏬' : '🏪'} {b.name}</span>
+                  <input
+                    type="number"
+                    min={0}
+                    value={stockByBranch[b.id] ?? 0}
+                    onChange={(e) => setStockByBranch((prev) => ({ ...prev, [b.id]: Math.max(0, Number(e.target.value) || 0) }))}
+                  />
+                </label>
+              ))}
+            </div>
+            <div className="hint">
+              Всего: <b>{Object.values(stockByBranch).reduce((sum, v) => sum + Math.max(0, Number(v) || 0), 0)} шт</b>.
+              Где 0 — товар там покажет «Нет в наличии».
+            </div>
           </div>
           <div className="field">
             <label>Скидка, %</label>
@@ -802,6 +928,378 @@ function SettingsPage(p: {
             <span className="pill unpaid" style={{ marginLeft: 'auto' }}>потом</span>
           </div>
         ))}
+      </div>
+    </>
+  )
+}
+
+/* ---------------- Филиалы ---------------- */
+
+function BranchesPage(p: {
+  chain: Store[]
+  headId: number
+  currentStoreId: number
+  products: Product[]
+  notify: (m: string) => void
+  onCreateBranch: (input: BranchInput) => Promise<{ ok: boolean; error?: string; storeId?: number; login?: string }>
+  onSetFlags: (storeId: number, flags: { showBranches?: boolean; acceptBranchOrders?: boolean }) => void
+  onRefresh: () => void
+  onOpenStore: (id: number) => void
+}) {
+  const head = p.chain.find((s) => s.id === p.headId) || p.chain[0]
+  const branches = p.chain.filter((s) => s.parentId === p.headId)
+  const [form, setForm] = useState<BranchInput | null>(null)
+  const [address, setAddress] = useState<AddressValue | null>(null)
+  const [addrOpen, setAddrOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [created, setCreated] = useState<{ name: string; login: string } | null>(null)
+
+  function openForm() {
+    setError('')
+    setAddress(null)
+    setForm({ name: '', login: '', password: '', phone: '', city: '', address: '' })
+  }
+
+  async function submit() {
+    if (!form) return
+    setError('')
+    if (form.name.trim().length < 2) return setError('Напиши название филиала.')
+    if (form.login.trim().length < 3) return setError('Логин филиала — минимум 3 символа.')
+    if (form.password.length < 6) return setError('Пароль — минимум 6 символов.')
+    setBusy(true)
+    const res = await p.onCreateBranch({
+      ...form,
+      city: address?.settlement || form.city || head?.city || '',
+      address: address ? formatAddress({ ...address, street: '' }) : form.address || '',
+      region: address?.region,
+      district: address?.district,
+      settlement: address?.settlement,
+      lat: address?.lat ?? null,
+      lon: address?.lon ?? null,
+      parentStoreId: p.headId,
+    })
+    setBusy(false)
+    if (!res.ok) {
+      setError(res.error || 'Не удалось создать филиал.')
+      return
+    }
+    setCreated({ name: form.name.trim(), login: res.login || form.login.trim() })
+    setForm(null)
+    p.notify('✅ Филиал создан — у него свой логин и пароль')
+    p.onRefresh()
+  }
+
+  const countFor = (id: number) => p.products.filter((x) => x.storeId === id && x.active).length
+
+  return (
+    <div className="panel">
+      <div className="panel-head-row">
+        <div>
+          <h3>🏬 Сеть магазинов</h3>
+          <div className="panel-sub">
+            Головной магазин — <b>{head?.name || '—'}</b>. У каждого филиала свой логин и пароль,
+            свой адрес и свой склад.
+          </div>
+        </div>
+        <button className="btn-add" onClick={openForm}>＋ Добавить филиал</button>
+      </div>
+
+      {created && (
+        <div className="note-box" style={{ background: '#ecfdf5', borderColor: '#a7f3d0', color: '#065f46' }}>
+          ✅ Филиал «{created.name}» создан. Логин: <b>{created.login}</b> — передай его филиалу вместе с паролем.
+          <button className="link-btn" onClick={() => setCreated(null)}>ок</button>
+        </div>
+      )}
+
+      <div className="branch-list">
+        {p.chain.map((b) => {
+          const isHead = b.id === p.headId
+          return (
+            <div className={`branch-card ${b.id === p.currentStoreId ? 'on' : ''}`} key={b.id}>
+              <span className="branch-card-ic">{isHead ? '🏪' : '🏬'}</span>
+              <div className="branch-card-main">
+                <b>{b.name} {isHead && <span className="tag-main">главный</span>}</b>
+                <small>📍 {b.address || b.city || 'адрес не указан'} {b.settlement ? `· ${b.settlement}` : ''}</small>
+                <small>📞 {b.phone || 'телефон не указан'} · 📦 {countFor(b.id)} товаров</small>
+              </div>
+              <div className="branch-card-right">
+                <button className="btn-view-shop" onClick={() => p.onOpenStore(b.id)}>
+                  {b.id === p.currentStoreId ? 'открыт' : 'открыть'}
+                </button>
+              </div>
+            </div>
+          )
+        })}
+        {branches.length === 0 && (
+          <div className="empty-hint">
+            Пока один магазин. Добавь филиал — и он сможет продавать со своего склада,
+            а покупатель увидит ближайший филиал с товаром.
+          </div>
+        )}
+      </div>
+
+      {head && (
+        <div className="flags-card">
+          <div className="flags-row">
+            <div>
+              <b>Показывать филиалы покупателям</b>
+              <small>В магазине появится список филиалов с адресами и расстоянием</small>
+            </div>
+            <button
+              className={`toggle ${head.showBranches ? 'on' : ''}`}
+              onClick={() => { p.onSetFlags(head.id, { showBranches: !head.showBranches }); p.notify(head.showBranches ? 'Филиалы скрыты от покупателей' : '✅ Покупатели увидят филиалы') }}
+            />
+          </div>
+          <div className="flags-row">
+            <div>
+              <b>Принимать заказы из филиала</b>
+              <small>Покупатель сможет заказать товар из ближайшего филиала</small>
+            </div>
+            <button
+              className={`toggle ${head.acceptBranchOrders ? 'on' : ''}`}
+              onClick={() => { p.onSetFlags(head.id, { acceptBranchOrders: !head.acceptBranchOrders }); p.notify(head.acceptBranchOrders ? 'Заказы из филиалов закрыты' : '✅ Заказы из филиалов разрешены') }}
+            />
+          </div>
+        </div>
+      )}
+
+      {form && (
+        <div className="modal-bg" onClick={(e) => e.target === e.currentTarget && setForm(null)}>
+          <div className="modal sm">
+            <div className="modal-head">
+              <div>
+                <h2>＋ Новый филиал</h2>
+                <p>Филиал — отдельный магазин со своим логином, адресом и складом.</p>
+              </div>
+              <button className="x-btn" onClick={() => setForm(null)}>✕</button>
+            </div>
+
+            <div className="field">
+              <label>Название филиала *</label>
+              <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Филиал на Рудаки" />
+            </div>
+            <div className="form-grid">
+              <div className="field">
+                <label>Логин филиала *</label>
+                <input value={form.login} onChange={(e) => setForm({ ...form, login: e.target.value })} placeholder="filial.rudaki" autoCapitalize="none" />
+              </div>
+              <div className="field">
+                <label>Пароль *</label>
+                <input value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="минимум 6 символов" />
+              </div>
+            </div>
+            <div className="field">
+              <label>Телефон филиала</label>
+              <input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="+992 90 000 00 00" />
+            </div>
+            <div className="field">
+              <label>Адрес из справочника</label>
+              <button type="button" className="addr-btn" onClick={() => setAddrOpen(true)}>
+                {address ? `📍 ${formatAddress({ ...address, street: '' })}` : '📍 Выбрать регион, район и населённый пункт'}
+              </button>
+              <input
+                style={{ marginTop: 8 }}
+                value={form.address}
+                onChange={(e) => setForm({ ...form, address: e.target.value })}
+                placeholder="Улица, дом (например: ул. Рудаки, 56)"
+              />
+            </div>
+
+            {error && <div className="note-box" style={{ background: '#fef2f2', borderColor: '#fecaca', color: '#991b1b' }}>⚠️ {error}</div>}
+
+            <div className="modal-actions">
+              <button className="btn-cancel" onClick={() => setForm(null)}>Отмена</button>
+              <button className="btn-primary" disabled={busy} onClick={submit}>{busy ? 'Создаём…' : 'Создать филиал'}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {addrOpen && (
+        <LocationSheet
+          value={address}
+          title="Адрес филиала"
+          notify={p.notify}
+          onClose={() => setAddrOpen(false)}
+          onSave={(a) => { setAddress(a); setAddrOpen(false) }}
+        />
+      )}
+    </div>
+  )
+}
+
+/* ---------------- Склад ---------------- */
+
+function StockPage(p: {
+  products: Product[]
+  chain: Store[]
+  stock: Record<number, Record<number, number>>
+  moves: StockMove[]
+  storeId: number
+  notify: (m: string) => void
+  onSetStock: (productId: number, storeId: number, stock: number) => Promise<{ ok: boolean; error?: string }>
+  onDelta: (productId: number, storeId: number, delta: number) => Promise<{ ok: boolean; error?: string }>
+  onAddProduct: () => void
+}) {
+  const [draft, setDraft] = useState<Record<string, string>>({})
+  const total = (id: number) => p.chain.reduce((sum, b) => sum + (p.stock[id]?.[b.id] ?? 0), 0)
+
+  async function commit(productId: number, storeId: number) {
+    const key = `${productId}:${storeId}`
+    const raw = draft[key]
+    if (raw == null) return
+    const value = Math.max(0, Number(raw) || 0)
+    const res = await p.onSetStock(productId, storeId, value)
+    setDraft((prev) => {
+      const next = { ...prev }
+      delete next[key]
+      return next
+    })
+    if (!res.ok) p.notify(`⚠️ ${res.error || 'Не удалось сохранить остаток'}`)
+  }
+
+  return (
+    <>
+      <div className="panel">
+        <div className="panel-head-row">
+          <div>
+            <h3>📊 Остатки по филиалам</h3>
+            <div className="panel-sub">Склад обязателен: где 0 — товар там не продаётся. Изменения сразу видит покупатель.</div>
+          </div>
+          <button className="btn-add" onClick={p.onAddProduct}>＋ Добавить товар</button>
+        </div>
+
+        <div style={{ overflowX: 'auto' }}>
+          <table className="tbl stock-tbl">
+            <thead>
+              <tr>
+                <th>Товар</th>
+                {p.chain.map((b) => <th key={b.id}>{b.isBranch ? '🏬' : '🏪'} {b.name}</th>)}
+                <th>Всего</th>
+              </tr>
+            </thead>
+            <tbody>
+              {p.products.map((x) => (
+                <tr key={x.id}>
+                  <td>
+                    <div className="t-prod">
+                      <img src={x.image} alt="" />
+                      <div>{x.name}<small>{x.brand || '—'} · {fmt(effPrice(x))} с.</small></div>
+                    </div>
+                  </td>
+                  {p.chain.map((b) => {
+                    const key = `${x.id}:${b.id}`
+                    const qty = p.stock[x.id]?.[b.id] ?? 0
+                    return (
+                      <td key={b.id} className="stock-cell">
+                        <button className="icon-act" title="−1" onClick={async () => { await p.onDelta(x.id, b.id, -1); p.notify('📤 −1 шт') }}>−</button>
+                        <input
+                          type="number"
+                          min={0}
+                          value={draft[key] ?? String(qty)}
+                          onChange={(e) => setDraft((prev) => ({ ...prev, [key]: e.target.value }))}
+                          onBlur={() => commit(x.id, b.id)}
+                          onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
+                          className={qty === 0 ? 'zero' : ''}
+                        />
+                        <button className="icon-act" title="+1" onClick={async () => { await p.onDelta(x.id, b.id, 1); p.notify('📥 +1 шт') }}>＋</button>
+                      </td>
+                    )
+                  })}
+                  <td>
+                    <span className={`pill ${total(x.id) === 0 ? 'stock-out' : total(x.id) <= 5 ? 'stock-low' : 'stock-ok'}`}>{total(x.id)} шт</span>
+                  </td>
+                </tr>
+              ))}
+              {p.products.length === 0 && (
+                <tr><td colSpan={p.chain.length + 2} style={{ textAlign: 'center', color: '#64748b', padding: '26px 0' }}>
+                  Пока нет товаров. Добавь первый товар — и укажи, сколько его в каждом филиале.
+                </td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div className="panel">
+        <h3>🕒 История склада</h3>
+        <div className="panel-sub">Кто и когда менял остатки</div>
+        {p.moves.length === 0 && <div className="empty-hint">Движений пока не было.</div>}
+        {p.moves.map((m, i) => {
+          const product = p.products.find((x) => x.id === m.productId)
+          const store = p.chain.find((s) => s.id === m.storeId)
+          return (
+            <div className="move-row" key={`${m.productId}-${m.storeId}-${i}`}>
+              <span className={m.delta >= 0 ? 'mv plus' : 'mv minus'}>{m.delta >= 0 ? `+${m.delta}` : m.delta}</span>
+              <div>
+                <b>{product?.name || `Товар №${m.productId}`}</b>
+                <small>{store?.name || `Магазин №${m.storeId}`} · стало {m.stockAfter} шт · {m.reason}</small>
+              </div>
+              <span className="mv-date">{m.date}</span>
+            </div>
+          )
+        })}
+      </div>
+    </>
+  )
+}
+
+/* ---------------- Мой тариф ---------------- */
+
+const PLAN_CARDS = [
+  { code: 'trial', name: 'Пробный', price: 0, period: '14 дней', note: 'знакомство с платформой' },
+  { code: 'month', name: 'Месяц', price: 149, period: 'мес', note: 'оплата каждый месяц' },
+  { code: 'quarter', name: '3 месяца', price: 399, period: '3 мес', note: 'выгоднее на 11%' },
+  { code: 'year', name: 'Год', price: 1490, period: 'год', note: 'выгоднее на 17%' },
+]
+
+function PlanPage(p: { store: Store; headStore: Store; notify: (m: string) => void }) {
+  const store = p.headStore
+  const daysLeft = (() => {
+    const raw = store.paidUntil
+    const m = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(raw || '')
+    if (!m) return null
+    const until = new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1])).getTime()
+    const diff = Math.ceil((until - Date.now()) / 86400000)
+    return Number.isFinite(diff) ? diff : null
+  })()
+
+  return (
+    <>
+      <div className="panel">
+        <h3>💳 Мой тариф</h3>
+        <div className="panel-sub">Магазин и все его филиалы работают на одном тарифе.</div>
+        <div className="plan-current">
+          <div>
+            <b>{PLAN_CARDS.find((x) => x.code === store.plan)?.name || store.plan || 'Пробный'}</b>
+            <small>{store.access === 'active' ? 'Доступ активен' : store.access === 'trial' ? 'Пробный период' : 'Требует оплаты'}</small>
+          </div>
+          <div className="plan-until">
+            {store.paidUntil ? <>оплачено до <b>{store.paidUntil}</b>{daysLeft != null && <span className={daysLeft <= 5 ? 'soon' : ''}>{daysLeft >= 0 ? ` · осталось ${daysLeft} дн.` : ' · срок истёк'}</span>}</> : <span>дата окончания не указана</span>}
+          </div>
+        </div>
+      </div>
+
+      <div className="panel">
+        <h3>Тарифы платформы</h3>
+        <div className="panel-sub">Продление подключается после проверки чека — этап оплат.</div>
+        <div className="tariff-row">
+          {PLAN_CARDS.map((t) => (
+            <div className={`tariff-card ${store.plan === t.code ? 'on' : ''}`} key={t.code}>
+              <b>{t.name}</b>
+              <div className="tariff-price">{t.price === 0 ? '0' : fmt(t.price)} <small>с. / {t.period}</small></div>
+              <span>{t.note}</span>
+              <button
+                className="btn-view-shop"
+                disabled={store.plan === t.code}
+                onClick={() => p.notify('💳 Оплата тарифа появится на этапе «Оплаты и подписки» — Парвиз включит её из админки')}
+              >
+                {store.plan === t.code ? 'текущий' : 'Продлить'}
+              </button>
+            </div>
+          ))}
+        </div>
       </div>
     </>
   )

@@ -520,6 +520,10 @@ export interface Store {
   lat?: number | null
   lon?: number | null
   settlementId?: number | null
+  /** Адрес филиала из справочника Таджикистана. */
+  region?: string | null
+  district?: string | null
+  settlement?: string | null
   /** Показывать филиалы покупателям (включает продавец). */
   showBranches?: boolean
   /** Разрешить заказы из филиала. */

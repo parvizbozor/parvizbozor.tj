@@ -182,6 +182,9 @@ export function toStore(row: Row, plans: Map<string, number> = new Map()): Store
     lat: row.lat === null || row.lat === undefined ? null : num(row.lat),
     lon: row.lon === null || row.lon === undefined ? null : num(row.lon),
     settlementId: row.settlement_id === null || row.settlement_id === undefined ? null : num(row.settlement_id),
+    region: text(row.region) || null,
+    district: text(row.district) || null,
+    settlement: text(row.settlement) || null,
     showBranches: bool(row.show_branches),
     acceptBranchOrders: bool(row.accept_branch_orders),
   }
