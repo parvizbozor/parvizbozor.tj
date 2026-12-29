@@ -44,6 +44,23 @@ export async function rpc<T = any>(name: string, params: Record<string, unknown>
   return (data as T) ?? null
 }
 
+/**
+ * Вызов RPC с текстом ошибки (для случаев, когда важно объяснить покупателю,
+ * что именно не так: «не хватает на складе филиала», «филиал не принимает заказы»).
+ */
+export async function rpcResult<T = any>(
+  name: string,
+  params: Record<string, unknown> = {},
+): Promise<{ data: T | null; error: string }> {
+  if (!supabase) return { data: null, error: '' }
+  const { data, error } = await supabase.rpc(name, params)
+  if (error) {
+    console.warn('rpc error', name, error)
+    return { data: null, error: error.message || 'rpc_error' }
+  }
+  return { data: (data as T) ?? null, error: '' }
+}
+
 export async function select<T = any>(table: string, query = ''): Promise<T[]> {
   if (!supabase) return []
   const { data, error } = await supabase.from(table).select(query)

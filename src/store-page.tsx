@@ -16,6 +16,8 @@ interface Props {
   products: Product[]
   categories: Category[]
   address: AddressValue | null
+  /** Остатки по филиалам: { productId: { storeId: stock } } — этап 4. */
+  stockByBranch?: Record<number, Record<number, number>>
   favs: number[]
   onAddToCart: (id: number, qty?: number) => void
   onToggleFav: (id: number) => void
@@ -30,11 +32,22 @@ export default function StorePage(props: Props) {
   const { store, notify } = props
   const [cat, setCat] = useState('all')
   const [sort, setSort] = useState<SortKey>('popular')
+  const [onlyHere, setOnlyHere] = useState(false)
 
+  const headId = store.parentId ?? store.id
+  const head = props.stores.find((s) => s.id === headId) || store
   const branches = useMemo(() => {
-    const head = store.parentId ?? store.id
-    return props.stores.filter((s) => s.id === head || s.parentId === head)
-  }, [props.stores, store.id, store.parentId])
+    return props.stores.filter((s) => s.id === headId || s.parentId === headId)
+  }, [props.stores, headId])
+
+  // 4.3: выключенный флаг «показывать филиалы покупателям» → обычный магазин.
+  const branchMode = !!head.showBranches && branches.length > 1
+
+  /** Сколько товара этого наименования есть в открытом филиале. */
+  const stockHere = (productId: number): number | null => {
+    const value = props.stockByBranch?.[productId]?.[store.id]
+    return value === undefined ? null : value
+  }
 
   const own = useMemo(() => props.products.filter((p) => p.storeId === store.id && p.active !== false), [props.products, store.id])
 
@@ -47,13 +60,15 @@ export default function StorePage(props: Props) {
   const shown = useMemo(() => {
     let list = own
     if (cat !== 'all') list = list.filter((p) => p.category === cat)
+    if (onlyHere) list = list.filter((p) => (props.stockByBranch?.[p.id]?.[store.id] ?? p.stock) > 0)
     const arr = [...list]
     if (sort === 'popular') arr.sort((a, b) => b.sales - a.sales)
     if (sort === 'cheap') arr.sort((a, b) => effPrice(a) - effPrice(b))
     if (sort === 'expensive') arr.sort((a, b) => effPrice(b) - effPrice(a))
     if (sort === 'new') arr.sort((a, b) => Number(!!b.is_new) - Number(!!a.is_new))
     return arr
-  }, [own, cat, sort])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [own, cat, sort, onlyHere, props.stockByBranch, store.id])
 
   const myLat = props.address?.lat ?? null
   const myLon = props.address?.lon ?? null
@@ -74,6 +89,7 @@ export default function StorePage(props: Props) {
               <span className="store-rate">★ {store.rating || '—'}</span>
               <span>{own.length} товаров</span>
               {store.isBranch ? <span className="store-badge">филиал</span> : null}
+              {branchMode ? <span className="store-badge branches">{branches.length} филиалов</span> : null}
             </div>
             <div className="store-city">📍 {store.address || store.city || 'Таджикистан'}</div>
             {store.phone ? <a className="store-phone" href={`tel:${store.phone.replace(/\s/g, '')}`}>📞 {store.phone}</a> : null}
@@ -99,6 +115,12 @@ export default function StorePage(props: Props) {
         })}
       </div>
 
+      {branchMode && (
+        <button className={`only-here-chip ${onlyHere ? 'on' : ''}`} onClick={() => setOnlyHere((v) => !v)}>
+          {onlyHere ? '✓' : '○'} Только то, что есть в этом филиале
+        </button>
+      )}
+
       <div className="section-head">
         <h2>Товары магазина</h2>
         <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
@@ -123,8 +145,12 @@ export default function StorePage(props: Props) {
                 <img src={p.image} alt={p.name} loading="lazy" onClick={() => props.onOpenProduct(p.id)} style={{ cursor: 'pointer' }} />
                 {p.discount > 0 && <span className="badge-sale">−{p.discount}%</span>}
                 <button className="fav-btn" onClick={() => props.onToggleFav(p.id)}>{props.favs.includes(p.id) ? '❤️' : '🤍'}</button>
-                <span className={`badge-stock ${p.stock === 0 ? 'out' : p.stock <= 5 ? 'low' : ''}`}>
-                  {p.stock === 0 ? 'Нет в наличии' : p.stock <= 5 ? `Осталось ${p.stock} шт` : 'В наличии'}
+                <span className={`badge-stock ${(stockHere(p.id) ?? p.stock) === 0 ? 'out' : (stockHere(p.id) ?? p.stock) <= 5 ? 'low' : ''}`}>
+                  {(() => {
+                    const here = stockHere(p.id)
+                    if (here === null) return p.stock === 0 ? 'Нет в наличии' : p.stock <= 5 ? `Осталось ${p.stock} шт` : 'В наличии'
+                    return here === 0 ? 'Нет в этом филиале' : here <= 5 ? `Здесь ${here} шт` : 'Есть в филиале'
+                  })()}
                 </span>
               </div>
               <div className="p-body">
@@ -148,18 +174,19 @@ export default function StorePage(props: Props) {
         </div>
       )}
 
-      {branches.length > 1 && (
+      {branchMode && (
         <div className="store-branches">
           <div className="section-head"><h2>🏬 Филиалы сети</h2><span className="store-count">{branches.length}</span></div>
           {branches.map((b) => {
             const d = myLat != null && myLon != null && b.lat != null && b.lon != null ? distanceKm(myLat, myLon, b.lat, b.lon) : null
             const current = b.id === store.id
-            const count = props.products.filter((p) => p.storeId === b.id && p.active !== false).length
+            // сколько товаров этой сети реально есть в филиале
+            const count = props.products.filter((p) => (props.stockByBranch?.[p.id]?.[b.id] ?? 0) > 0).length
             return (
               <button key={b.id} className={`branch-row ${current ? 'on' : ''}`} onClick={() => !current && props.onOpenStore(b.id)}>
                 <span className="branch-ic">{b.isBranch ? '🏬' : '🏪'}</span>
                 <span className="branch-text">
-                  <b>{b.name}{b.id === (store.parentId ?? store.id) ? ' · главный' : ''}</b>
+                  <b>{b.name}{b.id === headId ? ' · главный' : ''}</b>
                   <small>{b.address || b.city || '—'}</small>
                 </span>
                 <span className="branch-right">

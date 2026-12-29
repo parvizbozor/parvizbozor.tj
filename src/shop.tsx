@@ -4,8 +4,9 @@ import { STATUS_FLOW, STATUS_LABELS, effPrice, fmt } from './data'
 import * as store from './store'
 import BuyerProfile from './buyer-profile'
 import StorePage from './store-page'
+import { BranchSheet, BranchesBlock, type BranchChoice } from './components/branch-picker'
 import LocationSheet from './components/location-sheet'
-import { deliveryCity, formatAddress, loadSavedAddress, saveAddress, type AddressValue } from './lib/locations'
+import { deliveryCity, distanceKm as distanceBetween, formatAddress, loadSavedAddress, saveAddress, type AddressValue } from './lib/locations'
 import { useTheme } from './lib/use-theme'
 
 export interface NewOrderPayload {
@@ -16,6 +17,8 @@ export interface NewOrderPayload {
   comment: string
   email: string
   paymentMethod: 'cash' | 'online_pending'
+  /** Филиал, куда приходит заказ (этап 4). */
+  storeId?: number
   items: { productId: number; name: string; qty: number; price: number }[]
   subtotal: number
   discount: number
@@ -32,13 +35,15 @@ interface ShopProps {
   categories: Category[]
   promos: Promo[]
   orders: DemoOrder[]
+  /** Остатки по филиалам: { productId: { storeId: stock } } — этап 4. */
+  stockByBranch?: Record<number, Record<number, number>>
   cart: Record<number, number>
   favs: number[]
   onAddToCart: (id: number, qty?: number) => void
   onSetCartQty: (id: number, qty: number) => void
   onClearCart: () => void
   onToggleFav: (id: number) => void
-  onCreateOrder: (p: NewOrderPayload) => Promise<{ ok: boolean; number: number; paymentCode?: string }>
+  onCreateOrder: (p: NewOrderPayload) => Promise<{ ok: boolean; number: number; paymentCode?: string; error?: string }>
   notify: (msg: string) => void
   onRefresh: () => void
 }
@@ -98,6 +103,11 @@ export default function Shop(props: ShopProps) {
   const [address, setAddress] = useState<AddressValue | null>(() => loadSavedAddress())
   const [addrOpen, setAddrOpen] = useState(false)
   const [activeStoreId, setActiveStoreId] = useState<number | null>(null)
+  // Филиалы (этап 4): где есть товар и откуда заказать.
+  const [branches, setBranches] = useState<store.BranchOption[]>([])
+  const [branchesLoading, setBranchesLoading] = useState(false)
+  const [orderBranch, setOrderBranch] = useState<number | null>(null)
+  const [branchSheetOpen, setBranchSheetOpen] = useState(false)
   const { theme, toggle: toggleTheme } = useTheme()
 
   // ============ Аккаунт покупателя ============
@@ -245,6 +255,19 @@ export default function Shop(props: ShopProps) {
     setScreen('detail')
   }
 
+  /**
+   * «Заказать отсюда» из карточки товара: товар в корзину, заказ — в выбранный
+   * филиал, сразу переходим к оформлению.
+   */
+  function orderFromBranch(storeId: number) {
+    if (!selected) return
+    setOrderBranch(storeId)
+    props.onAddToCart(selected.id, detailQty)
+    setScreen('checkout')
+    const b = props.stores.find((x) => x.id === storeId)
+    notify(`🏬 ${selected.name} — заказ из «${b?.name || 'филиала'}»`)
+  }
+
   /** Страница магазина: все его товары и филиалы. */
   function openStore(id: number) {
     setActiveStoreId(id)
@@ -252,6 +275,92 @@ export default function Shop(props: ShopProps) {
   }
 
   const activeStore = activeStoreId != null ? props.stores.find((s) => s.id === activeStoreId) || null : null
+
+  // ============ Филиалы (этап 4) ============
+  const stockMap = props.stockByBranch || {}
+
+  /** Головной магазин сети: у филиала parentId указывает на него. */
+  const headOfStore = (shop: Store | undefined | null): Store | null => {
+    if (!shop) return null
+    return props.stores.find((s) => s.id === (shop.parentId ?? shop.id)) || shop
+  }
+
+  /** Сеть магазина: головной первым, затем его филиалы. */
+  const chainStoresOf = (shop: Store | undefined | null): Store[] => {
+    const head = headOfStore(shop)
+    if (!head) return []
+    const list = props.stores.filter((s) => s.id === head.id || s.parentId === head.id)
+    return list.sort((a, b) => (a.id === head.id ? -1 : b.id === head.id ? 1 : 0))
+  }
+
+  /**
+   * Показываем ли покупателю филиалы (4.3). Решает продавец головного магазина
+   * флагом «показывать филиалы покупателям»: выключен — обычный магазин.
+   */
+  const showsBranches = (shop: Store | undefined | null): boolean => {
+    const head = headOfStore(shop)
+    if (!head || !head.showBranches) return false
+    return chainStoresOf(shop).length > 1
+  }
+
+  // Блок «📍 Есть в филиалах» на карточке товара.
+  useEffect(() => {
+    if (screen !== 'detail' || !selected) return
+    const shop = storeOf(selected)
+    if (!showsBranches(shop)) { setBranches([]); setBranchesLoading(false); return }
+    let alive = true
+    setBranchesLoading(true)
+    store.loadProductBranches(selected.id, address?.lat ?? null, address?.lon ?? null)
+      .then((list) => { if (alive) { setBranches(list); setBranchesLoading(false) } })
+      .catch(() => { if (alive) { setBranches([]); setBranchesLoading(false) } })
+    return () => { alive = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [screen, selectedId, address?.lat, address?.lon, props.stores])
+
+  /**
+   * Сеть, в которую уйдёт текущая корзина (по первому товару).
+   * Если продавец выключил «показывать филиалы» или «принимать заказы
+   * из филиала» — остаётся только сам магазин (4.3).
+   */
+  const cartChain = useMemo<Store[]>(() => {
+    const first = cartItems[0]?.product
+    const shop = first ? storeOf(first) : null
+    const head = headOfStore(shop)
+    if (!head) return []
+    if (!showsBranches(head) || head.acceptBranchOrders === false) return [head]
+    return chainStoresOf(head).filter((b) => b.id === head.id || b.acceptBranchOrders !== false)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cartItems, props.stores])
+
+  /** Варианты филиала для оформления: сколько позиций корзины там есть. */
+  const branchChoices = useMemo<BranchChoice[]>(() => {
+    const total = cartItems.length
+    return cartChain.map((b) => {
+      let available = 0
+      for (const it of cartItems) {
+        const left = stockMap[it.product.id]?.[b.id]
+        if (left === undefined || left >= it.qty) available += 1
+      }
+      const dist = address && b.lat != null && b.lon != null && address.lat != null && address.lon != null
+        ? distanceBetween(address.lat, address.lon, b.lat, b.lon)
+        : null
+      return { storeId: b.id, name: b.name, address: b.address || b.settlement || b.city, distanceKm: dist, available, total }
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cartChain, cartItems, stockMap, address])
+
+  const chosenBranch = branchChoices.find((c) => c.storeId === orderBranch) || branchChoices[0] || null
+
+  // Зашли в оформление — сразу подставляем ближайший филиал, где есть корзина.
+  useEffect(() => {
+    if (screen !== 'checkout' || !branchChoices.length) return
+    if (orderBranch && branchChoices.some((c) => c.storeId === orderBranch)) return
+    const best = [...branchChoices]
+      .filter((c) => c.available === c.total)
+      .sort((a, b) => (a.distanceKm ?? 1e9) - (b.distanceKm ?? 1e9))[0]
+      || [...branchChoices].sort((a, b) => (a.distanceKm ?? 1e9) - (b.distanceKm ?? 1e9))[0]
+    if (best) setOrderBranch(best.storeId)
+  }, [screen, branchChoices, orderBranch])
 
   function applyPromo(codeRaw?: string) {
     const code = (codeRaw ?? promoInput).trim().toUpperCase()
@@ -289,9 +398,10 @@ export default function Shop(props: ShopProps) {
         promo: appliedPromo?.code,
         delivery: deliveryCost,
         total,
+        storeId: chosenBranch?.storeId || headOfStore(cartItems[0] ? storeOf(cartItems[0].product) : null)?.id || 1,
       })
       if (!res.ok) {
-        setFormError('Не удалось создать заказ. Проверь данные и попробуй ещё раз.')
+        setFormError(res.error || 'Не удалось создать заказ. Проверь данные и попробуй ещё раз.')
         return
       }
       setLastOrderNumber(res.number)
@@ -407,6 +517,7 @@ export default function Shop(props: ShopProps) {
             products={activeProducts}
             categories={props.categories}
             address={address}
+            stockByBranch={props.stockByBranch}
             favs={favs}
             onAddToCart={props.onAddToCart}
             onToggleFav={props.onToggleFav}
@@ -618,6 +729,18 @@ export default function Shop(props: ShopProps) {
                   </div>
                 )}
 
+                {showsBranches(storeOf(selected)) && (
+                  <BranchesBlock
+                    branches={branches}
+                    loading={branchesLoading}
+                    hasAddress={!!address}
+                    myPlace={address?.settlement || ''}
+                    onOrderHere={orderFromBranch}
+                    onOpenStore={openStore}
+                    onAddress={() => setAddrOpen(true)}
+                  />
+                )}
+
                 <div className="mini-card">
                   <h4>Описание</h4>
                   <p style={{ fontSize: 13, color: '#475569', lineHeight: 1.55 }}>{selected.description}</p>
@@ -731,6 +854,19 @@ export default function Shop(props: ShopProps) {
                 <h3>Оформление заказа</h3>
               </div>
               <div style={{ height: 12 }} />
+              {branchChoices.length > 1 && chosenBranch && (
+                <button type="button" className="branch-pick-row" onClick={() => setBranchSheetOpen(true)}>
+                  <span className="bp-ic">🏬</span>
+                  <span className="bp-text">
+                    <b>Заказ из: {chosenBranch.name}</b>
+                    <small>
+                      📍 {chosenBranch.address}
+                      {chosenBranch.available < chosenBranch.total ? ' · не всё есть, можно выбрать другой филиал' : ' · всё есть в наличии'}
+                    </small>
+                  </span>
+                  <span className="bp-change">изменить ›</span>
+                </button>
+              )}
               <div className="field">
                 <label>Ваше имя *</label>
                 <input placeholder="Например: Фарход" value={fName} onChange={(e) => setFName(e.target.value)} />
@@ -1050,6 +1186,19 @@ export default function Shop(props: ShopProps) {
           }}
         />
       )}
+
+      <BranchSheet
+        open={branchSheetOpen}
+        choices={branchChoices}
+        chosenId={chosenBranch?.storeId ?? null}
+        onPick={(id) => {
+          setOrderBranch(id)
+          setBranchSheetOpen(false)
+          const b = branchChoices.find((c) => c.storeId === id)
+          if (b) notify(`🏬 Заказ из «${b.name}»`)
+        }}
+        onClose={() => setBranchSheetOpen(false)}
+      />
 
       {accOpen && (
         <div className="modal-bg" onClick={(e) => e.target === e.currentTarget && setAccOpen(false)}>

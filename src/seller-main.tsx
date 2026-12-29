@@ -51,7 +51,8 @@ export default function SellerApp() {
       if (!storeId || !chain.find((s) => s.id === storeId)) setStoreId(current.id)
       setShopName(head?.name || current.name)
       setShopPhone(head?.phone || current.phone)
-      setOrders(await store.loadStoreOrders(current.id))
+      // Заказы всей сети: головной магазин видит и свои, и заказы филиалов.
+      setOrders(await store.loadChainOrders(current.id))
     }
     const [stockMap, moves] = await Promise.all([store.loadChainStock(), store.loadStockMoves(40)])
     setStockMap(stockMap)

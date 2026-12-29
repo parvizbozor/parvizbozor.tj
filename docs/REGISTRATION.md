@@ -115,6 +115,7 @@ BozorTJ сделан по этой же схеме, но проще: ролей 
 | `014_catalog_tree.sql` | подкатегории (`categories.parent_slug`) и свои категории магазина (`store_categories` с RLS) |
 | `016_profiles_safe_update.sql` | колоночные права: `authenticated` может менять только имя/телефон/город/почту — роль и магазин недоступны |
 | `017_branch_ops.sql` | сеть магазинов (`can_manage_store` + `get_my_chain`), склад по филиалам (`set_branch_stock`, `stock_delta_branch`, `get_chain_stock`, `get_chain_stock_moves`), флаги сети, `service_create_branch` (только service_role), бакет `product-images` с политиками по папке магазина |
+| `018_buyer_branches.sql` | заказ покупателя в конкретный филиал (`create_branch_order`: проверка остатка филиала, списание, движение склада), заказы всей сети (`in_my_chain`, политика «orders read seller», `get_chain_orders`), видимость филиалов по флагам головного магазина в `nearest_branches` |
 | `015_profile_self.sql` | `profiles.city`, уникальность логина без учёта регистра, RPC `update_my_profile()` (правит только свою строку), политика `profiles update own` |
 
 Проверка на живой базе (вызов от имени `anon`):
