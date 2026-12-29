@@ -33,6 +33,10 @@ on:
         description: 'Положить APK в GitHub Releases (тег android-vX.Y.Z)'
         type: boolean
         default: false
+      temp_key:
+        description: 'ПРОВЕРКА: собрать на временном ключе (без секретов, APK только для теста)'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -97,6 +101,7 @@ jobs:
       # Достаём ключ из секрета, сверяем сертификат и определяем рабочие
       # параметры подписи (тип хранилища, alias, пароль ключа).
       - name: Prepare release keystore from secret
+        if: ${{ !inputs.temp_key }}
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -107,6 +112,22 @@ jobs:
           bash scripts/android-keystore.sh "$RUNNER_TEMP/keys/release.jks" 2>&1 | tee /tmp/keystore.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then echo "Подготовка ключа не удалась (код $rc)"; exit "$rc"; fi
+
+      # Проверка всей цепочки без секретов: временный ключ создаётся и живёт
+      # только на этом запуске. APK из такой сборки нельзя публиковать.
+      - name: Временный ключ (только для проверки сборки)
+        if: ${{ inputs.temp_key }}
+        run: |
+          set -euo pipefail
+          KS="$RUNNER_TEMP/keys/release-temp.p12"
+          mkdir -p "$RUNNER_TEMP/keys"
+          keytool -genkeypair -keystore "$KS" -storetype PKCS12 -alias bozortj \
+            -keyalg RSA -keysize 4096 -validity 10000 \
+            -storepass bozortj123 -keypass bozortj123 \
+            -dname "CN=BozorTJ TEMP, O=BozorTJ, C=TJ" >/dev/null 2>&1
+          ANDROID_KEYSTORE_PASSWORD=bozortj123 ANDROID_KEY_PASSWORD=bozortj123 \
+            ANDROID_KEY_ALIAS=bozortj bash scripts/android-keystore.sh "$KS"
+          echo "::warning title=Временный ключ::Сборка проверочная: APK подписан временным ключом, публиковать нельзя"
 
       - name: Build signed package
         env:
@@ -121,23 +142,6 @@ jobs:
           if [ "$BOZOR_FORMAT" = "AAB" ] || [ "$BOZOR_FORMAT" = "BOTH" ]; then
             gradle --no-daemon :app:bundleRelease 2>&1 | tee gradle-aab.log
           fi
-
-      # ВРЕМЕННО: диагностика для отладки — логи Actions из песочницы не читаются.
-      # Шаг удаляется, когда сборка стабильно зелёная.
-      - name: Диагностика (временно)
-        if: failure()
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          DIAG_PR: '29'
-        run: |
-          set -uo pipefail
-          mkdir -p /tmp/diag
-          { echo '```'; cat /tmp/keystore.log 2>/dev/null | tail -c 20000; echo '```'; } > /tmp/diag/msg.md
-          for f in native/android/gradle-apk.log native/android/gradle-aab.log; do
-            [ -f "$f" ] && { echo '```'; tail -c 40000 "$f"; echo '```'; } >> /tmp/diag/msg.md
-          done
-          head -c 60000 /tmp/diag/msg.md > /tmp/diag/part.md
-          gh pr comment "$DIAG_PR" --body-file /tmp/diag/part.md && echo "диагностика выложена в PR"
 
       - name: Verify signature
         run: |
@@ -178,7 +182,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Публикация APK в GitHub Releases
-        if: ${{ inputs.publish_release }}
+        if: ${{ inputs.publish_release && !inputs.temp_key }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -209,7 +213,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: BozorTJ-${{ inputs.release_version }}-${{ inputs.format }}-signed
+          name: BozorTJ-${{ inputs.release_version }}-${{ inputs.format }}${{ inputs.temp_key && '-TEMP' || '' }}-signed
           path: dist/*
           if-no-files-found: error
           retention-days: 14

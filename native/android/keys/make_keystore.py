@@ -1,15 +1,33 @@
 #!/usr/bin/env python3
-"""Generate a release signing keystore for BozorTJ Android.
+"""Создать рабочий ключ подписи BozorTJ для Android (PKCS12).
 
-Produces a JKS keystore (same binary format keytool writes) + PKCS12 backup.
-The keystore file is the app signing identity: whoever has it can sign updates.
+Зачем нужен этот скрипт: предыдущая версия писала «JKS» вручную и по ошибке
+клала в файл ОТКРЫТЫЙ ключ вместо зашифрованного личного — такой файл ни
+keytool, ни Gradle прочитать не могут («Failed to read key … : null»).
+Здесь используется стандартный контейнер PKCS12 из библиотеки `cryptography`:
+его понимают и keytool, и Android Gradle Plugin (storeType PKCS12).
+
+Запуск:
+    pip install cryptography
+    python3 native/android/keys/make_keystore.py [--out DIR]
+
+Скрипт печатает:
+  • ALIAS, пароли (они же нужны в секретах GitHub);
+  • SHA-256 сертификата (для переменной ANDROID_CERT_SHA256);
+  • base64 файла ключа (для секрета ANDROID_KEYSTORE_BASE64).
+
+⚠️ Файл ключа — это подпись приложения. Он не попадает в Git: держите его в
+закрытом архиве (Google Drive) и никому не передавайте. Потеряете ключ —
+потеряете возможность обновлять приложение в Google Play.
 """
+from __future__ import annotations
+
+import argparse
 import base64
 import hashlib
 import os
-import struct
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
@@ -17,21 +35,16 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.serialization import pkcs12
 from cryptography.x509.oid import NameOID
 
-OUT_DIR = os.path.dirname(os.path.abspath(__file__))
 ALIAS = "bozortj"
 STORE_PASSWORD = "bozortj123"
-KEY_PASSWORD = "bozortj123"
+KEY_PASSWORD = "bozortj123"  # в PKCS12 пароль ключа совпадает с паролем хранилища
 
 
-def write_utf(buf: bytearray, text: str) -> None:
-    b = text.encode("utf-8")
-    buf += struct.pack(">H", len(b))
-    buf += b
+def build(out_dir: str) -> int:
+    os.makedirs(out_dir, exist_ok=True)
 
-
-def main() -> None:
-    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    subject = x509.Name([
+    key = rsa.generate_private_key(public_exponent=65537, key_size=4096)
+    name = x509.Name([
         x509.NameAttribute(NameOID.COMMON_NAME, "BozorTJ"),
         x509.NameAttribute(NameOID.ORGANIZATION_NAME, "BozorTJ"),
         x509.NameAttribute(NameOID.COUNTRY_NAME, "TJ"),
@@ -39,57 +52,96 @@ def main() -> None:
     now = datetime.now(timezone.utc)
     cert = (
         x509.CertificateBuilder()
-        .subject_name(subject)
-        .issuer_name(subject)
+        .subject_name(name)
+        .issuer_name(name)
         .public_key(key.public_key())
         .serial_number(x509.random_serial_number())
-        .not_valid_before(now)
-        .not_valid_after(now.replace(year=now.year + 100))
+        .not_valid_before(now - timedelta(days=1))
+        # Google Play требует, чтобы сертификат был действителен после 22.10.2033
+        .not_valid_after(datetime(2050, 1, 1, tzinfo=timezone.utc))
         .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+        .add_extension(
+            x509.KeyUsage(
+                digital_signature=True,
+                content_commitment=False,
+                key_encipherment=False,
+                data_encipherment=False,
+                key_agreement=False,
+                key_cert_sign=False,
+                crl_sign=False,
+                encipher_only=False,
+                decipher_only=False,
+            ),
+            critical=True,
+        )
         .sign(key, hashes.SHA256())
     )
 
-    spki = key.public_key().public_bytes(
-        serialization.Encoding.DER,
-        serialization.PublicFormat.SubjectPublicKeyInfo,
+    p12_bytes = pkcs12.serialize_key_and_certificates(
+        ALIAS.encode(),
+        key,
+        cert,
+        None,
+        serialization.BestAvailableEncryption(STORE_PASSWORD.encode()),
     )
     cert_der = cert.public_bytes(serialization.Encoding.DER)
-
-    # --- JKS binary layout (private key entry only) ---
-    buf = bytearray()
-    buf += struct.pack(">I", 0xFEEDFEED)  # magic
-    buf += struct.pack(">I", 2)          # version
-    buf += struct.pack(">I", 1)          # entry count
-    buf += struct.pack(">I", 1)          # tag: private key entry
-    write_utf(buf, ALIAS)
-    buf += struct.pack(">q", int(now.timestamp() * 1000))  # creation date (ms)
-    write_utf(buf, "RSA")               # algorithm
-    buf += len(spki).to_bytes(4, "big") + spki               # key bytes (X.509 SPKI)
-    buf += struct.pack(">I", 1)         # chain count
-    write_utf(buf, "X.509")
-    buf += len(cert_der).to_bytes(4, "big") + cert_der      # cert chain
-
-    jks_path = os.path.join(OUT_DIR, "bozortj-release.jks")
-    with open(jks_path, "wb") as f:
-        f.write(bytes(buf))
-
-    p12_path = os.path.join(OUT_DIR, "bozortj-release.p12")
-    with open(p12_path, "wb") as f:
-        f.write(pkcs12.serialize_key_and_certificates(
-            b"bozortj", key, cert, None,
-            serialization.BestAvailableEncryption(KEY_PASSWORD.encode()),
-        ))
-
     cert_sha256 = hashlib.sha256(cert_der).hexdigest()
-    jks_b64 = base64.b64encode(bytes(buf)).decode()
-    print("KEYSTORE_FILE:", jks_path)
-    print("KEYSTORE_BACKUP_P12:", p12_path)
+
+    p12_path = os.path.join(out_dir, "bozortj-release.p12")
+    cer_path = os.path.join(out_dir, "bozortj-release.cer")
+    b64_path = os.path.join(out_dir, "ANDROID_KEYSTORE_BASE64.txt")
+    sha_path = os.path.join(out_dir, "ANDROID_CERT_SHA256.txt")
+    readme_path = os.path.join(out_dir, "ЧИТАЙ-МЕНЯ.txt")
+
+    with open(p12_path, "wb") as f:
+        f.write(p12_bytes)
+    os.chmod(p12_path, 0o600)
+    with open(cer_path, "wb") as f:
+        f.write(cert_der)
+    with open(b64_path, "w", encoding="utf-8") as f:
+        f.write(base64.b64encode(p12_bytes).decode())
+    with open(sha_path, "w", encoding="utf-8") as f:
+        f.write(cert_sha256 + "\n")
+    with open(readme_path, "w", encoding="utf-8") as f:
+        f.write(
+            "BozorTJ · ключ подписи Android (PKCS12)\n\n"
+            f"Alias:            {ALIAS}\n"
+            f"Store password:   {STORE_PASSWORD}\n"
+            f"Key password:     {KEY_PASSWORD}\n"
+            f"Тип хранилища:    PKCS12\n"
+            f"Сертификат SHA-256: {cert_sha256}\n"
+            f"Действителен до:  {cert.not_valid_after_utc:%d.%m.%Y}\n\n"
+            "Куда это вставить в GitHub:\n"
+            "  Settings → Secrets and variables → Actions\n"
+            "  Secret   ANDROID_KEYSTORE_BASE64   = содержимое ANDROID_KEYSTORE_BASE64.txt\n"
+            f"  Secret   ANDROID_KEYSTORE_PASSWORD = {STORE_PASSWORD}\n"
+            f"  Secret   ANDROID_KEY_ALIAS         = {ALIAS}\n"
+            f"  Secret   ANDROID_KEY_PASSWORD      = {KEY_PASSWORD}\n"
+            f"  Variable ANDROID_CERT_SHA256       = {cert_sha256}\n"
+        )
+
+    print("ФАЙЛЫ:")
+    for path in (p12_path, cer_path, b64_path, sha_path, readme_path):
+        print("  ", path)
+    print()
     print("ALIAS:", ALIAS)
     print("STORE_PASSWORD:", STORE_PASSWORD)
     print("KEY_PASSWORD:", KEY_PASSWORD)
+    print("STORE_TYPE: PKCS12")
     print("CERT_SHA256:", cert_sha256)
-    print("KEYSTORE_BASE64:")
-    print(jks_b64)
+    print("CERT_VALID_TO:", cert.not_valid_after_utc.strftime("%d.%m.%Y"))
+    print()
+    print("ANDROID_KEYSTORE_BASE64 (для секрета):")
+    print(base64.b64encode(p12_bytes).decode())
+    return 0
+
+
+def main() -> int:
+    here = os.path.dirname(os.path.abspath(__file__))
+    parser = argparse.ArgumentParser(description="Ключ подписи BozorTJ (PKCS12)")
+    parser.add_argument("--out", default=here, help="куда положить файлы (по умолчанию эта папка)")
+    args = parser.parse_args()
+    return build(args.out)
 
 
 if __name__ == "__main__":

@@ -22,3 +22,13 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Ключи подписи Android — только в закрытом архиве, не в Git
+native/android/keys/*.jks
+native/android/keys/*.p12
+native/android/keys/*.cer
+native/android/keys/*.txt
+
+# Архив ключа подписи — только в закрытом Drive, не в Git
+BozorTJ_Android_Release_Key*.zip
+google_drive/
