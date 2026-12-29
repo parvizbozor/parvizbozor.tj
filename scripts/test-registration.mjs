@@ -2244,6 +2244,17 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('тариф «Пробный»: срок берётся из тарифа, а не из кода', /coalesce\(days, 15\)/.test(mig38) && !/current_date \+ 14/.test(mig38))
 }
 
+// 39. Повтор чека ловится и по отпечатку фото, и по номеру операции без разделителей.
+{
+  const mig39 = readRel('supabase/migrations/039_receipt_used_by_photo_hash.sql')
+  const mig40 = readRel('supabase/migrations/040_receipt_tx_normalized_compare.sql')
+  const fn39 = readRel('supabase/functions/verify-payment-receipt/index.ts')
+  check('повтор: отпечаток фото проверяется в базе', /lower\(btrim\(s\.receipt_hash\)\) = v_hash/.test(mig39))
+  check('повтор: отпечаток ищется и среди оплат тарифов', /lower\(btrim\(sp\.receipt_hash\)\) = v_hash/.test(mig39))
+  check('повтор: номер операции сравнивается без дефисов и пробелов', /\[\^A-Z0-9\]/.test(mig40) && !/\[\^A-Z0-9-\]/.test(mig40))
+  check('повтор: edge передаёт и номер операции, и отпечаток', /p_tx:/.test(fn39) && /p_hash:/.test(fn39))
+}
+
 // ============ Итог ============
 
 console.log(`\n${failed === 0 ? '✅' : '❌'} Проверок пройдено: ${passed}, провалено: ${failed}`)
