@@ -1505,7 +1505,16 @@ export async function submitPayment(
 }> {
   if (LIVE && supabase) {
     // 1) Основной путь: функция с распознаванием чека (если есть ключ OCR).
-    const r = await invokeFunction<{ ok: boolean; status?: string; paid?: number; remaining?: number; error?: string; note?: string; recipient_mismatch?: boolean }>(
+    const r = await invokeFunction<{
+      ok: boolean
+      status?: string
+      paid?: number
+      remaining?: number
+      error?: string
+      note?: string
+      recipient_mismatch?: boolean
+      used_for_order?: number
+    }>(
       'verify-payment-receipt',
       {
         order_id: orderId,
@@ -1518,6 +1527,12 @@ export async function submitPayment(
       },
     )
     if (r && r.ok) return { ...r, mismatch: Boolean(r.recipient_mismatch), note: r.note }
+
+    // Функция уже вынесла точный вердикт — запасной путь тут не нужен,
+    // иначе он обошёл бы защиту «один чек = одна оплата».
+    if (r && r.ok === false && (r.error === 'receipt_already_used' || r.error === 'receipt_required' || r.error === 'order_not_found')) {
+      return { ok: false, error: r.error, usedFor: (r as { used_for_order?: number }).used_for_order }
+    }
 
     // 2) Запасной путь: напрямую в базу. Работает даже если функция недоступна —
     //    раньше именно из-за этого покупатель видел «Чек не прошёл проверку».
