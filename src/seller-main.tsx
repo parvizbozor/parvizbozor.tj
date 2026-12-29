@@ -115,16 +115,21 @@ export default function SellerApp() {
   }, [loggedIn, loading, autoTried, stores, refresh, notify])
 
   useEffect(() => {
-    if (store.LIVE) {
-      store.getMyProfile().then((p) => {
-        if (!p) return
-        setProfile({ login: p.login || '', role: p.role || '', storeId: p.store_id ?? null })
-        if (p.role === 'seller' || p.role === 'admin' || p.role === 'super_admin') {
-          setLoggedIn(true)
-          if (p.store_id) setStoreId(p.store_id)
-        }
-      })
-    }
+    if (!store.LIVE) return
+    let alive = true
+    // Сначала ждём, пока восстановится сохранённый вход — иначе после обновления
+    // страницы панель показывала экран входа, хотя человек не выходил.
+    store.waitForSession().then(async (session) => {
+      if (!alive || !session) return
+      const p = await store.getMyProfile()
+      if (!alive || !p) return
+      setProfile({ login: p.login || '', role: p.role || '', storeId: p.store_id ?? null })
+      if (p.role === 'seller' || p.role === 'admin' || p.role === 'super_admin') {
+        setLoggedIn(true)
+        if (p.store_id) setStoreId(p.store_id)
+      }
+    })
+    return () => { alive = false }
   }, [])
 
   useEffect(() => {

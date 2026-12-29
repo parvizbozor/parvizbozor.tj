@@ -1214,3 +1214,29 @@ pre {
 :root[data-theme="dark"] .shop-app .section-head h2 { color: #e2e8f0; }
 :root[data-theme="dark"] .link-more { color: #e2e8f0; background: rgba(255,255,255,.14); border-color: rgba(255,255,255,.28); }
 :root[data-theme="dark"] .cat-tile-mini .ct-name { color: #e2e8f0; }
+
+/* ================= Своё окно подтверждения ================= */
+.ask-bg { position: fixed; inset: 0; z-index: 9000; display: grid; place-items: center; padding: 18px; background: rgba(15,23,42,.45); backdrop-filter: blur(3px); animation: askFade .18s ease both; }
+.ask-box { width: min(360px, 100%); background: #fff; border-radius: 18px; padding: 18px 18px 14px; box-shadow: 0 24px 60px rgba(15,23,42,.32); animation: askPop .2s cubic-bezier(.22,.9,.24,1) both; }
+.ask-box h3 { font-size: 15.5px; margin-bottom: 6px; color: #0f172a; }
+.ask-box p { font-size: 12.5px; color: #64748b; line-height: 1.45; margin-bottom: 14px; }
+.ask-actions { display: flex; gap: 8px; }
+.ask-actions button { flex: 1; border-radius: 12px; padding: 10px 0; font-size: 13px; font-weight: 800; }
+.ask-cancel { border: 1px solid var(--line); background: #f8fafc; color: #475569; }
+.ask-ok { border: 0; background: linear-gradient(135deg, #4f46e5, #7c3aed); color: #fff; }
+.ask-ok.danger { background: linear-gradient(135deg, #e11d48, #be123c); }
+:root[data-theme="dark"] .ask-box { background: #101b2e; }
+:root[data-theme="dark"] .ask-box h3 { color: #e2e8f0; }
+:root[data-theme="dark"] .ask-cancel { background: rgba(255,255,255,.08); color: #cbd5e1; border-color: rgba(255,255,255,.16); }
+@keyframes askFade { from { opacity: 0 } to { opacity: 1 } }
+@keyframes askPop { from { transform: scale(.94); opacity: 0 } to { transform: none; opacity: 1 } }
+
+/* ================= Статусы и время заказа: видно в любой теме ================= */
+.order-time, .oc-when { color: var(--gray); }
+.order-time b, .oc-when b { color: var(--ink); }
+.pay-state { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 800; border-radius: 11px; padding: 8px 11px; margin: 4px 0 10px; }
+.pay-state.ok { background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; }
+.pay-state.wait { background: #fffbeb; border: 1px solid #fde68a; color: #92400e; }
+:root[data-theme="dark"] .pay-state.ok { background: rgba(16,185,129,.16); border-color: rgba(16,185,129,.4); color: #6ee7b7; }
+:root[data-theme="dark"] .pay-state.wait { background: rgba(245,158,11,.16); border-color: rgba(245,158,11,.4); color: #fcd34d; }
+.oc-pay { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; margin-top: 9px; border: 0; border-radius: 12px; padding: 9px 0; font-size: 12px; font-weight: 800; color: #fff; background: linear-gradient(135deg, #4f46e5, #7c3aed); }
