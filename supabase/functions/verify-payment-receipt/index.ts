@@ -35,7 +35,7 @@ function parseReceiptText(raw: string, fallbackProvider = 'dcity') {
   if (reject.test(clean)) {
     statusConfirmed = false;
   } else if (provider === 'dcity') {
-    const st = clean.match(/статус\s*:?+\s*([а-яёa-z0-9_-]+(?:\s+[а-яёa-z0-9_-]+)?)/iu);
+    const st = clean.match(/статус\s*:?\s*([а-яёa-z0-9_-]+(?:\s+[а-яёa-z0-9_-]+)?)/iu);
     statusConfirmed = Boolean(st?.[1] && /^успешн(?:ый|о)(?![а-яёa-z0-9_])/iu.test(st[1].trim()));
   } else {
     statusConfirmed = /(?:успешн[а-яё]*|операция\s+выполнена|исполнен[ао]?|выполнен[а-яё]*|проведен[а-яё]*|оплачен[а-яё]*|принят[а-яё]*|муваффақ[а-яёӣӯқҳҷғ]*|пардохт\s+шуд|иҷро\s+шуд|completed|paid|success)/iu.test(clean);

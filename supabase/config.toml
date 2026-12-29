@@ -1,0 +1,48 @@
+# BozorTJ · конфиг Supabase CLI (по образцу SmartMaktab).
+# Нужен прежде всего для флагов verify_jwt у Edge Functions:
+# без этого `supabase functions deploy` включает проверку JWT по умолчанию и
+# гость не сможет ни зарегистрироваться, ни прислать чек об оплате.
+#
+# Применение: supabase link --project-ref <ref> && supabase functions deploy <name>
+
+project_id = "bozortj"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+auto_expose_new_tables = false
+
+[db]
+port = 54322
+major_version = 17
+
+[auth]
+enabled = true
+# Аккаунты создаёт только Edge Function «register-user» сервисным ключом
+# (как в SmartMaktab), публичная регистрация Supabase выключена.
+enable_signup = false
+enable_anonymous_sign_ins = false
+
+[realtime]
+enabled = false
+
+[storage]
+enabled = false
+
+[analytics]
+enabled = false
+
+# Регистрация и логин по логину: сюда приходят ещё не авторизованные пользователи.
+[functions.register-user]
+verify_jwt = false
+
+# Проверка чека об оплате доступна гостю-покупателю (см. .pr-body / README).
+[functions.verify-payment-receipt]
+verify_jwt = false
+
+# Управление аккаунтами — только с JWT Парвиза (функция сама проверяет super_admin).
+[functions.admin-users]
+verify_jwt = true

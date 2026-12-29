@@ -100,9 +100,9 @@ export default function ParvizApp() {
           onToggleCategory={toggleCategory}
           onRefresh={refresh}
           onResetPassword={(email) => store.adminResetPassword(email).then((r) => notify(r.ok ? '✉️ Запрос сброса пароля отправлен' : '❌ ' + (r.error || 'Сброс не удался')))}
-          onResetLoginPassword={(login, newPassword) => store.adminResetLoginPassword(login, newPassword).then((r) => notify(r.ok ? '✅ Пароль обновлён' : '❌ ' + (r.error || 'Сброс не удался')))}
-          onAssignSeller={(login, sid) => store.adminAssignSeller(login, sid).then((r) => notify(r.ok ? '✅ Доступ выдан' : '❌ Не удалось выдать доступ'))}
-          onReviewPayment={(id, action, note) => store.adminReviewPayment(id, action, note).then((r) => notify(r.ok ? '✅ Решение принято' : '❌ Не удалось'))}
+          onResetLoginPassword={(login, newPassword) => store.adminResetLoginPassword(login, newPassword).then((r) => notify(r.ok ? `✅ Пароль для «${login}» обновлён${r.temporaryPassword ? `: ${r.temporaryPassword}` : ''}` : '❌ ' + (r.error || 'Сброс не удался')))}
+          onAssignSeller={(login, sid) => store.adminAssignSeller(login, sid).then((r) => notify(r.ok ? '✅ Доступ выдан' : '❌ ' + (r.error || 'Не удалось выдать доступ')))}
+          onReviewPayment={(id, action, note) => store.adminReviewPayment(id, action, note).then((r) => notify(r.ok ? '✅ Решение принято' : '❌ ' + (r.error || 'Не удалось'))) }
         />
       ) : (
         <ParvizLogin onLogin={loginParviz} />
