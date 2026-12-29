@@ -6,6 +6,7 @@
 
 import { supabase, rpc, rpcResult, select, invokeFunction, isOnline, PASSWORD_RECOVERY_LINK, AUTH_LINK_ERROR } from './lib/supabase'
 import { authErrorMessage, displayLogin, loginToEmail, normalizeLogin, normalizePhone } from './lib/login'
+import { compressImage } from './lib/image'
 import { fromDateDMY, mapRows, toCategory, toDateDMY, toDateTimeHuman, toOrder, toPlan, toProduct, toPromo, toStore, toZone } from './lib/mappers'
 import type { Category, DemoOrder, Promo, Product, Store, Zone } from './data'
 
@@ -294,7 +295,18 @@ export async function saveProduct(prod: Product, isNew: boolean): Promise<SavePr
 }
 
 export async function deleteProduct(id: number): Promise<void> {
-  if (LIVE && supabase) await rpc('delete_product', { p_id: id })
+  if (!(LIVE && supabase)) return
+  // Фото товара удаляются вместе с ним (в базе и в Storage), чтобы не занимать место.
+  let photos: string[] = []
+  try {
+    const { data } = await supabase.from('products').select('image,images').eq('id', id).maybeSingle()
+    const row = (data ?? {}) as { image?: string; images?: unknown }
+    photos = [...(Array.isArray(row.images) ? (row.images as string[]) : []), row.image || ''].filter(Boolean)
+  } catch {
+    photos = []
+  }
+  await rpc('delete_product', { p_id: id })
+  if (photos.length) await deleteFilesByUrls(photos)
 }
 
 export async function toggleProduct(id: number, active: boolean): Promise<void> {
@@ -684,26 +696,106 @@ export async function setStoreFlags(storeId: number, flags: { showBranches?: boo
  * Фото товара → Supabase Storage (бакет product-images, папка = id магазина).
  * Возвращает публичную ссылку. В демо-режиме отдаём data-URL.
  */
-export async function uploadProductPhoto(storeId: number, file: File | Blob, fileName = 'photo.jpg'): Promise<{ ok: boolean; url?: string; error?: string }> {
+export async function uploadProductPhoto(storeId: number, file: File | Blob, fileName = 'photo.jpg'): Promise<{ ok: boolean; url?: string; error?: string; bytes?: number }> {
   if (!(LIVE && supabase)) {
     return { ok: false, error: 'Фото загружаются только в онлайн-режиме.' }
   }
   try {
-    const ext = (fileName.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg'
-    const safe = fileName.toLowerCase().replace(/[^a-z0-9.-]/g, '-').slice(-40)
-    const path = `${storeId}/${Date.now()}-${safe || `photo.${ext}`}`
-    const { error } = await supabase.storage.from('product-images').upload(path, file, {
+    // Место в Storage ограничено: уменьшаем и сжимаем фото прямо в браузере.
+    const blob = await compressImage(file, { maxSide: 1000, maxBytes: 110 * 1024, quality: 0.82 })
+    const contentType = blob.type || 'image/jpeg'
+    const ext = contentType.includes('webp') ? 'webp' : contentType.includes('png') ? 'png' : 'jpg'
+    const safe = (fileName || 'photo').toLowerCase().replace(/[^a-z0-9.-]/g, '-').replace(/\.(jpe?g|png|webp|heic|heif)$/, '').slice(-28) || 'photo'
+    const path = `${storeId}/${Date.now()}-${safe}.${ext}`
+    const { error } = await supabase.storage.from('product-images').upload(path, blob, {
       cacheControl: '31536000',
       upsert: false,
-      contentType: file.type || 'image/jpeg',
+      contentType,
     })
     if (error) return { ok: false, error: error.message }
     const { data } = supabase.storage.from('product-images').getPublicUrl(path)
-    return { ok: true, url: data.publicUrl }
+    return { ok: true, url: data.publicUrl, bytes: blob.size }
   } catch (error) {
     return { ok: false, error: (error as Error)?.message || 'Не удалось загрузить фото.' }
   }
 }
+
+/**
+ * Фото чека об оплате тарифа → бакет payment-receipts.
+ * Сжимаем сильнее (это документ, а не витрина), чтобы не занимать место.
+ */
+export async function uploadReceiptPhoto(storeId: number, file: File | Blob, fileName = 'receipt.jpg'): Promise<{ ok: boolean; url?: string; error?: string; bytes?: number }> {
+  if (!(LIVE && supabase)) {
+    return { ok: false, error: 'Чек можно приложить только в онлайн-режиме.' }
+  }
+  try {
+    const blob = await compressImage(file, { maxSide: 1400, maxBytes: 200 * 1024, quality: 0.8 })
+    const contentType = blob.type || 'image/jpeg'
+    const ext = contentType.includes('webp') ? 'webp' : contentType.includes('png') ? 'png' : 'jpg'
+    const safe = (fileName || 'receipt').toLowerCase().replace(/[^a-z0-9.-]/g, '-').replace(/\.(jpe?g|png|webp|heic|heif)$/, '').slice(-28) || 'receipt'
+    const path = `${storeId || 0}/${Date.now()}-${safe}.${ext}`
+    const { error } = await supabase.storage.from('payment-receipts').upload(path, blob, {
+      cacheControl: '31536000',
+      upsert: false,
+      contentType,
+    })
+    if (error) return { ok: false, error: error.message }
+    const { data } = supabase.storage.from('payment-receipts').getPublicUrl(path)
+    return { ok: true, url: data.publicUrl, bytes: blob.size }
+  } catch (error) {
+    return { ok: false, error: (error as Error)?.message || 'Не удалось загрузить чек.' }
+  }
+}
+
+/** Удаляет файлы из Storage по публичным ссылкам (свои: магазин владельца или Парвиз). */
+export async function deleteFilesByUrls(urls: string[]): Promise<number> {
+  const list = (urls || []).filter((u) => typeof u === 'string' && u.includes('/storage/v1/object/'))
+  if (!(LIVE && supabase) || list.length === 0) return 0
+  const res = await rpc<number>('delete_files_by_urls', { p_urls: list })
+  return Number(res ?? 0)
+}
+
+/**
+ * Кто я с точки зрения сервера: роль, магазин, владелец платформы.
+ * Нужно, чтобы панель Парвиза не показывала «forbidden» без объяснения.
+ */
+export async function whoAmI(): Promise<{ role: string; storeId: number | null; email: string; isOwner: boolean } | null> {
+  if (!(LIVE && supabase)) return { role: 'super_admin', storeId: null, email: 'demo@bozortj.tj', isOwner: true }
+  const r = await rpc<{ role?: string; store_id?: number | null; email?: string; is_owner?: boolean }>('whoami')
+  if (!r) return null
+  return {
+    role: String(r.role ?? ''),
+    storeId: r.store_id ?? null,
+    email: String(r.email ?? ''),
+    isOwner: Boolean(r.is_owner),
+  }
+}
+
+/**
+ * Вызов admin_* функции. Если сервер ответил «forbidden», один раз обновляем
+ * сессию и повторяем: чаще всего дело в протухшем токене, а не в правах.
+ */
+export async function adminRpc<T extends { ok?: boolean; error?: string }>(
+  name: string,
+  params: Record<string, unknown>,
+): Promise<T | null> {
+  const isForbidden = (res: T | null) => Boolean(res) && (res as { error?: string }).error === 'forbidden'
+  let res = await rpc<T>(name, params)
+  if (!isForbidden(res)) return res
+  if (LIVE && supabase) {
+    try {
+      await supabase.auth.refreshSession()
+    } catch {
+      /* пробуем ещё раз как есть */
+    }
+    res = await rpc<T>(name, params)
+  }
+  return res
+}
+
+/** Понятный текст вместо «forbidden». */
+export const FORBIDDEN_HINT =
+  'Нет прав: вы вошли не как владелец платформы. Выйдите из панели и войдите заново с логином parviz.'
 
 // ============ Покупатель: регистрация, вход, сброс пароля ============
 
@@ -1173,7 +1265,7 @@ export async function loadPlans(): Promise<PlanRow[]> {
 /** Сохранить тариф (панель Парвиза): цена, срок, лимиты, условия. */
 export async function adminSavePlan(plan: PlanRow): Promise<{ ok: boolean; error?: string }> {
   if (!(LIVE && supabase)) return { ok: true }
-  const r = await rpc<{ ok?: boolean; error?: string }>('admin_save_plan', {
+  const r = await adminRpc<{ ok?: boolean; error?: string }>('admin_save_plan', {
     p_code: plan.code,
     p_name: plan.name,
     p_price: plan.price,
@@ -1185,6 +1277,7 @@ export async function adminSavePlan(plan: PlanRow): Promise<{ ok: boolean; error
     p_sort: plan.sort,
   })
   if (r?.ok) return { ok: true }
+  if (r?.error === 'forbidden') return { ok: false, error: FORBIDDEN_HINT }
   return { ok: false, error: r?.error || 'plan_save_failed' }
 }
 
@@ -1317,7 +1410,7 @@ export async function loadPaymentCards(): Promise<PaymentCard[]> {
 
 export async function adminSavePaymentCard(card: Partial<PaymentCard> & { title: string }): Promise<{ ok: boolean; error?: string; id?: number }> {
   if (!(LIVE && supabase)) return { ok: true }
-  const r = await rpc<{ ok?: boolean; error?: string; id?: number }>('admin_save_payment_card', {
+  const r = await adminRpc<{ ok?: boolean; error?: string; id?: number }>('admin_save_payment_card', {
     p_id: card.id ?? null,
     p_title: card.title,
     p_bank: card.bank || '',
@@ -1330,12 +1423,13 @@ export async function adminSavePaymentCard(card: Partial<PaymentCard> & { title:
   })
   if (r?.ok) return { ok: true, id: r.id }
   if (r?.error === 'empty_requisites') return { ok: false, error: 'Нужен номер карты или телефон кошелька.' }
+  if (r?.error === 'forbidden') return { ok: false, error: FORBIDDEN_HINT }
   return { ok: false, error: 'Не удалось сохранить реквизиты.' }
 }
 
 export async function adminDeletePaymentCard(id: number): Promise<{ ok: boolean; error?: string }> {
   if (!(LIVE && supabase)) return { ok: true }
-  const r = await rpc<{ ok?: boolean }>('admin_delete_payment_card', { p_id: id })
+  const r = await adminRpc<{ ok?: boolean; error?: string }>('admin_delete_payment_card', { p_id: id })
   return r?.ok ? { ok: true } : { ok: false, error: 'Не удалось удалить реквизиты.' }
 }
 
@@ -1370,7 +1464,7 @@ export async function submitSellerPayment(input: {
   })
   if (r?.ok) return { ok: true, id: r.id }
   const map: Record<string, string> = {
-    receipt_required: 'Пришли ссылку на чек или текст перевода.',
+    receipt_required: 'Прикрепи фото чека или напиши текст перевода.',
     duplicate_receipt: 'Такой чек уже отправлен — ждём ответа Парвиза.',
     plan_not_found: 'Такого тарифа нет — обновите страницу.',
     forbidden: 'Нет доступа к этому магазину.',
@@ -1481,13 +1575,14 @@ export async function adminGrantAccess(
   note = '',
 ): Promise<{ ok: boolean; error?: string }> {
   if (!(LIVE && supabase)) return { ok: true }
-  const r = await rpc<{ ok?: boolean; error?: string }>('admin_grant_access', {
+  const r = await adminRpc<{ ok?: boolean; error?: string }>('admin_grant_access', {
     p_store_id: storeId,
     p_plan_code: planCode,
     p_until: fromDateDMY(until),
     p_note: note,
   })
   if (r?.ok) return { ok: true }
+  if (r?.error === 'forbidden') return { ok: false, error: FORBIDDEN_HINT }
   return { ok: false, error: r?.error || 'grant_failed' }
 }
 
@@ -1508,8 +1603,9 @@ export async function adminSaveCategory(input: {
   active?: boolean
 }): Promise<{ ok: boolean; error?: string }> {
   if (!(LIVE && supabase)) return { ok: true }
-  const r = await rpc<{ ok?: boolean; error?: string }>('admin_save_category', {
-    p_slug: input.slug,
+  const r = await adminRpc<{ ok?: boolean; error?: string }>('admin_save_category', {
+    // пустой адрес — сервер соберёт его сам из названия (translit)
+    p_slug: input.slug || '',
     p_name: input.name,
     p_icon: input.icon || '🧱',
     p_parent_slug: input.parentSlug || null,
@@ -1537,7 +1633,8 @@ function categoryErrorText(code?: string): string {
   if (code === 'bad_name') return 'Название категории — минимум 2 символа.'
   if (code === 'self_parent') return 'Категория не может быть родителем сама себе.'
   if (code === 'parent_not_found') return 'Такой родительской категории нет.'
-  if (code === 'forbidden') return 'Это может делать только Парвиз.'
+  if (code === 'forbidden') return FORBIDDEN_HINT
+  if (code === 'parent_required') return 'Выберите категорию, внутри которой создаём подкатегорию.'
   if (code === 'no_store') return 'Категории магазина доступны продавцу.'
   return code
 }
@@ -1601,10 +1698,29 @@ export async function hidePlatformCategory(slug: string, hidden = true): Promise
   return { ok: false, error: categoryErrorText(r?.error) }
 }
 
+/**
+ * Продавец создаёт подкатегорию в каталоге платформы
+ * (например «Электроника → Аксессуары»). Она сразу видна в форме товара.
+ */
+export async function sellerAddSubcategory(
+  parentSlug: string,
+  name: string,
+  icon = '📦',
+): Promise<{ ok: boolean; slug?: string; error?: string }> {
+  if (!(LIVE && supabase)) return { ok: true, slug: name.toLowerCase().replace(/[^a-z0-9]+/g, '-') }
+  const r = await rpc<{ ok?: boolean; slug?: string; error?: string }>('seller_add_subcategory', {
+    p_parent_slug: parentSlug,
+    p_name: name,
+    p_icon: icon || '📦',
+  })
+  if (r?.ok) return { ok: true, slug: r.slug }
+  return { ok: false, error: categoryErrorText(r?.error) }
+}
+
 export async function adminUpdateStore(id: number, patch: Partial<Store>): Promise<void> {
   if (LIVE && supabase) {
     const cur = (await loadStores()).find((s) => s.id === id)
-    const r = cur && await rpc('admin_update_store', {
+    const r = cur && await adminRpc<{ ok?: boolean; error?: string }>('admin_update_store', {
       p_id: id,
       p_name: patch.name ?? cur.name, p_type: patch.type ?? cur.type, p_city: patch.city ?? cur.city, p_address: patch.address ?? cur.address,
       p_phone: patch.phone ?? cur.phone, p_owner: patch.owner ?? cur.owner, p_emoji: patch.emoji ?? cur.emoji, p_color: patch.color ?? cur.color,
@@ -1612,6 +1728,7 @@ export async function adminUpdateStore(id: number, patch: Partial<Store>): Promi
       p_paid_until: patch.paidUntil ?? cur.paidUntil, p_platform_income: patch.platformIncome ?? cur.platformIncome, p_sales_month: patch.salesMonth ?? cur.salesMonth,
     })
     if (!r) throw new Error('store_update_failed')
+    if (r.ok === false) throw new Error(r.error === 'forbidden' ? FORBIDDEN_HINT : (r.error || 'store_update_failed'))
   }
 }
 

@@ -19,6 +19,9 @@ export default function ParvizApp() {
   const [toast, setToast] = useState('')
   const [loading, setLoading] = useState(true)
   const [recovery, setRecovery] = useState(store.PASSWORD_RECOVERY)
+  // Диагностика входа: если сервер не подтверждает права владельца — скажем прямо,
+  // а не будем молча получать «forbidden» при сохранении.
+  const [ownerIssue, setOwnerIssue] = useState('')
 
   const notify = useCallback((msg: string) => setToast(msg), [])
 
@@ -44,6 +47,36 @@ export default function ParvizApp() {
       store.getMyProfile().then((p) => {
         if (p?.role === 'super_admin') setParvizLoggedIn(true)
       })
+    }
+  }, [refresh])
+
+  // Проверяем сессию у сервера (whoami) при входе и при возврате на вкладку:
+  // если права владельца не подтверждены — показываем кнопку «Войти заново».
+  useEffect(() => {
+    if (!store.LIVE) return
+    let alive = true
+    const check = async () => {
+      const me = await store.whoAmI()
+      if (!alive || !me) return
+      if (me.isOwner) {
+        setOwnerIssue('')
+        setParvizLoggedIn(true)
+      } else {
+        setOwnerIssue(
+          `Сервер видит вас как «${me.role || 'без роли'}»${me.email ? ` (${me.email})` : ''}. ` +
+          'Сохранение изменений будет отклонено — войдите заново как владелец.',
+        )
+      }
+    }
+    void check()
+    const onFocus = () => {
+      void check()
+      void refresh()
+    }
+    window.addEventListener('focus', onFocus)
+    return () => {
+      alive = false
+      window.removeEventListener('focus', onFocus)
     }
   }, [refresh])
 
@@ -79,7 +112,7 @@ export default function ParvizApp() {
 
   function updateStore(id: number, patch: Partial<Store>) {
     setStores((prev) => prev.map((s) => (s.id === id ? { ...s, ...patch } : s)))
-    store.adminUpdateStore(id, patch).catch(() => {})
+    store.adminUpdateStore(id, patch).catch((e) => notify('⚠️ ' + ((e as Error)?.message || 'Не удалось сохранить магазин')))
   }
 
   function toggleCategory(slug: string) {
@@ -125,6 +158,12 @@ export default function ParvizApp() {
   return (
     <>
       {toast && <div className="toast">{toast}</div>}
+      {parvizLoggedIn && ownerIssue && (
+        <div className="note-box warn" style={{ margin: '10px 16px', display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+          <span>⚠️ {ownerIssue}</span>
+          <button className="btn-view-shop" onClick={() => { logoutParviz(); setOwnerIssue('') }}>Войти заново</button>
+        </div>
+      )}
       {parvizLoggedIn ? (
         <Parviz
           stores={stores}

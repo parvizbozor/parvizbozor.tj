@@ -5,7 +5,7 @@
 //
 // Запуск: npm run test:registration   (или node scripts/test-registration.mjs)
 
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { createRegisterHandler, normalizeLogin as serverNormalize } from '../supabase/functions/register-user/core.ts'
 import { createAdminUsersHandler, loginEmail } from '../supabase/functions/admin-users/core.ts'
 import {
@@ -1685,6 +1685,70 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   const winLock = JSON.parse(readLocal('native/windows/package-lock.json'))
   check('windows: lockfile для npm ci', winLock.lockfileVersion >= 2 && winLock.packages[''].devDependencies.electron === '22.3.27')
 }
+
+  // ============ 21. Баг-репорт Парвиза: товар, фото, категории, оплата ============
+
+  const readRel = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8')
+  const mig22 = readRel('supabase/migrations/022_owner_fixes_photos_payments.sql')
+  const storeTs21 = readRel('src/store.ts')
+  const adminTs21 = readRel('src/admin.tsx')
+  const parvizTs21 = readRel('src/parviz.tsx')
+  const imageLib = readRel('src/lib/image.ts')
+  const slugLib = readRel('src/lib/slug.ts')
+  const photoLib = readRel('src/lib/photo-library.ts')
+
+  // 21.1 «Could not find the function upsert_product» — старые клиенты без p_is_new.
+  check('товар: upsert_product принимает вызов без p_is_new', /p_is_new boolean default false/.test(mig22) && /drop function if exists public\.upsert_product/.test(mig22))
+  check('товар: магазин определяется сам, если клиент его не прислал', /v_store int := coalesce\(p_store_id, public\.my_store_id\(\)\)/.test(mig22))
+  check('товар: сохранение шлёт p_is_new', /p_is_new: prod\.is_new/.test(storeTs21))
+
+  // 21.2 Артикул: пусто по умолчанию, программа придумывает сама.
+  check('артикул: генерируется в базе (ART-00001)', /'ART-' \|\| lpad\(v_product\.id::text, 5, '0'\)/.test(mig22))
+  check('артикул: подсказка в форме товара', /оставь пустым — придумаем сами/.test(adminTs21))
+  check('артикул: генератор в клиенте', /export function autoSku/.test(slugLib))
+
+  // 21.3 Фото только файлом + сжатие.
+  check('фото: ссылку (URL) вставлять больше нельзя', !/вставь ссылку на фото/.test(adminTs21) && /Выбрать из коллекции фото/.test(adminTs21))
+  check('фото: сжатие в браузере перед загрузкой', /compressImage\(file, \{ maxSide: 1000, maxBytes: 110 \* 1024/.test(storeTs21))
+  check('фото: уменьшаем разрешение и качество (webp/jpeg)', /maxSide/.test(imageLib) && /toBlob\(canvas, type, quality\)/.test(imageLib) && /image\/webp/.test(imageLib))
+  check('фото: подсказка про экономию места', /уменьшается до ~1000 px и ~110 КБ/.test(adminTs21))
+
+  // 21.4 Удаление товара вместе с фото.
+  check('удаление: файлы из Storage удаляются вместе с товаром', /delete_files_by_urls/.test(mig22) && /storage\.objects/.test(mig22))
+  check('удаление: delete_product чистит фото товара', /perform public\.delete_files_by_urls/.test(mig22))
+  check('удаление: клиент тоже просит удалить файлы', /deleteFilesByUrls\(photos\)/.test(storeTs21))
+
+  // 21.5 Готовая коллекция фото (как обложки в kitobkhona).
+  const catalogDir = new URL('../public/catalog/', import.meta.url)
+  const catalogFiles = readdirSync(catalogDir).filter((f) => f.endsWith('.webp'))
+  check('коллекция: фото лежат в репозитории', catalogFiles.length >= 10)
+  const catalogBytes = catalogFiles.reduce((sum, f) => sum + statSync(new URL(f, catalogDir)).size, 0)
+  check('коллекция: вся подборка лёгкая (< 300 КБ)', catalogBytes < 300 * 1024, `${Math.round(catalogBytes / 1024)} КБ`)
+  check('коллекция: поиск по словам', /export function searchLibraryPhotos/.test(photoLib) && /телефон/.test(photoLib) && /куртка/.test(photoLib))
+  check('коллекция: выбор из формы товара', /<PhotoLibraryModal/.test(adminTs21) && /photo-library-grid/.test(readRel('src/components/photo-library.tsx')))
+
+  // 21.6 Владелец платформы: «forbidden» больше не появляется у Парвиза.
+  check('владелец: определяется по роли и e-mail', /create or replace function public\.is_platform_owner/.test(mig22) && /parvizbozor\.tj@gmail\.com/.test(mig22))
+  check('владелец: все admin_* функции используют новый тест', /create or replace function public\.is_super_admin\(\)[\s\S]{0,200}is_platform_owner\(\)/.test(mig22))
+  check('владелец: повтор запроса после обновления сессии', /export async function adminRpc/.test(storeTs21) && /refreshSession\(\)/.test(storeTs21))
+  check('владелец: панель объясняет, если вошли не тем аккаунтом', /store\.whoAmI\(\)/.test(readRel('src/parviz-main.tsx')) && /Войти заново/.test(readRel('src/parviz-main.tsx')))
+
+  // 21.7 Категории: адрес сам, подкатегории у продавца.
+  check('категории: адрес латиницей заполняется сам', /slugify\(name\)/.test(parvizTs21) && /заполнится сам/.test(parvizTs21))
+  check('категории: адрес не обязателен для сохранения', !/Напиши адрес категории/.test(parvizTs21))
+  check('категории: на сервере тоже авто-адрес', /if v_slug = '' then/.test(mig22) && /public\.slugify\(v_name\)/.test(mig22))
+  check('категории: продавец создаёт подкатегорию', /seller_add_subcategory/.test(mig22) && /＋ Подкатегория/.test(adminTs21))
+
+  // 21.8 Выдача доступа: список магазинов и поиск.
+  check('доступ: поиск магазина или филиала', /Поиск: название, город или номер магазина/.test(parvizTs21))
+  check('доступ: подсказка, если магазинов ещё нет', /Магазинов пока нет/.test(parvizTs21) && /Обновить список/.test(parvizTs21))
+
+  // 21.9 Платежи: реквизиты под каждый банк + фото чека.
+  check('платежи: подсказки банков Таджикистана', /BANK_PRESETS/.test(parvizTs21) && /Амонатбанк/.test(parvizTs21) && /Эсхата/.test(parvizTs21) && /Алиф Банк/.test(parvizTs21))
+  check('платежи: бакет для чеков создан', /insert into storage\.buckets[\s\S]{0,200}payment-receipts/.test(mig22))
+  check('оплата тарифа: фото чека загружается файлом', /uploadReceiptPhoto/.test(storeTs21) && /Фото чека/.test(adminTs21))
+  check('оплата тарифа: текст перевода стал необязательным', /Текст перевода — по желанию/.test(adminTs21))
+  check('оплата тарифа: чек сжимается перед отправкой', /maxSide: 1400, maxBytes: 200 \* 1024/.test(storeTs21))
 
 // ============ Итог ============
 

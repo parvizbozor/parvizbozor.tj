@@ -53,7 +53,22 @@ export default function SellerApp() {
     setProducts(allProducts.filter((p) => ids.has(p.storeId)))
 
     const head = chain.find((s) => !s.parentId) || chain[0]
-    if (head) setHeadId(head.id)
+    if (head) {
+      setHeadId(head.id)
+      // Свои категории и подкатегории магазина — тоже доступны в форме товара.
+      const own = await store.loadMyStoreCategories(head.id)
+      const extras: Category[] = own
+        .filter((c) => c.visible && !catalog.categories.some((p) => p.slug === c.slug))
+        .map((c) => ({
+          slug: c.slug,
+          name: c.name,
+          icon: c.icon,
+          parentSlug: c.parentSlug || undefined,
+          sort: c.sort,
+          active: true,
+        }))
+      if (extras.length) setCategories([...catalog.categories, ...extras])
+    }
     const current = chain.find((s) => s.id === storeId) || head
     if (current) {
       if (!storeId || !chain.find((s) => s.id === storeId)) setStoreId(current.id)
