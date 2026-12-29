@@ -1,6 +1,8 @@
 -- BozorTJ — начальная схема (Supabase / PostgreSQL)
 -- Запуск: Supabase → SQL Editor → вставить весь файл и выполнить.
 -- Все идентификаторы — целые (bigserial), чтобы соответствовать модели клиента.
+-- Файл можно запускать повторно: таблицы — `if not exists`, триггеры и
+-- политики сначала удаляются (`drop trigger/policy if exists`).
 
 create extension if not exists "pgcrypto";
 
@@ -204,10 +206,15 @@ begin
 end;
 $$;
 
+drop trigger if exists trg_stores_updated on public.stores;
 create trigger trg_stores_updated before update on public.stores
   for each row execute function public.touch_updated_at();
+
+drop trigger if exists trg_products_updated on public.products;
 create trigger trg_products_updated before update on public.products
   for each row execute function public.touch_updated_at();
+
+drop trigger if exists trg_orders_updated on public.orders;
 create trigger trg_orders_updated before update on public.orders
   for each row execute function public.touch_updated_at();
 
@@ -225,14 +232,20 @@ alter table public.payment_submissions enable row level security;
 alter table public.profiles enable row level security;
 
 -- Публичный каталог читает любой
+drop policy if exists "catalog read" on public.categories;
 create policy "catalog read" on public.categories for select using (true);
+drop policy if exists "catalog read" on public.zones;
 create policy "catalog read" on public.zones for select using (true);
+drop policy if exists "promos read" on public.promos;
 create policy "promos read" on public.promos for select using (true);
+drop policy if exists "plans read" on public.subscription_plans;
 create policy "plans read" on public.subscription_plans for select using (true);
 
 -- Магазины: покупателю видны только активные/пробные; Парвизу — все
+drop policy if exists "stores read public" on public.stores;
 create policy "stores read public" on public.stores for select
   using (access_status in ('active','trial'));
+drop policy if exists "stores read auth" on public.stores;
 create policy "stores read auth" on public.stores for select
   using (auth.role() = 'service_role' or exists (
     select 1 from public.profiles p
@@ -240,8 +253,10 @@ create policy "stores read auth" on public.stores for select
   ));
 
 -- Товары: видны если магазин активен/пробный
+drop policy if exists "products read public" on public.products;
 create policy "products read public" on public.products for select
   using (exists (select 1 from public.stores s where s.id = products.store_id and s.access_status in ('active','trial')));
+drop policy if exists "products read auth" on public.products;
 create policy "products read auth" on public.products for select
   using (auth.role() = 'service_role' or exists (
     select 1 from public.stores s, public.profiles p
@@ -249,18 +264,22 @@ create policy "products read auth" on public.products for select
   ));
 
 -- Заказы: покупатель — свои; продавец — своего магазина; супер — все
+drop policy if exists "orders read buyer" on public.orders;
 create policy "orders read buyer" on public.orders for select
   using (auth.role() = 'service_role' or buyer_email = coalesce(auth.jwt() ->> 'email',''));
+drop policy if exists "orders read seller" on public.orders;
 create policy "orders read seller" on public.orders for select
   using (auth.role() = 'service_role' or exists (
     select 1 from public.profiles p where p.user_id = auth.uid() and p.store_id = orders.store_id
   ));
+drop policy if exists "orders read super" on public.orders;
 create policy "orders read super" on public.orders for select
   using (auth.role() = 'service_role' or exists (
     select 1 from public.profiles p where p.user_id = auth.uid() and p.role = 'super_admin'
   ));
 
 -- Чек/оплаты: видны тем, кто связан с заказом/магазином/супер
+drop policy if exists "payments read" on public.payment_submissions;
 create policy "payments read" on public.payment_submissions for select
   using (auth.role() = 'service_role' or exists (
     select 1 from public.orders o
@@ -271,8 +290,10 @@ create policy "payments read" on public.payment_submissions for select
   ));
 
 -- Профили: свой или супер
+drop policy if exists "profiles self" on public.profiles;
 create policy "profiles self" on public.profiles for select
   using (auth.role() = 'service_role' or user_id = auth.uid() or email = coalesce(auth.jwt() ->> 'email',''));
+drop policy if exists "profiles super" on public.profiles;
 create policy "profiles super" on public.profiles for select
   using (auth.role() = 'service_role' or exists (
     select 1 from public.profiles p where p.user_id = auth.uid() and p.role = 'super_admin'

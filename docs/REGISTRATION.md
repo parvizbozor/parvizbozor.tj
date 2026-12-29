@@ -18,7 +18,7 @@
 | Сброс пароля магазина/покупателя | SQL-RPC, **доступная анониму** (любой мог сменить пароль любому) | Edge Function `admin-users`: только Парвиз, официальный Admin API |
 | Флаг JWT у функций | не было `verify_jwt` → гость не мог вызвать `register-user` | `supabase/config.toml` с `verify_jwt = false` для `register-user` |
 
-Проверка: `npm run test:registration` — 66 автоматических проверок (без интернета,
+Проверка: `npm run test:registration` — 74 автоматические проверки (без интернета,
 на фальшивом Supabase), плюс `npm run build`.
 
 ---
@@ -88,7 +88,7 @@ BozorTJ сделан по этой же схеме, но проще: ролей 
 | `src/lib/login.ts` | **новый**: логин ↔ email (`<логин>@bozortj.local`), нормализация телефона, понятные тексты ошибок |
 | `src/store.ts` | регистрация через `functions.invoke('register-user')`, вход напрямую через Supabase Auth, сброс пароля через `admin-users` |
 | `src/shop.tsx`, `src/seller-main.tsx`, `src/parviz-main.tsx` | показывают настоящий текст ошибки, после регистрации магазина сразу открывают панель |
-| `scripts/test-registration.mjs`, `package.json` | `npm run test:registration` — 66 проверок |
+| `scripts/test-registration.mjs`, `package.json` | `npm run test:registration` — 74 проверки |
 | `supabase/functions/verify-payment-receipt/index.ts` | исправлено невалидное регулярное выражение |
 
 Старые миграции 002–006 **не удалены**: они уже применены к проекту, и их
@@ -96,87 +96,116 @@ BozorTJ сделан по этой же схеме, но проще: ролей 
 
 ---
 
-## 5. Как включить (эти шаги я не могу сделать за вас)
+## 5. Что уже сделано в вашем Supabase (проект `frqsaojckmhfwfxgaxfr`)
 
-Сервер Supabase из песочницы недоступен, поэтому код готов, а развернуть его
-нужно один раз руками.
+Всё ниже я применил сам 29.12.2026 — повторять не нужно, раздел оставлен как
+протокол и как инструкция на случай нового проекта.
 
-### 5.1. Применить миграцию
+### 5.1. Миграции
 
-Вариант A (SQL Editor, без установки чего-либо):
+| Файл | Что сделал |
+|---|---|
+| `007_registration_service.sql` | профили с `login`, новый `handle_new_user`, `service_register_account`, `is_super_admin`, `can_manage_store`, `get_store_orders` |
+| `008_auth_hardening.sql` | снял PUBLIC-права со **всех** функций, выдал заново по ролям; закрыл `set_profile_details`, `admin_set_profile_role`, `admin_assign_seller`, `admin_update_store`, `admin_add_store`, `update_order_status`, `get_buyer_orders`, `get_order_payments`, `upsert_payment_card`, `delete_payment_card`; удалил `dbg_signin`; **починил старые аккаунты** |
+| `009_register_by_login_compat.sql` | `register_by_login` теперь пишет GoTrue-совместимую строку (`aud`, `role`, `instance_id`, токен-поля, `auth.identities`), `login_by_login` ищет пользователя по профилю/email и отдаёт его реальный email |
 
-1. Supabase → **SQL Editor** → **New query**.
-2. Вставить целиком `supabase/migrations/007_registration_service.sql` → **Run**.
-3. Внизу должно быть `has_service_register_account = true`, `has_is_super_admin = true`,
-   `has_profiles_login = true`.
+Проверка на живой базе (вызов от имени `anon`):
 
-Вариант B (CLI):
+* `register_by_login('test_live_777', 'secret123', …, 'seller', 'Магазин Тест')`
+  → `ok: true`, `store_id: 19`; в базе у аккаунта `aud=authenticated`,
+  `instance_id=000…0`, `email_confirmed_at` заполнен, `auth.identities` = 1,
+  `crypt('secret123', hash) = hash`, профиль `seller`, магазин в статусе `trial`.
+  Тестовая запись после проверки удалена.
+* `login_by_login('test_live_777', 'secret123')` → `ok: true`;
+  с неверным паролем → `bad_password`;
+  `login_by_login('parviz', …)` → `ok: true, role: super_admin,
+  email: parvizbozor.tj@gmail.com` (раньше супер-админ не мог войти — функция
+  подставляла `parviz@bozortj.local`).
 
-```bash
-supabase link --project-ref frqsaojckmhfwfxgaxfr
-supabase db push
+### 5.2. Edge Functions
+
+| Функция | Статус | verify_jwt |
+|---|---|---|
+| `register-user` | ACTIVE, v1 | `false` (регистрация без входа) |
+| `admin-users` | ACTIVE, v1 | `true` (только по токену) |
+| `verify-payment-receipt` | ACTIVE, v3 (исправлена регулярка `:?+`, из-за которой модуль не загружался) | `false` |
+
+Проверка живости: открыть
+`https://frqsaojckmhfwfxgaxfr.supabase.co/functions/v1/register-user` — должно
+вернуться `{"ok":true,"service":"register-user","domain":"bozortj.local"}`.
+
+### 5.3. Аккаунты, которые не могли войти
+
+Прежняя SQL-вставка в `auth.users` не заполняла `aud`, `role`, `instance_id`,
+токен-поля и не создавала `auth.identities` — GoTrue такой аккаунт не находит
+(`Invalid login credentials`). Все найденные строки в проекте исправлены:
+
+```sql
+-- было: aud=null, role=null, instance_id=null, identities=0
+-- стало: aud='authenticated', role='authenticated',
+--        instance_id='00000000-0000-0000-0000-000000000000',
+--        токен-поля = '', auth.identities = 1 строка
 ```
 
-### 5.2. Развернуть Edge Functions
+Теперь входят: `parviz` (`parvizbozor.tj@gmail.com`), магазины
+`test_seller_xyz`, `anon_seller_test`. Пароль Парвиза на момент проверки —
+прежний из `004_login_auth.sql`; **смените его** (Парвиз → Настройки → сброс
+пароля, либо Authentication → Users → Reset password).
+
+### 5.4. Настройки Auth
+
+```
+site_url              = https://parvizbozor.github.io/parvizbozor.tj/
+uri_allow_list        = https://parvizbozor.github.io/parvizbozor.tj/**,
+                        http://localhost:5173/**, http://localhost:4173/**,
+                        http://127.0.0.1:5173/**
+disable_signup        = true    # регистрация только через register-user / register_by_login
+mailer_autoconfirm    = true    # не зависим от писем подтверждения
+password_min_length   = 6
+external_email_enabled= true
+```
+
+### 5.5. Миграции можно запускать повторно
+
+`001_init.sql` раньше падал на повторном запуске с
+`42710 trigger "trg_stores_updated" … already exists`. Исправлено: перед
+созданием стоят `drop trigger if exists` (3 триггера) и
+`drop policy if exists` (14 политик). Если база уже настроена, `001` повторно
+запускать не нужно — он только для чистой базы.
+
+### 5.6. Осталось только опубликовать фронтенд
+
+Опубликованный сайт `https://parvizbozor.github.io/parvizbozor.tj/` собран
+**до** этих изменений (коммит «Deploy: auth логин+пароль…», 29.12 07:49) — в его
+бандле старый код. С новой базой он тоже работает (поэтому `009` и оставлен),
+но правильный путь — пересобрать:
+
+* вариант A: смёржить PR в `main` — workflow
+  `.github/workflows/deploy-pages.yml` сам соберёт `dist` и выложит в `gh-pages`
+  (нужно один раз: Settings → Actions → General → Workflow permissions →
+  *Read and write permissions*);
+* вариант B: вручную
 
 ```bash
-supabase login                                   # один раз, откроет браузер
-supabase link --project-ref frqsaojckmhfwfxgaxfr
+npm ci && npm run build      # затем выложить содержимое dist/ в ветку gh-pages
+```
+
+Когда новый фронтенд будет на сайте, можно закрыть старый путь: убрать `anon`
+из `grant execute on function public.register_by_login(...)` и
+`public.login_by_login(...)`.
+
+### 5.7. Если проект новый (с нуля)
+
+```bash
+supabase link --project-ref <ref>
+supabase db push                                   # 001…009
 supabase functions deploy register-user --no-verify-jwt
 supabase functions deploy admin-users
 supabase functions deploy verify-payment-receipt --no-verify-jwt
 ```
 
-Секреты задавать не нужно: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` и
-`SUPABASE_ANON_KEY` Supabase подставляет функциям сам. Если проект старый и
-ключ называется по-новому — добавьте секрет `SUPABASE_SECRET_KEY`
-(Edge Functions → Secrets).
-
-### 5.3. Проверить, что функция жива
-
-Открыть в браузере:
-
-```
-https://frqsaojckmhfwfxgaxfr.supabase.co/functions/v1/register-user
-```
-
-Должно вернуться `{"ok":true,"service":"register-user","domain":"bozortj.local"}`.
-Если вернулось `{"code":401,"message":"Missing authorization header"}` — функция
-развёрнута с проверкой JWT: переразверните с `--no-verify-jwt`.
-
-### 5.4. Аккаунт Парвиза
-
-1. Supabase → **Authentication → Users**: если
-   `parvizbozor.tj@gmail.com` есть — нажмите на него и **Reset password**
-   (или удалите и создайте заново через **Add user** с галочкой
-   *Auto Confirm User*).
-2. Роль `super_admin` выдаётся автоматически: триггер из `007` присваивает её
-   этому email, а если профиль уже был — `007` обновил его.
-3. Вход: `parviz.html` → email `parvizbozor.tj@gmail.com` + пароль.
-
-### 5.5. Старые «сломанные» аккаунты
-
-Аккаунты, созданные прежней SQL-функцией, GoTrue не видит. Найдите их:
-
-```sql
-select u.id, u.email, u.created_at
-  from auth.users u
- where not exists (select 1 from auth.identities i where i.user_id = u.id)
- order by u.created_at desc;
-```
-
-Их проще удалить (Authentication → Users → Delete user) и зарегистрировать
-заново — уже нормально, через форму. Данные магазина при этом остаются в
-`public.stores` (удаляется только аккаунт).
-
-### 5.6. Клиент
-
-```bash
-npm install
-npm run build      # собрать dist/ и выложить, как раньше
-```
-
----
+Секреты задавать не нужно: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`,
+`SUPABASE_ANON_KEY` Supabase подставляет функциям сам.
 
 ## 6. Как проверить вручную (чек-лист)
 
@@ -200,21 +229,13 @@ npm run build      # собрать dist/ и выложить, как раньш
 
 ## 7. Что осталось (не входило в задачу, но важно)
 
-1. **`update_order_status`, `upsert_payment_card`, `delete_payment_card`,
-   `admin_update_store`, `admin_add_store`, `admin_toggle_category`,
-   `admin_upsert_promo/zone`, `admin_set_profile_role`** — `SECURITY DEFINER`
-   без проверки владельца. Товары (`upsert_product`, `delete_product`,
-   `toggle_product`, `stock_delta`) уже закрыты проверкой
-   `can_manage_store`; остальные стоит закрыть по тому же образцу.
-2. `get_buyer_orders(p_email)` принимает любой email — заказы покупателя можно
-   прочитать, зная адрес. Лучше перевести на `auth.uid()`.
-3. Пароль Парвиза когда-то лежал в открытом виде в миграции
-   `004_login_auth.sql` (`crypt('vCZjq5TUamn@PUZ@msJU', …)`). Смените его и
-   уберите из репозитория (файл можно оставить, но пароль в нём — нет).
-4. В `README-CONTINUE.md`/`README.md` описан старый способ регистрации
-   (секция обновлена, но текст архива остался).
-
----
+1. `admin_toggle_category`, `admin_upsert_promo`, `admin_upsert_zone`,
+   `admin_delete_zone` — `SECURITY DEFINER` без проверки роли: товары и заказы
+   закрыты, а эти ещё нет. Закрыть по образцу `can_manage_store`/`is_super_admin`.
+2. Пароль Парвиза лежал в открытом виде в `004_login_auth.sql`
+   (`crypt('vCZjq5TUamn@PUZ@msJU', …)`) — сменить и убрать из файла.
+3. Аккаунты `test_seller_xyz` / `anon_seller_test` и магазины 17/18 — тестовые,
+   перед запуском удалить.
 
 ## 8. Отличия от SmartMaktab (осознанные)
 

@@ -89,7 +89,7 @@ npm run dev      # http://localhost:5173
 ### Тесты
 
 ```bash
-npm run test:registration   # 66 проверок регистрации/входа без интернета
+npm run test:registration   # 74 проверки регистрации/входа без интернета
 npm run build               # сборка
 ```
 

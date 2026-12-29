@@ -1,0 +1,46 @@
+name: Deploy site to GitHub Pages
+
+# Публикует собранный сайт (dist) в ветку gh-pages — оттуда его отдаёт
+# GitHub Pages (Settings → Pages → Deploy from a branch: gh-pages / root).
+# Запускается при push в main и вручную из вкладки Actions.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Test registration contracts
+        run: npm run test:registration
+
+      - name: Build
+        run: npm run build
+
+      - name: Publish to gh-pages
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./dist
+          publish_branch: gh-pages
+          enable_jekyll: false
+          commit_message: 'Deploy BozorTJ: сборка из main'

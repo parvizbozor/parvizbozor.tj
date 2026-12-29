@@ -436,6 +436,25 @@ console.log('\n7. Миграция 007_registration_service.sql')
   check('config.toml: admin-users с verify_jwt', /\[functions\.admin-users\][\s\S]*?verify_jwt = true/i.test(configToml))
 }
 
+// ============ 8. Повторный запуск миграций и починка старых аккаунтов ============
+
+console.log('\n8. Миграции 001 / 008 / 009')
+{
+  const init = readFileSync(new URL('../supabase/migrations/001_init.sql', import.meta.url), 'utf8')
+  check('001: триггеры создаются идемпотентно', /drop trigger if exists trg_stores_updated on public\.stores;[\s\S]{0,120}create trigger trg_stores_updated/i.test(init))
+  check('001: политики пересоздаются без ошибки 42710', /drop policy if exists "catalog read" on public\.categories;[\s\S]{0,120}create policy "catalog read" on public\.categories/i.test(init))
+
+  const hardening = readFileSync(new URL('../supabase/migrations/008_auth_hardening.sql', import.meta.url), 'utf8')
+  check('008: снимает PUBLIC-права со всех функций', /revoke all on function %s from public/i.test(hardening))
+  check('008: закрывает set_profile_details для authenticated', /'set_profile_details'/.test(hardening))
+  check('008: починяет старые аккаунты (instance_id + identities)', /instance_id = coalesce\(instance_id, '00000000-0000-0000-0000-000000000000'::uuid\)/i.test(hardening) && /insert into auth\.identities/i.test(hardening))
+
+  const compat = readFileSync(new URL('../supabase/migrations/009_register_by_login_compat.sql', import.meta.url), 'utf8')
+  check('009: register_by_login пишет GoTrue-совместимую строку', /aud/.test(compat) && /instance_id/.test(compat) && /crypt\(p_password, gen_salt\('bf', 10\)\)/i.test(compat))
+  check('009: register_by_login создаёт auth.identities', /insert into auth\.identities/i.test(compat))
+  check('009: register_by_login доступен anon (опубликованный клиент)', /grant execute on function public\.register_by_login\(text, text, text, text, text, text, text\) to anon, authenticated/i.test(compat))
+}
+
 // ============ Итог ============
 
 console.log(`\n${failed === 0 ? '✅' : '❌'} Проверок пройдено: ${passed}, провалено: ${failed}`)
