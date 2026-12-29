@@ -4,65 +4,16 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/png" href="./bozortj-icon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#0f172a" />
-    <meta name="description" content="BozorTJ — универсальный маркетплейс: три программы — покупатель, магазин, админ" />
-    <title>BozorTJ · три программы</title>
+    <meta name="theme-color" content="#060a14" />
+    <meta name="description" content="BozorTJ — маркетплейс Таджикистана: покупатель и продавец в одном приложении" />
+    <title>BozorTJ · кто вы?</title>
     <style>
-      * { box-sizing: border-box; margin: 0; padding: 0; }
-      body {
-        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-        min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center;
-        padding: 32px 18px; gap: 28px;
-        background:
-          radial-gradient(600px 400px at 12% 10%, rgba(37,99,235,.22), transparent 65%),
-          radial-gradient(640px 440px at 90% 20%, rgba(124,58,237,.20), transparent 65%),
-          radial-gradient(540px 420px at 70% 95%, rgba(6,182,212,.16), transparent 65%),
-          linear-gradient(150deg, #0f172a, #1e1b4b 60%, #0f172a);
-        color: #e2e8f0;
-      }
-      .brand { text-align: center; }
-      .brand h1 { font-size: clamp(26px, 5vw, 38px); font-weight: 900; letter-spacing: -.5px; }
-      .brand h1 b { background: linear-gradient(90deg, #60a5fa, #a78bfa, #22d3ee); -webkit-background-clip: text; background-clip: text; color: transparent; }
-      .brand p { margin-top: 8px; color: #94a3b8; font-size: 14px; max-width: 520px; }
-      .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 18px; width: 100%; max-width: 860px; }
-      .card {
-        display: flex; flex-direction: column; gap: 12px; text-decoration: none; color: inherit;
-        background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.10); border-radius: 20px;
-        padding: 26px 22px; transition: transform .2s, box-shadow .2s, border-color .2s; backdrop-filter: blur(10px);
-      }
-      .card:hover { transform: translateY(-4px); box-shadow: 0 18px 50px rgba(0,0,0,.4); border-color: rgba(148,163,184,.4); }
-      .card .ic { font-size: 40px; line-height: 1; }
-      .card h2 { font-size: 18px; font-weight: 800; }
-      .card p { font-size: 13px; color: #94a3b8; line-height: 1.5; flex: 1; }
-      .card .go { font-size: 13px; font-weight: 800; color: #93c5fd; }
-      .foot { font-size: 12px; color: #64748b; text-align: center; }
+      /* Тёмный фон сразу, без белой вспышки при запуске */
+      html, body { margin: 0; background: #060a14; }
     </style>
   </head>
   <body>
-    <div class="brand">
-      <h1>🎨 <b>BozorTJ</b></h1>
-      <p>Универсальный маркетплейс Таджикистана. Выберите программу — каждая открывается в своей отдельной странице.</p>
-    </div>
-    <div class="grid">
-      <a class="card" href="./shop.html">
-        <div class="ic">📱</div>
-        <h2>BozorTJ · Покупатель</h2>
-        <p>Каталог, поиск, корзина, оформление заказа и оплата чеком. Без регистрации — гость.</p>
-        <span class="go">Открыть магазин →</span>
-      </a>
-      <a class="card" href="./seller.html">
-        <div class="ic">🏪</div>
-        <h2>BozorTJ · Панель магазина</h2>
-        <p>Товары, фото, скидки, заказы и доставка для владельца своего филиала.</p>
-        <span class="go">Открыть панель →</span>
-      </a>
-      <a class="card" href="./parviz.html">
-        <div class="ic">👑</div>
-        <h2>BozorTJ · Админ Парвиз</h2>
-        <p>Все магазины, выдача доступов, оплата подписок, проверка чеков и недоплат.</p>
-        <span class="go">Открыть админ →</span>
-      </a>
-    </div>
-    <div class="foot">BozorTJ · три программы · Supabase</div>
+    <div id="root"></div>
+    <script type="module" src="/src/entry.tsx"></script>
   </body>
 </html>

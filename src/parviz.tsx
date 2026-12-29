@@ -92,14 +92,11 @@ export function ParvizLogin(p: { onLogin: (email: string, password: string) => v
   }
 
   return (
-    <div className="login-wrap">
-      <form className="login-card" onSubmit={submit}>
-        <div className="login-hero">
-          <img className="login-emblem" src="./bozortj-icon.png" alt="BozorTJ" />
-          <span className="login-badge">👑 BozorTJ Control Center</span>
-          <h2>Панель владельца</h2>
-        </div>
-        <p>Только ты, Парвиз: все магазины, оплата за программу и пароли сотрудников.</p>
+    <div className="au">
+      <form className="login-card gold" onSubmit={submit}>
+        <img className="au-logo" src="./bozortj-icon.png" alt="BozorTJ" />
+        <h2>Панель владельца</h2>
+        <p>Только ты, Парвиз: магазины, оплата за программу и пароли сотрудников.</p>
 
         <div className="field">
           <label>Логин или почта</label>
@@ -129,13 +126,13 @@ export function ParvizLogin(p: { onLogin: (email: string, password: string) => v
           </div>
         )}
 
-        <div className="login-actions">
-          <button className="btn-primary" type="submit" disabled={busy}>
-            {busy ? 'Подожди…' : 'Войти'}
-          </button>
-          <button className="btn-alt" type="button" onClick={() => { setReset(true); setMsg(null) }}>
-            🔑 Забыли пароль?
-          </button>
+        <button className="btn-primary au-go" type="submit" disabled={busy}>
+          {busy ? 'Подождите…' : 'Войти'}
+        </button>
+
+        <div className="au-links">
+          <button type="button" onClick={() => { setReset(true); setMsg(null) }}>Забыли пароль?</button>
+          <button type="button" onClick={() => { window.location.href = './index.html' }}>Другая программа</button>
         </div>
 
         <div className="demo-note">

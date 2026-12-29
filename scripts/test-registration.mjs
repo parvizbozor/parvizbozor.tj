@@ -50,6 +50,7 @@ import {
   resetPagePath,
 } from '../supabase/functions/password-reset/core.ts'
 import { normalizeLogin as clientNormalize, loginToEmail, displayLogin, authErrorMessage } from '../src/lib/login.ts'
+import { ROLE_KEY, pageForRole, roleTitle } from '../src/lib/role.ts'
 import { checkReceipt, findCardLast4, findReceiptDate, providerLabel, receiptAutoCheck, } from '../src/lib/receipt.ts'
 import { parseReceiptText as coreParseReceipt } from '../supabase/functions/verify-payment-receipt/core.ts'
 
@@ -1505,6 +1506,60 @@ console.log('\n18. Магазин продавца — автосоздание,
   check('товар: «добавлен» пишем после ответа сервера', /const res = await p\.onSave\(/.test(adminSrc18) && /if \(res && res\.ok === false\)/.test(adminSrc18))
   check('товар: без склада не сохраняем', /У магазина нет ни одного склада/.test(adminSrc18))
   check('товар: модалка закрывается после успеха', /p\.notify\(isNew \? '✅ Товар добавлен[\s\S]{0,120}p\.onClose\(\)/.test(adminSrc18))
+}
+
+// ============ 19. Новый дизайн продавца и Парвиза + одно приложение на всех ====
+
+console.log('\n19. Дизайн продавца и админки, одно приложение: выбор роли')
+{
+  // 19.1 Стили из макетов владельца подключены только к продавцу и Парвизу.
+  const programCss = readFileSync(new URL('../src/program.css', import.meta.url), 'utf8')
+  const sellerSrc19 = readFileSync(new URL('../src/seller-main.tsx', import.meta.url), 'utf8')
+  const parvizSrc19 = readFileSync(new URL('../src/parviz-main.tsx', import.meta.url), 'utf8')
+  const shopSrc19 = readFileSync(new URL('../src/shop-main.tsx', import.meta.url), 'utf8')
+  check('дизайн: файл стилей из макета есть', /BozorTJ · оформление панели магазина и админки Парвиза/.test(programCss))
+  check('дизайн: продавец подключил новые стили', /import '\.\/program\.css'/.test(sellerSrc19))
+  check('дизайн: Парвиз подключил новые стили', /import '\.\/program\.css'/.test(parvizSrc19))
+  check('дизайн: оформление покупателя не тронуто', !/program\.css/.test(shopSrc19))
+  check('дизайн: у владельца золотые акценты', /\.admin-shell\.owner/.test(programCss) && /\.au \.login-card\.gold/.test(programCss))
+  check('дизайн: бирюзово-синие кнопки-градиенты', /linear-gradient\(90deg, ?#5ff5d0, ?#48c4ff\)/.test(programCss))
+  check('дизайн: тёмное морское стекло', /--app-bg:radial-gradient/.test(programCss))
+
+  // 19.2 Вход в стиле макета, но без фоновой анимации и тяжёлого размытия.
+  check('вход: экран в стиле макета (.au)', /<div className="au">/.test(sellerSrc19) && /className="login-card" onSubmit/.test(sellerSrc19))
+  check('вход: кнопка .au-go в панели магазина', /className="btn-primary au-go"/.test(sellerSrc19))
+  check('вход: у Парвиза золотая карточка', /className="login-card gold"/.test(readFileSync(new URL('../src/parviz.tsx', import.meta.url), 'utf8')))
+  check('лёгкий режим: canvas с фоном не рисуется', /\.au canvas \{ display: none !important; \}/.test(programCss))
+  const bornBlock = programCss.slice(programCss.lastIndexOf('@keyframes born'))
+  check('лёгкий режим: анимация входа выключена', bornBlock.includes('@keyframes born { 0%, 100% { opacity: 1; transform: none; } }'))
+  const fadeBlock = programCss.slice(programCss.lastIndexOf('@keyframes fadeUp'))
+  check('лёгкий режим: карточки не «всплывают»', fadeBlock.includes('@keyframes fadeUp { 0%, 100% { opacity: 1; transform: none; } }'))
+  check('лёгкий режим: мерцание фона выключено', programCss.lastIndexOf('@keyframes shine { 0%, 100% { opacity: .55; } }') > 0)
+  check('лёгкий режим: без backdrop-filter', /backdrop-filter: none !important/.test(programCss))
+  check('лёгкий режим: без внешних шрифтов', !/fonts\.googleapis\.com/.test(programCss))
+
+  // 19.3 Одно приложение: экран выбора программы.
+  const entrySrc = readFileSync(new URL('../src/entry.tsx', import.meta.url), 'utf8')
+  const indexHtml = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
+  check('один app: index.html спрашивает «кто вы»', /src="\/src\/entry\.tsx"/.test(indexHtml) && /кто вы/.test(indexHtml))
+  check('один app: две программы на выбор', /Я покупатель/.test(entrySrc) && /Я продавец/.test(entrySrc))
+  check('один app: выбор запоминается', /saveRole\(role\)/.test(entrySrc) && /storedRole\(\)/.test(entrySrc))
+  check('один app: «Продолжить как …» при следующем запуске', /Продолжить как \{roleTitle\(saved\)\.toLowerCase\(\)\}/.test(entrySrc) && /В прошлый раз вы открывали программу/.test(entrySrc))
+  check('один app: можно сменить программу', /Сменить программу/.test(entrySrc) && /clearRole\(\)/.test(entrySrc))
+  check('роль: ключ хранения', ROLE_KEY === 'bozortj.role')
+  check('роль: покупатель → shop.html', pageForRole('buyer') === './shop.html')
+  check('роль: продавец → seller.html', pageForRole('seller') === './seller.html')
+  check('роль: подписи по-русски', roleTitle('buyer') === 'Покупатель' && roleTitle('seller') === 'Продавец')
+  check('роль: вход в программу через запись выбора', /export function goToRole/.test(readFileSync(new URL('../src/lib/role.ts', import.meta.url), 'utf8')))
+
+  // 19.4 Переключение роли из настроек обеих программ.
+  const shopTs19 = readFileSync(new URL('../src/shop.tsx', import.meta.url), 'utf8')
+  const adminTs19 = readFileSync(new URL('../src/admin.tsx', import.meta.url), 'utf8')
+  check('покупатель: в настройках есть переход в панель магазина', /goToRole\('seller'\)/.test(shopTs19) && /Я ещё и продавец/.test(shopTs19))
+  check('продавец: в настройках есть переход в магазин покупателя', /goToRole\('buyer'\)/.test(adminTs19) && /Открыть магазин покупателя/.test(adminTs19))
+  const indexCss19 = readFileSync(new URL('../src/index.css', import.meta.url), 'utf8')
+  check('переключатель роли оформлен для обеих программ', /\.role-switch \{/.test(indexCss19) && /\.role-switch \.rs-txt b/.test(indexCss19))
+  check('продавец: со входа можно вернуться к выбору программы', /window\.location\.href = '\.\/index\.html'/.test(sellerSrc19))
 }
 
 // ============ Итог ============
