@@ -335,16 +335,35 @@ Deno.serve(async (req: Request) => {
 
     if (!orderId) return reply({ ok: false, error: 'order_not_found' })
 
-    // 1) Заказ проверяем ДО распознавания: нет заказа или уже оплачен — OCR не нужен.
-    const order = await findOrder(supabaseUrl, serviceKey, orderId)
-    if (!order) return reply({ ok: false, error: 'order_not_found' })
-    if (order.payment_status === 'paid') {
-      return reply({ ok: true, status: 'paid', already_paid: true, order_id: order.id, number: order.number })
-    }
-
     // Отпечаток фото считаем здесь, а не в браузере: клиенту доверять нельзя.
     const photoHash = imageBase64 ? await imageHash(imageBase64) : ''
     const receiptHash = photoHash || String(body.receipt_hash || '').trim()
+
+    // 1) Заказ проверяем ДО распознавания: нет заказа или уже оплачен — OCR не нужен.
+    const order = await findOrder(supabaseUrl, serviceKey, orderId)
+    if (!order) {
+      // Заказ не нашёлся. Но если этот чек уже применяли — говорим именно об этом,
+      // а не «заказ не найден»: покупатель должен понять, что чек уже использован.
+      const ocrMissing = await ocrReceipt(ocrKey, imageBase64)
+      const missingText = ocrMissing.text || ocrText
+      const used = (await restRpc(supabaseUrl, serviceKey, 'receipt_used_anywhere', {
+        p_tx: parseOperationNumber(missingText),
+        p_hash: receiptHash,
+      })) as { found?: boolean; order_number?: number; kind?: string; used_at?: string } | null
+      if (used && used.found) {
+        return reply({
+          ok: false,
+          error: 'receipt_already_used',
+          used_for_order: used.order_number ?? null,
+          used_kind: used.kind || 'order',
+          used_at: used.used_at || '',
+        })
+      }
+      return reply({ ok: false, error: 'order_not_found' })
+    }
+    if (order.payment_status === 'paid') {
+      return reply({ ok: true, status: 'paid', already_paid: true, order_id: order.id, number: order.number })
+    }
 
     // 2) Тот же файл уже присылали? Отвечаем сразу — лимит OCR не тратится.
     if (receiptHash) {

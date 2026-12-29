@@ -2059,7 +2059,7 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   )
   check(
     'оплата: без id заказа не молчим, а подсказываем',
-    /Заказ не найден — откройте «Статус заказа»/.test(shop30),
+    /Заказ не найден — откройте «Статус заказа»/.test(readRel('src/lib/i18n.ts')),
   )
   check(
     'оплата: понятные ошибки вместо техножаргона',
@@ -2082,6 +2082,7 @@ console.log('\n19. Дизайн продавца и админки, одно п�
 // 31. Один чек = одна оплата и автозакрытие экрана оплаты.
 {
   const store31 = readRel('src/store.ts')
+  const I18N = readRel('src/lib/i18n.ts')
   const shop31 = readRel('src/shop.tsx')
   const mig31 = readRel('supabase/migrations/031_one_receipt_one_payment.sql')
   const fn31 = readRel('supabase/functions/verify-payment-receipt/index.ts')
@@ -2090,7 +2091,7 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('чек: отпечаток уходит в базу', /p_receipt_hash: receiptHash/.test(store31) && /p_receipt_hash: receiptHash/.test(fn31))
   check('чек: база не даст применить чек дважды', /payment_submissions_receipt_key_uniq/.test(mig31) && /receipt_already_used/.test(mig31) && /receipt_key/.test(mig31))
   check('чек: повтор на оплаченный заказ не создаёт запись', /already_paid/.test(mig31) && /v_order\.payment_status = 'paid'/.test(mig31))
-  check('чек: покупателю показан номер заказа, где чек уже использован', /used_for_order/.test(mig31) && /уже использован для заказа/.test(shop31))
+  check('чек: покупателю показан номер заказа, где чек уже использован', /used_for_order/.test(mig31) && /уже использован для заказа/.test(I18N))
   check('чек: после оплаты экран закрывается сам', /setPayDone\(true\)/.test(shop31) && /setScreen\('orders'\)/.test(shop31) && /window\.setTimeout/.test(shop31))
   check('чек: повторно нажать нельзя', /if \(payBusy \|\| payDone\) return/.test(shop31) && /payResult === 'paid'/.test(shop31))
   check('чек: почта чека сбрасывается при новом заказе', /setPayHash\(''\)/.test(shop31) && /setPayDone\(false\)/.test(shop31))
@@ -2196,17 +2197,18 @@ console.log('\n19. Дизайн продавца и админки, одно п�
 // 36. Повтор чека: свой и чужой, проверки до OCR, только фото (без «текста перевода»).
 {
   const shop36 = readRel('src/shop.tsx')
+  const I18N = readRel('src/lib/i18n.ts')
   const store36 = readRel('src/store.ts')
   const lock36 = readRel('src/components/access-lock.tsx')
   const fn36 = readRel('supabase/functions/verify-payment-receipt/index.ts')
   const mig36 = readRel('supabase/migrations/036_receipt_strikes_and_early_checks.sql')
 
   check('оплата: блок «Текст или фото чека» убран', !/Текст или фото чека/.test(shop36) && !/Скопируй текст чека банка перевода/.test(shop36))
-  check('оплата: осталось только фото чека из банка', /Фото чека из банка/.test(shop36) && /Прикрепите фото чека из банка/.test(shop36))
-  check('оплата: текстовое поле убрано и у продавца при оплате тарифа', !/напишите текст перевода/.test(lock36) && /Прикрепите фото чека из банка/.test(lock36))
+  check('оплата: осталось только фото чека из банка', /Фото чека из банка/.test(I18N) && /Прикрепите фото чека из банка/.test(I18N))
+  check('оплата: текстовое поле убрано и у продавца при оплате тарифа', !/напишите текст перевода/.test(lock36) && /Прикрепите фото чека из банка/.test(I18N))
   check('оплата: кнопка отправки смотрит только на фото', /disabled=\{payBusy \|\| payDone \|\| payResult === 'paid' \|\| \(!payFile && !payPhoto\)\}/.test(shop36))
 
-  check('повтор: свой чек — отдельный ответ, а не «у продавца»', /duplicate_own_receipt/.test(fn36) && /Вы уже использовали этот чек для заказа №/.test(shop36))
+  check('повтор: свой чек — отдельный ответ, а не «у продавца»', /duplicate_own_receipt/.test(fn36) && /Вы уже использовали этот чек для заказа №/.test(I18N))
   check('повтор: чужой чек — предупреждение со счётчиком 1 из 3', /fraud_other_user/.test(fn36) && /попытка 1 из 3|strikeCount/.test(shop36))
   check('повтор: сервер решает по телефону покупателя', /order_phone_by_number/.test(fn36) && /order_phone_by_number/.test(mig36) && /record_receipt_strike/.test(mig36))
   check('повтор: счётчик нарушений хранится в базе', /create table if not exists public\.receipt_fraud_strikes/.test(mig36) && /insert into public\.receipt_fraud_strikes/.test(mig36))
@@ -2222,6 +2224,24 @@ console.log('\n19. Дизайн продавца и админки, одно п�
 {
   const store37 = readRel('src/store.ts')
   check('чек: для OCR готовим JPEG, а не webp', /preferWebp: false/.test(store37) && /OCR\.space не читает webp/.test(store37))
+}
+
+// 38. Язык: выбор при первом запуске, переключатель RU/TG, пробный тариф бесплатно.
+{
+  const i18n38 = readRel('src/lib/i18n.ts')
+  const lang38 = readRel('src/components/lang.tsx')
+  const shopMain38 = readRel('src/shop-main.tsx')
+  const sellerMain38 = readRel('src/seller-main.tsx')
+  const lock38 = readRel('src/components/access-lock.tsx')
+  const mig38 = readRel('supabase/migrations/038_trial_plan_free_and_days.sql')
+
+  check('язык: словарь RU и TG для оплаты', /'pay\.send': \['.*', '.*'\]/.test(i18n38))
+  check('язык: выбор запоминается на устройстве', /bozortj-lang/.test(i18n38) && /localStorage/.test(i18n38))
+  check('язык: при первом запуске спрашиваем', /needsLangChoice/.test(lang38) && /Выберите язык/.test(lang38) && /Тоҷикӣ/.test(lang38))
+  check('язык: переключатель есть у покупателя и у продавца', /LanguageSwitch/.test(readRel('src/shop.tsx')) && /LanguageSwitch/.test(lock38))
+  check('язык: вопрос о языке показан и в программе покупателя, и у продавца', /LanguageGate/.test(shopMain38) && /LanguageGate/.test(sellerMain38))
+  check('тариф «Пробный»: чек за него не принимаем', /trial_free/.test(mig38) && /is_trial/.test(mig38))
+  check('тариф «Пробный»: срок берётся из тарифа, а не из кода', /coalesce\(days, 15\)/.test(mig38) && !/current_date \+ 14/.test(mig38))
 }
 
 // ============ Итог ============

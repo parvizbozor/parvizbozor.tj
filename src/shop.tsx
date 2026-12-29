@@ -3,6 +3,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Category, DemoOrder, Product, Promo, Store, Zone } from './data'
 import { STATUS_FLOW, STATUS_LABELS, effPrice, fmt } from './data'
 import * as store from './store'
+import { t } from './lib/i18n'
+import { LanguageSwitch } from './components/lang'
 import BuyerProfile from './buyer-profile'
 import StorePage from './store-page'
 import PhotoStrip from './components/photo-strip'
@@ -508,11 +510,11 @@ export default function Shop(props: ShopProps) {
     if (payBusy || payDone) return
     const payOrderId = lastOrderId || lastOrderNumber
     if (!payOrderId) {
-      props.notify('⚠️ Заказ не найден — откройте «Статус заказа» и попробуйте снова')
+      props.notify(t('pay.noOrder'))
       return
     }
     if (!payFile && !payPhoto) {
-      props.notify('⚠️ Прикрепите фото чека из банка')
+      props.notify(t('pay.needPhoto'))
       return
     }
     setPayBusy(true)
@@ -533,22 +535,11 @@ export default function Shop(props: ShopProps) {
       setPayBusy(false)
       if (res.ok) setPayError('')
       else if (res.error === 'duplicate_own_receipt') {
-        setPayError(
-          `⚠️ Вы уже использовали этот чек для заказа №${res.prevOrder || res.usedFor || '—'}${
-            res.prevUsedAt ? ` (${res.prevUsedAt})` : ''
-          }. Один чек = одна оплата — пришлите чек именно за этот заказ.`,
-        )
+        setPayError(t('pay.ownReceipt', { n: res.prevOrder || res.usedFor || '—' }))
       } else if (res.error === 'fraud_other_user') {
-        setPayError(
-          `🚨 Этот чек уже отправил другой покупатель. Повторная отправка чужого чека — попытка ${res.strikeCount || 1} из 3, ` +
-            'после третьей номер блокируется. Пришлите чек именно за свой заказ.',
-        )
+        setPayError(t('pay.otherReceipt', { n: res.strikeCount || 1 }))
       } else if (res.error === 'receipt_already_used') {
-        setPayError(
-          res.usedFor
-            ? `Этот чек уже использован для заказа №${res.usedFor}. Один чек = одна оплата — пришлите чек именно за этот заказ.`
-            : 'Этот чек уже использован. Один чек = одна оплата — пришлите чек за этот заказ.',
-        )
+        setPayError(res.usedFor ? t('pay.receiptUsedFor', { n: res.usedFor }) : t('pay.receiptUsed'))
       } else setPayError(store.paymentErrorText(res.error || '', lastOrderNumber))
       if (res.ok) {
         setPayNote(res.note || '')
@@ -560,7 +551,7 @@ export default function Shop(props: ShopProps) {
           setPayFileName('')
           setPayHash('')
           setPayAmount('')
-          props.notify(res.alreadyPaid ? '✅ Этот заказ уже оплачен' : '✅ Оплата принята — заказ оплачен')
+          props.notify(res.alreadyPaid ? t('pay.alreadyPaid') : t('pay.accepted'))
           props.onRefresh()
           // Экран оплаты больше не нужен: покупатель сразу видит статус заказа.
           window.setTimeout(() => {
@@ -569,12 +560,12 @@ export default function Shop(props: ShopProps) {
             setPayDone(false)
           }, 1400)
         } else if (res.status === 'underpaid') {
-          props.notify('⚠️ На чеке сумма меньше заказа — продавец свяжется')
+          props.notify(t('pay.less'))
         } else if (res.mismatch) {
-          props.notify('⚠️ В чеке другой номер получателя — проверьте реквизиты')
+          props.notify(t('pay.otherNumber'))
           props.onRefresh()
         } else {
-          props.notify('⏳ Чек отправлен продавцу — он подтвердит оплату')
+          props.notify(t('pay.waitingSeller'))
           props.onRefresh()
         }
       } else {
@@ -594,8 +585,8 @@ export default function Shop(props: ShopProps) {
     const base64 = await store.receiptImageBase64(file)
     setPayFile(base64)
     setPayHash(base64 ? await store.receiptImageHash(base64) : '')
-    if (base64) props.notify('🖼 Фото чека добавлено')
-    else props.notify('⚠️ Фото не прочиталось — выберите фото чека ещё раз')
+    if (base64) props.notify(t('pay.photoAdded'))
+    else props.notify(t('pay.photoFailed'))
   }
 
   // Магазин для оплаты: сначала по заказу (корзина после оформления уже пустая),
@@ -1277,7 +1268,7 @@ export default function Shop(props: ShopProps) {
             <>
               <div className="back-row">
                 <button onClick={() => setScreen('success')}><Icon e="←" /></button>
-                <h3>Оплата заказа № {lastOrderNumber}</h3>
+                <h3 style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>{t('pay.title')} № {lastOrderNumber}<LanguageSwitch /></h3>
               </div>
               <div style={{ padding: '0 16px' }}>
                 <div className="note-box">
@@ -1347,28 +1338,28 @@ export default function Shop(props: ShopProps) {
                   </div>
                 )}
                 <div className="field" style={{ marginTop: 12 }}>
-                  <label>Банк / способ перевода</label>
+                  <label>{t('pay.bank')}</label>
                   <select value={payMethod} onChange={(e) => setPayMethod(e.target.value as any)}>
                     {payBankOptions.map((b) => <option key={b.key} value={b.key}>{b.label}</option>)}
                   </select>
                 </div>
                 <div className="field" style={{ marginTop: 12 }}>
-                  <label>Сумма зачисления (с.)</label>
+                  <label>{t('pay.amount')}</label>
                   <input type="number" min={0} placeholder={String(payTotal)} value={payAmount} onChange={(e) => setPayAmount(e.target.value)} />
                 </div>
                 <div className="field" style={{ marginTop: 12 }}>
-                  <label><Icon e="📷" /> Фото чека из банка</label>
+                  <label><Icon e="📷" /> {t('pay.photo')}</label>
                   <input ref={fileRef} type="file" accept="image/*" capture="environment" style={{ fontSize: 12 }} onChange={(e) => onPayFile(e.target.files?.[0] ?? null)} />
                   {payFileName && (
-                    <div className="hint">✓ {payFileName} — чек прикреплён, можно отправлять</div>
+                    <div className="hint">✓ {payFileName} — {t('pay.photoAttached')}</div>
                   )}
                 </div>
 
                 {payResult === 'paid' && (
-                  <div className="note-box" style={{ background: '#ecfdf5', borderColor: '#a7f3d0', color: '#065f46' }}><Icon e="✓" /> Оплата подтверждена! Заказ активирован.</div>
+                  <div className="note-box" style={{ background: '#ecfdf5', borderColor: '#a7f3d0', color: '#065f46' }}><Icon e="✓" /> {t('pay.confirmed')}</div>
                 )}
                 {payResult === 'underpaid' && (
-                  <div className="note-box" style={{ background: '#fffbeb', borderColor: '#fde68a', color: '#92400e' }}><Icon e="⚠" /> Недоплата. Заказ поставлен в «ожидание» — Парвиз проверит чек.</div>
+                  <div className="note-box" style={{ background: '#fffbeb', borderColor: '#fde68a', color: '#92400e' }}><Icon e="⚠" /> {t('pay.underpaid')}</div>
                 )}
                 {payResult === 'error' && (
                   <div className="note-box" style={{ background: '#fef2f2', borderColor: '#fecaca', color: '#991b1b' }}>
@@ -1377,14 +1368,14 @@ export default function Shop(props: ShopProps) {
                 )}
                 {payResult === 'mismatch' && (
                   <div className="note-box" style={{ background: '#fff7ed', borderColor: '#fed7aa', color: '#9a3412' }}>
-                    <Icon e="⚠" /> В чеке другой номер получателя — деньги ушли не продавцу.
+                    <Icon e="⚠" /> {t('pay.mismatch')}
                     {payNote ? <div style={{ marginTop: 6, fontSize: 12 }}>{payNote}</div> : null}
-                    <div style={{ marginTop: 6, fontSize: 12 }}>Проверьте номер выше и отправьте чек ещё раз либо позвоните продавцу.</div>
+                    <div style={{ marginTop: 6, fontSize: 12 }}>{t('pay.mismatchHint')}</div>
                   </div>
                 )}
                 {payResult === 'pending' && (
                   <div className="note-box" style={{ background: '#eff6ff', borderColor: '#bfdbfe', color: '#1e40af' }}>
-                    ⏳ Чек у продавца. Он увидит фото перевода и подтвердит оплату — заказ останется у вас.
+                    {t('pay.pending')}
                   </div>
                 )}
 
@@ -1394,10 +1385,10 @@ export default function Shop(props: ShopProps) {
                   disabled={payBusy || payDone || payResult === 'paid' || (!payFile && !payPhoto)}
                   onClick={submitPayment}
                 >
-                  {payDone || payResult === 'paid' ? '✅ Оплачено' : payBusy ? 'Отправляем чек…' : 'Отправить чек продавцу'}
+                  {payDone || payResult === 'paid' ? t('pay.paid') : payBusy ? t('pay.sending') : t('pay.send')}
                 </button>
                 <div style={{ display: 'flex', gap: 9, marginTop: 12 }}>
-                  <button className="btn-outline" onClick={() => setScreen('orders')}>Статус заказа</button>
+                  <button className="btn-outline" onClick={() => setScreen('orders')}>{t('pay.status')}</button>
                   <button className="btn-outline" onClick={() => setScreen('home')}>К покупкам</button>
                 </div>
               </div>
