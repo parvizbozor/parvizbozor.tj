@@ -1615,9 +1615,10 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   // 20.5 Workflow Android: подпись обязательна, сверяется сертификат.
   const androidFlow = readLocal('.github/workflows/bozortj-signed-release.yml')
   check('android CI: keystore берётся из секрета', /ANDROID_KEYSTORE_BASE64/.test(androidFlow) && /release\.jks/.test(androidFlow))
-  check('android CI: сертификат сверяется по SHA-256', /ANDROID_CERT_SHA256/.test(androidFlow) && /cert-sha256\.py/.test(androidFlow) && /does not match/.test(androidFlow))
+  check('android CI: тип хранилища, alias и пароль ключа определяются сами', /STORETYPE=PKCS12/.test(androidFlow) && /keytool -certreq -alias/.test(androidFlow) && /BOZOR_ANDROID_STORE_TYPE/.test(androidFlow))
+  check('android CI: сертификат сверяется по SHA-256', /ANDROID_CERT_SHA256/.test(androidFlow) && /cert-sha256\.py/.test(androidFlow) && /не совпал/.test(androidFlow))
   check('android CI: собирает APK и AAB', /assembleRelease/.test(androidFlow) && /bundleRelease/.test(androidFlow))
-  check('android CI: проверяет подпись apksigner и jarsigner', /apksigner" verify/.test(androidFlow) && /jarsigner/.test(androidFlow))
+  check('android CI: проверяет подпись apksigner и jarsigner', /apksigner/.test(androidFlow) && /verify --print-certs/.test(androidFlow) && /jarsigner/.test(androidFlow))
   check('android CI: можно собрать оба формата сразу', /options: \[APK, AAB, BOTH\]/.test(androidFlow))
   check('android CI: версия и versionCode проверяются', /Версия должна быть X\.Y\.Z/.test(androidFlow) && /versionCode должен быть целым/.test(androidFlow))
   check('android CI: APK может попасть в Releases', /inputs\.publish_release/.test(androidFlow) && /android-v\$v/.test(androidFlow))
