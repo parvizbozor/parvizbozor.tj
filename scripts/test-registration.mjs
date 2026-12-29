@@ -2237,6 +2237,10 @@ console.log('\n19. Дизайн продавца и админки, одно п�
 
   check('язык: словарь RU и TG для оплаты', /'pay\.send': \['.*', '.*'\]/.test(i18n38))
   check('язык: выбор запоминается на устройстве', /bozortj-lang/.test(i18n38) && /localStorage/.test(i18n38))
+  const css38 = readRel('src/lang.css')
+  check('язык: у кнопок выбора задан цвет текста (не белое на белом)', /\.lang-gate-btn[\s\S]{0,240}color: #0f172a/.test(css38))
+  check('язык: кнопки выбора — тёмный текст на светлой плашке', /\.lang-gate-btn[\s\S]{0,240}background: #f8fafc/.test(css38))
+  check('язык: стили экрана выбора подключены', /import '..\/lang.css'/.test(readRel('src/components/lang.tsx')))
   check('язык: при первом запуске спрашиваем', /needsLangChoice/.test(lang38) && /Выберите язык/.test(lang38) && /Тоҷикӣ/.test(lang38))
   check('язык: переключатель есть у покупателя и у продавца', /LanguageSwitch/.test(readRel('src/shop.tsx')) && /LanguageSwitch/.test(lock38))
   check('язык: вопрос о языке показан и в программе покупателя, и у продавца', /LanguageGate/.test(shopMain38) && /LanguageGate/.test(sellerMain38))
