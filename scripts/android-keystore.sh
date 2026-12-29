@@ -2,26 +2,29 @@
 # BozorTJ · подготовка ключа подписи Android на CI.
 #
 # Что делает:
-#  1. достаёт keystore из base64-секрета ANDROID_KEYSTORE_BASE64;
-#  2. считает SHA-256 сертификата и сверяет с ANDROID_CERT_SHA256 —
-#     так нельзя случайно выпустить сборку чужим ключом;
-#  3. определяет тип хранилища (JKS или PKCS12) по сигнатуре файла;
-#  4. находит alias с приватным ключом (из секрета или первый в хранилище);
-#  5. подбирает пароль ключа: из ANDROID_KEY_PASSWORD, иначе из
-#     ANDROID_KEYSTORE_PASSWORD (частая причина «Failed to read key»);
+#  1. достаёт keystore из base64-секрета ANDROID_KEYSTORE_BASE64 (если он задан);
+#  2. определяет тип хранилища по сигнатуре файла: JKS (FEEDFEED) или PKCS12 (30…);
+#  3. читает список записей и находит alias с приватным ключом — из секрета,
+#     а если такого нет, берёт существующий;
+#  4. считает SHA-256 сертификата и сверяет с ANDROID_CERT_SHA256 — так нельзя
+#     случайно выпустить сборку чужим ключом;
+#  5. подбирает пароль ключа: сначала ANDROID_KEY_PASSWORD, затем пароль
+#     хранилища (частая причина «Failed to read key … : null»);
 #  6. выставляет итоговые значения в $GITHUB_ENV для Gradle.
 #
-# Пароли никогда не печатаются. Любая проблема заканчивается понятной
-# ошибкой ДО запуска Gradle.
+# Пароли никогда не печатаются. Любая проблема заканчивается понятной ошибкой
+# ДО запуска Gradle и попадает в аннотацию сборки.
 #
 # Запуск: scripts/android-keystore.sh <файл-keystore>
-# Переменные: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD,
-#             ANDROID_KEY_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_CERT_SHA256.
 
 set -euo pipefail
 
 KS="${1:-${RUNNER_TEMP:-/tmp}/keys/release.jks}"
-fail() { echo "ОШИБКА: $*" >&2; exit 1; }
+fail() {
+  echo "ОШИБКА: $*" >&2
+  echo "::error title=Ключ подписи::$*"
+  exit 1
+}
 
 mkdir -p "$(dirname "$KS")"
 
@@ -31,35 +34,25 @@ if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
 fi
 [ -s "$KS" ] || fail "keystore не найден: $KS"
 
-# --- Сертификат -------------------------------------------------------------
-here="$(cd "$(dirname "$0")" && pwd)"
-cert_sha=$(python3 "$here/cert-sha256.py" "$KS") || fail "не удалось прочитать сертификат из $KS"
-echo "SHA-256 сертификата: $cert_sha"
-[ "${#cert_sha}" -eq 64 ] || fail "сертификат прочитан некорректно"
-expected="$(printf '%s' "${ANDROID_CERT_SHA256:-}" | tr -d ':' | tr 'A-F' 'a-f')"
-if [ -n "$expected" ] && [ "$cert_sha" != "$expected" ]; then
-  fail "SHA-256 сертификата ($cert_sha) не совпал с ANDROID_CERT_SHA256 ($expected)"
-fi
-
 # --- Тип хранилища ----------------------------------------------------------
 magic=$(od -An -tx1 -N4 "$KS" | tr -d ' \n')
 case "$magic" in
   feedfeed) STORETYPE=JKS ;;
   30*)      STORETYPE=PKCS12 ;;
-  *)        STORETYPE=JKS ;;
+  *)        fail "неизвестный формат файла ключа (первые байты: $magic)" ;;
 esac
 echo "Тип хранилища: $STORETYPE"
 
-# --- Пароли (без пробелов и переводов строк) --------------------------------
+# --- Пароли ----------------------------------------------------------------
 STOREPASS=$(printf '%s' "${ANDROID_KEYSTORE_PASSWORD:-}" | tr -d '\r\n')
 KEYPASS=$(printf '%s' "${ANDROID_KEY_PASSWORD:-}" | tr -d '\r\n')
 [ -n "$STOREPASS" ] || fail "пустой ANDROID_KEYSTORE_PASSWORD"
 
-# --- Alias ------------------------------------------------------------------
+# --- Alias -----------------------------------------------------------------
 ALIASES=$(keytool -list -keystore "$KS" -storepass "$STOREPASS" 2>/dev/null \
   | awk -F, '/PrivateKeyEntry/ {gsub(/^ +| +$/,"",$1); print $1}') \
-  || fail "не удалось прочитать список записей (пароль хранилища не подходит?)"
-[ -n "$ALIASES" ] || fail "в хранилище нет приватного ключа или пароль хранилища не подходит"
+  || fail "не удалось прочитать записи: пароль хранилища не подходит (или файл ключа повреждён)"
+[ -n "$ALIASES" ] || fail "KEYSTORE: нет приватного ключа или пароль хранилища не подходит"
 echo "Alias с ключом: $(printf '%s' "$ALIASES" | paste -sd, -)"
 
 ALIAS="${ANDROID_KEY_ALIAS:-}"
@@ -68,24 +61,50 @@ if ! printf '%s\n' "$ALIASES" | grep -qx -- "$ALIAS"; then
   echo "Alias из секрета не найден — используем существующий: $ALIAS"
 fi
 
-# --- Пароль ключа -----------------------------------------------------------
+# --- Сертификат этого alias ------------------------------------------------
+CERT_DER=$(mktemp)
+trap 'rm -f "$CERT_DER"' EXIT
+keytool -exportcert -alias "$ALIAS" -keystore "$KS" -storepass "$STOREPASS" \
+  -file "$CERT_DER" >/dev/null 2>&1 || fail "не удалось выгрузить сертификат alias $ALIAS"
+if command -v sha256sum >/dev/null 2>&1; then
+  cert_sha=$(sha256sum "$CERT_DER" | cut -d' ' -f1)
+else
+  cert_sha=$(python3 - "$CERT_DER" <<'PY'
+import hashlib, sys
+print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())
+PY
+)
+fi
+echo "SHA-256 сертификата: $cert_sha"
+
+expected="$(printf '%s' "${ANDROID_CERT_SHA256:-}" | tr -d ':' | tr 'A-F' 'a-f')"
+if [ -n "$expected" ] && [ "$cert_sha" != "$expected" ]; then
+  fail "SHA-256 сертификата ($cert_sha) не совпал с ANDROID_CERT_SHA256 ($expected) — обновите переменную репозитория"
+fi
+
+# --- Пароль ключа ----------------------------------------------------------
 KEY_OK=""
 for cand in "$KEYPASS" "$STOREPASS"; do
   [ -n "$cand" ] || continue
   if keytool -certreq -alias "$ALIAS" -keystore "$KS" -storepass "$STOREPASS" \
-       -keypass "$cand" -file /tmp/bozortj-keycheck.csr >/dev/null 2>&1; then
+       -keypass "$cand" -file "$CERT_DER.csr" >/dev/null 2>&1; then
     KEY_OK="$cand"
     break
   fi
 done
-[ -n "$KEY_OK" ] || fail "пароль ключа не подходит: попробовали ANDROID_KEY_PASSWORD и ANDROID_KEYSTORE_PASSWORD"
-rm -f /tmp/bozortj-keycheck.csr
-echo "Пароль ключа: подходит $( [ "$KEY_OK" = "$STOREPASS" ] && echo 'пароль хранилища' || echo 'ANDROID_KEY_PASSWORD' )"
+rm -f "$CERT_DER.csr"
+[ -n "$KEY_OK" ] || fail "PAROL: пароль ключа не подходит ни из ANDROID_KEY_PASSWORD, ни из ANDROID_KEYSTORE_PASSWORD"
+if [ "$KEY_OK" = "$STOREPASS" ]; then
+  echo "Пароль ключа: подходит пароль хранилища"
+else
+  echo "Пароль ключа: подходит ANDROID_KEY_PASSWORD"
+fi
 
-# --- Для Gradle -------------------------------------------------------------
+# --- Для Gradle ------------------------------------------------------------
+KEY_STORE_FILE="$KS"
 if [ -n "${GITHUB_ENV:-}" ]; then
   {
-    echo "BOZOR_ANDROID_STORE_FILE=$KS"
+    echo "BOZOR_ANDROID_STORE_FILE=$KEY_STORE_FILE"
     echo "BOZOR_ANDROID_STORE_TYPE=$STORETYPE"
     echo "ANDROID_KEYSTORE_PASSWORD=$STOREPASS"
     echo "ANDROID_KEY_ALIAS=$ALIAS"
@@ -94,4 +113,4 @@ if [ -n "${GITHUB_ENV:-}" ]; then
   echo "Параметры подписи записаны в окружение сборки"
 fi
 
-echo "Подпись готова: alias=$ALIAS, тип=$STORETYPE"
+echo "Подпись готова: alias=$ALIAS, тип=$STORETYPE, сертификат=$cert_sha"

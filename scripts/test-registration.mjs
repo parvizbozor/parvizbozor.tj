@@ -1614,9 +1614,13 @@ console.log('\n19. Дизайн продавца и админки, одно п�
 
   // 20.5 Workflow Android: подпись обязательна, сверяется сертификат.
   const androidFlow = readLocal('.github/workflows/bozortj-signed-release.yml')
+  const keystoreScript = readLocal('scripts/android-keystore.sh')
   check('android CI: keystore берётся из секрета', /ANDROID_KEYSTORE_BASE64/.test(androidFlow) && /release\.jks/.test(androidFlow))
-  check('android CI: тип хранилища, alias и пароль ключа определяются сами', /STORETYPE=PKCS12/.test(androidFlow) && /keytool -certreq -alias/.test(androidFlow) && /BOZOR_ANDROID_STORE_TYPE/.test(androidFlow))
-  check('android CI: сертификат сверяется по SHA-256', /ANDROID_CERT_SHA256/.test(androidFlow) && /cert-sha256\.py/.test(androidFlow) && /не совпал/.test(androidFlow))
+  check('android CI: тип хранилища, alias и пароль ключа определяются сами', /STORETYPE=PKCS12/.test(keystoreScript) && /keytool -certreq -alias/.test(keystoreScript) && /BOZOR_ANDROID_STORE_TYPE/.test(keystoreScript) && /feedfeed/.test(keystoreScript))
+  check('android CI: есть проверка сборки на временном ключе', /inputs\.temp_key/.test(androidFlow) && /keytool -genkeypair/.test(androidFlow))
+  check('android CI: временный ключ не попадает в Releases', /publish_release && !inputs\.temp_key/.test(androidFlow))
+  check('android CI: сертификат сверяется по SHA-256', /ANDROID_CERT_SHA256/.test(androidFlow) && /ANDROID_CERT_SHA256/.test(keystoreScript) && /не совпал/.test(keystoreScript))
+  check('android CI: сертификат считается из самого keystore', /exportcert/.test(keystoreScript) && /sha256sum/.test(keystoreScript))
   check('android CI: собирает APK и AAB', /assembleRelease/.test(androidFlow) && /bundleRelease/.test(androidFlow))
   check('android CI: проверяет подпись apksigner и jarsigner', /apksigner/.test(androidFlow) && /verify --print-certs/.test(androidFlow) && /jarsigner/.test(androidFlow))
   check('android CI: можно собрать оба формата сразу', /options: \[APK, AAB, BOTH\]/.test(androidFlow))
