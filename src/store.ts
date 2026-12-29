@@ -158,22 +158,22 @@ export async function getSellerAccess(storeId: number): Promise<{ allowed: boole
   return { allowed: true, store: load('stores', SEED_STORES).find((s) => s.id === storeId) || null }
 }
 
-export async function loginSeller(email: string, password: string): Promise<boolean> {
+export async function loginSeller(login: string, password: string): Promise<boolean> {
   if (LIVE && supabase) {
-    const { error } = await supabase.auth.signInWithPassword({ email, password })
-    return !error
+    const r = await rpc<{ ok: boolean; error?: string }>('login_by_login', { p_login: login, p_password: password })
+    return !!r?.ok
   }
-  return email.length > 0
+  return login.length > 0
 }
 
 export async function logoutSeller(): Promise<void> {
   if (LIVE && supabase) await supabase.auth.signOut()
 }
 
-export async function getMyProfile(): Promise<{ email: string; role: string; store_id: number | null } | null> {
+export async function getMyProfile(): Promise<{ email: string; login: string; role: string; store_id: number | null } | null> {
   if (LIVE && supabase) {
     const r = await rpc<{ profile: any; email: string }>('get_my_profile')
-    if (r?.profile) return { email: r.email, role: r.profile.role, store_id: r.profile.store_id }
+    if (r?.profile) return { email: r.email, login: r.profile.login, role: r.profile.role, store_id: r.profile.store_id }
   }
   return null
 }
@@ -243,6 +243,90 @@ export async function saveStoreSettings(store: Store, name: string, phone: strin
     p_owner: store.owner, p_emoji: store.emoji, p_color: store.color, p_commission: store.commission,
     p_plan_code: store.plan, p_access: store.access, p_paid_until: store.paidUntil, p_platform_income: store.platformIncome, p_sales_month: store.salesMonth,
   })
+}
+
+// ============ Покупатель: регистрация, вход, сброс пароля ============
+
+export interface BuyerProfile {
+  email: string
+  login: string
+  role: string
+  fullName: string
+  phone: string
+}
+
+export async function registerBuyer(login: string, password: string, fullName: string, phone: string): Promise<{ ok: boolean; error?: string }> {
+  if (LIVE && supabase) {
+    // 1) создаём аккаунт по логину (внутри Supabase — синтетический email, пользователь его не видит)
+    const r = await rpc<{ ok: boolean; error?: string }>('register_by_login', {
+      p_login: login, p_password: password, p_full_name: fullName, p_phone: phone, p_role: 'buyer',
+    })
+    if (!r?.ok) return { ok: false, error: r?.error || 'register_failed' }
+    // 2) вход по логину, чтобы получить токен
+    await buyerLogin(login, password)
+    return { ok: true }
+  }
+  // демо: храним в localStorage
+  save('buyer', { email: login, login, fullName, phone, role: 'buyer' })
+  return { ok: true }
+}
+
+export async function buyerLogin(login: string, password: string): Promise<{ ok: boolean; error?: string }> {
+  if (LIVE && supabase) {
+    // вход через RPC по логину; затем подписываемся в Supabase, чтобы получить JWT
+    const r = await rpc<{ ok: boolean; error?: string; role?: string; email?: string }>('login_by_login', { p_login: login, p_password: password })
+    if (!r?.ok) return { ok: false, error: r?.error || 'login_failed' }
+    const email = `${login.toLowerCase()}@bozortj.local`
+    // супер-админ (Парвиз) подписывается по реальному email
+    const isSuper = r.role === 'super_admin'
+    const { error } = await supabase.auth.signInWithPassword({
+      email: isSuper ? r.email || email : email,
+      password,
+    })
+    if (error) return { ok: false, error: error.message }
+    return { ok: true }
+  }
+  const b = load<BuyerProfile | null>('buyer', null)
+  return { ok: !!b && b.login === login }
+}
+
+export async function buyerLogout(): Promise<void> {
+  if (LIVE && supabase) await supabase.auth.signOut()
+  save('buyer', null)
+}
+
+export async function getBuyerProfile(): Promise<BuyerProfile | null> {
+  if (LIVE && supabase) {
+    const r = await rpc<{ profile: any; email: string }>('get_my_profile')
+    if (r?.profile) {
+      return {
+        email: r.email,
+        login: r.profile.login || '',
+        role: r.profile.role || 'buyer',
+        fullName: r.profile.full_name || r.profile.display_name || '',
+        phone: r.profile.phone || '',
+      }
+    }
+    return null
+  }
+  return load<BuyerProfile | null>('buyer', null)
+}
+
+// ============ Продавец: регистрация ============
+
+export async function registerSeller(login: string, password: string, fullName: string, phone: string, storeName: string, city: string): Promise<{ ok: boolean; error?: string }> {
+  if (LIVE && supabase) {
+    // регистрация по логину: создаёт auth-аккаунт + профиль + пробный магазин
+    const r = await rpc<{ ok: boolean; error?: string }>('register_by_login', {
+      p_login: login, p_password: password, p_full_name: fullName, p_phone: phone,
+      p_role: 'seller', p_store_name: storeName, p_city: city,
+    })
+    if (!r?.ok) return { ok: false, error: r?.error || 'register_failed' }
+    return { ok: true }
+  }
+  // демо: храним продавца + магазин
+  save('seller', { email: login, login, fullName, phone, storeName, city, role: 'seller' })
+  return { ok: true }
 }
 
 // ============ Покупатель: создание заказа ============
@@ -376,7 +460,9 @@ export async function adminToggleCategory(slug: string, active: boolean): Promis
 
 export async function adminResetPassword(email: string): Promise<{ ok: boolean; error?: string }> {
   if (LIVE && supabase) {
-    // Сброс пароля через Supabase Auth (отправляет письмо со ссылкой)
+    // Сброс пароля Парвиза через Supabase Auth (email-based, только для супер-админа)
+    const chk = await rpc<{ exists: boolean }>('check_email_exists', { p_email: email })
+    if (!chk?.exists) return { ok: false, error: 'email_not_found' }
     const { error } = await supabase.auth.resetPasswordForEmail(email)
     if (error) return { ok: false, error: error.message }
     return { ok: true }
@@ -384,9 +470,20 @@ export async function adminResetPassword(email: string): Promise<{ ok: boolean; 
   return { ok: true }
 }
 
-export async function adminAssignSeller(email: string, storeId: number, role = 'seller'): Promise<{ ok: boolean }> {
+// Сброс пароля по логину — для магазинов/покупателей (Парвиз делает из панели)
+export async function adminResetLoginPassword(login: string, newPassword: string): Promise<{ ok: boolean; error?: string }> {
   if (LIVE && supabase) {
-    const r = await rpc<{ ok: boolean }>('admin_assign_seller', { p_email: email, p_store_id: storeId, p_role: role })
+    const r = await rpc<{ ok: boolean; error?: string }>('admin_reset_login_password', {
+      p_login: login, p_new_password: newPassword,
+    })
+    if (r) return r
+  }
+  return { ok: true }
+}
+
+export async function adminAssignSeller(login: string, storeId: number, role = 'seller'): Promise<{ ok: boolean }> {
+  if (LIVE && supabase) {
+    const r = await rpc<{ ok: boolean }>('admin_assign_seller_by_login', { p_login: login, p_store_id: storeId, p_role: role })
     if (r) return r
   }
   return { ok: true }

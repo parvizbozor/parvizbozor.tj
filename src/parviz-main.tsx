@@ -79,7 +79,7 @@ export default function ParvizApp() {
         <div style={{ fontSize: 22, marginBottom: 8 }}>👑</div>
         Загружаем Админ Парвиз…
         <div style={{ fontSize: 12, marginTop: 6 }}>
-          {LIVE ? ' режим: онлайн (Supabase)' : ' режим: демо (данные в браузере)'}
+          {LIVE ? ' онлайн-режим' : ' данные в браузере'}
         </div>
       </div>
     )
@@ -87,10 +87,6 @@ export default function ParvizApp() {
 
   return (
     <>
-      <div className="app-topbar">
-        <a className="app-topbar-brand" href="./index.html">👑 BozorTJ · Админ Парвиз</a>
-        <span className="app-topbar-status">{LIVE ? '✅ онлайн · Supabase' : 'демо · данные в браузере'}</span>
-      </div>
       {toast && <div className="toast">{toast}</div>}
       {parvizLoggedIn ? (
         <Parviz
@@ -99,14 +95,13 @@ export default function ParvizApp() {
           orders={orders}
           categories={categories}
           notify={notify}
-          onViewShop={() => { window.open('./shop.html', '_blank') }}
           onLogout={logoutParviz}
           onUpdateStore={updateStore}
-          onOpenSeller={() => { window.open(`./seller.html`, '_blank') }}
           onToggleCategory={toggleCategory}
           onRefresh={refresh}
           onResetPassword={(email) => store.adminResetPassword(email).then((r) => notify(r.ok ? '✉️ Запрос сброса пароля отправлен' : '❌ ' + (r.error || 'Сброс не удался')))}
-          onAssignSeller={(email, sid) => store.adminAssignSeller(email, sid).then((r) => notify(r.ok ? '✅ Доступ выдан' : '❌ Не удалось выдать доступ'))}
+          onResetLoginPassword={(login, newPassword) => store.adminResetLoginPassword(login, newPassword).then((r) => notify(r.ok ? '✅ Пароль обновлён' : '❌ ' + (r.error || 'Сброс не удался')))}
+          onAssignSeller={(login, sid) => store.adminAssignSeller(login, sid).then((r) => notify(r.ok ? '✅ Доступ выдан' : '❌ Не удалось выдать доступ'))}
           onReviewPayment={(id, action, note) => store.adminReviewPayment(id, action, note).then((r) => notify(r.ok ? '✅ Решение принято' : '❌ Не удалось'))}
         />
       ) : (

@@ -11,14 +11,13 @@ interface ParvizProps {
   orders: DemoOrder[]
   categories: Category[]
   notify: (m: string) => void
-  onViewShop: () => void
   onLogout: () => void
   onUpdateStore: (id: number, patch: Partial<Store>) => void
-  onOpenSeller: (id: number) => void
   onToggleCategory: (slug: string) => void
   onRefresh: () => void
   onResetPassword: (email: string) => void
-  onAssignSeller: (email: string, storeId: number) => void
+  onResetLoginPassword: (login: string, newPassword: string) => void
+  onAssignSeller: (login: string, storeId: number) => void
   onReviewPayment: (submissionId: number, action: 'approve' | 'reject' | 'wait', note: string) => void
 }
 
@@ -56,23 +55,60 @@ function addDaysDMY(value: string, days: number): string {
 }
 
 export function ParvizLogin(p: { onLogin: (email: string, password: string) => void }) {
+  const [mode, setMode] = useState<'login' | 'reset'>('login')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault()
+    setBusy(true); setMsg(null)
+    try {
+      if (mode === 'login') {
+        if (!email.trim() || !password.trim()) { setMsg({ type: 'err', text: 'Введи логин и пароль.' }); setBusy(false); return }
+        p.onLogin(email.trim(), password)
+      } else {
+        if (!email.trim()) { setMsg({ type: 'err', text: 'Введи email.' }); setBusy(false); return }
+        const r = await store.adminResetPassword(email.trim())
+        if (!r.ok) { setMsg({ type: 'err', text: 'Аккаунта с этим email нет.' }); setBusy(false); return }
+        setMsg({ type: 'ok', text: '✉️ Письмо со сбросом пароля отправлено на почту.' })
+      }
+    } catch {
+      setMsg({ type: 'err', text: 'Ошибка. Проверь связь с интернетом.' })
+    } finally { setBusy(false) }
+  }
+
   return (
     <div className="login-wrap">
-      <form className="login-card" onSubmit={(e) => { e.preventDefault(); const f = e.currentTarget; const el = f.elements as any; p.onLogin(el.email.value, el.password.value) }}>
-        <img className="login-icon" src="/bozortj-icon.png" alt="BozorTJ" /><div className="logo" style={{ textAlign: 'center' }}>Админ <b>Парвиз</b><small>Платформа BozorTJ · владелец</small></div>
+      <form className="login-card" onSubmit={submit}>
+        <img className="login-icon" src="./bozortj-icon.png" alt="BozorTJ" /><div className="logo" style={{ textAlign: 'center' }}>Админ <b>Парвиз</b><small>Платформа BozorTJ · владелец</small></div>
         <h2>👑 Панель владельца</h2>
         <p>Только ты, Парвиз: видишь все магазины и услуги,<br />выдаёшь доступы и принимаешь оплату за программу.</p>
-        <div className="field">
-          <label>Логин владельца</label>
-          <input name="email" type="email" required placeholder="parvizbozor.tj@gmail.com" />
+        <div className="chips" style={{ marginBottom: 14 }}>
+          <button type="button" className={`chip-f ${mode === 'login' ? 'on' : ''}`} onClick={() => { setMode('login'); setMsg(null) }}>🔑 Войти</button>
+          <button type="button" className={`chip-f ${mode === 'reset' ? 'on' : ''}`} onClick={() => { setMode('reset'); setMsg(null) }}>🔄 Сброс пароля</button>
         </div>
         <div className="field">
-          <label>Пароль</label>
-          <input name="password" type="password" required placeholder="••••••" />
+          <label>Email владельца</label>
+          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="parvizbozor.tj@gmail.com" />
         </div>
-        <button className="btn-primary" style={{ width: '100%', marginTop: 4 }} type="submit">Войти в Админ Парвиз</button>
+        {mode === 'login' && (
+          <div className="field">
+            <label>Пароль</label>
+            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••" />
+          </div>
+        )}
+        {msg && (
+          <div className="note-box" style={msg.type === 'ok' ? { background: '#ecfdf5', borderColor: '#a7f3d0', color: '#065f46' } : { background: '#fef2f2', borderColor: '#fecaca', color: '#991b1b' }}>
+            {msg.text}
+          </div>
+        )}
+        <button className="btn-primary" style={{ width: '100%', marginTop: 4 }} type="submit" disabled={busy}>
+          {busy ? 'Подожди…' : mode === 'login' ? 'Войти в Админ Парвиз' : 'Отправить письмо'}
+        </button>
         <div className="demo-note">
-          🔐 Главный админ: <b>parvizbozor.tj@gmail.com</b>. Сброс пароля доступен в разделе «Настройки → Сброс пароля».
+          🔐 Главный админ: <b>parvizbozor.tj@gmail.com</b>. Сброс пароля — кнопка «Сброс пароля» выше.
         </div>
       </form>
     </div>
@@ -136,7 +172,7 @@ export default function Parviz(props: ParvizProps) {
   return (
     <div className="admin-shell">
       <aside className="admin-side parviz">
-        <div className="logo"><img className="side-icon" src="/bozortj-icon.png" alt="" />Админ <b>Парвиз</b><small>Владелец платформы BozorTJ</small></div>
+        <div className="logo"><img className="side-icon" src="./bozortj-icon.png" alt="" />Админ <b>Парвиз</b><small>Владелец платформы BozorTJ</small></div>
         <nav className="side-nav">
           {nav.map((n) => (
             <button key={n.key} className={page === n.key ? 'on' : ''} onClick={() => setPage(n.key)}>
@@ -162,7 +198,6 @@ export default function Parviz(props: ParvizProps) {
             <span>🔍</span>
             <input placeholder="Поиск магазина или услуги…" value={query} onChange={(e) => setQuery(e.target.value)} />
           </div>
-          <button className="btn-view-shop" onClick={props.onViewShop}>👁 BozorTJ глазами покупателя</button>
         </div>
 
         {page === 'dash' && (
@@ -269,7 +304,6 @@ export default function Parviz(props: ParvizProps) {
                       <td className="muted">{s.city}</td>
                       <td className="muted">{s.joined}</td>
                       <td><span className={`pill access-${s.access}`}>{ACCESS_LABELS[s.access]}</span></td>
-                      <td><button className="act-btn gold" onClick={() => props.onOpenSeller(s.id)}>Панель магазина →</button></td>
                     </tr>
                   ))}
                 </tbody>
@@ -286,7 +320,6 @@ export default function Parviz(props: ParvizProps) {
             countByStore={countByStore}
             notify={props.notify}
             onUpdateStore={props.onUpdateStore}
-            onOpenSeller={props.onOpenSeller}
             onApproveTrial={approveWithTrial}
             onProlong={prolong}
             onGoApplications={() => setPage('applications')}
@@ -344,7 +377,7 @@ export default function Parviz(props: ParvizProps) {
           </div>
         )}
 
-        {page === 'settings' && <ParvizSettings notify={props.notify} stores={stores} onResetPassword={props.onResetPassword} onAssignSeller={props.onAssignSeller} />}
+        {page === 'settings' && <ParvizSettings notify={props.notify} stores={stores} onResetPassword={props.onResetPassword} onResetLoginPassword={props.onResetLoginPassword} onAssignSeller={props.onAssignSeller} />}
       </main>
     </div>
   )
@@ -357,7 +390,6 @@ function StoresPage(p: {
   countByStore: (id: number) => number
   notify: (m: string) => void
   onUpdateStore: (id: number, patch: Partial<Store>) => void
-  onOpenSeller: (id: number) => void
   onApproveTrial: (s: Store) => void
   onProlong: (s: Store) => void
   onGoApplications: () => void
@@ -421,7 +453,6 @@ function StoresPage(p: {
                 </td>
                 <td>
                   <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', maxWidth: 238 }}>
-                    <button className="act-btn gold" onClick={() => p.onOpenSeller(s.id)}>🏪 Панель</button>
                     {s.access === 'pending' && (
                       <>
                         <button className="act-btn go" onClick={() => p.onApproveTrial(s)}>✅ Дать доступ</button>
@@ -447,7 +478,7 @@ function StoresPage(p: {
           </tbody>
         </table>
       </div>
-      <p className="hint" style={{ marginTop: 10 }}>Когда доступ на «Паузе» или «Заблокирован», товары магазина сразу исчезают из каталога покупателя BozorTJ — проверь в магазине. Кнопка «🏪 Панель» открывает программу этого магазина от его имени.</p>
+      <p className="hint" style={{ marginTop: 10 }}>Когда доступ на «Паузе» или «Заблокирован», товары магазина сразу исчезают из каталога покупателя BozorTJ — проверь в магазине.</p>
     </div>
   )
 }
@@ -672,12 +703,14 @@ function ReceiptsPage(p: {
 
 /* ---------------- Настройки платформы ---------------- */
 
-function ParvizSettings(p: { notify: (m: string) => void; stores: Store[]; onResetPassword: (email: string) => void; onAssignSeller: (email: string, storeId: number) => void }) {
+function ParvizSettings(p: { notify: (m: string) => void; stores: Store[]; onResetPassword: (email: string) => void; onResetLoginPassword: (login: string, newPassword: string) => void; onAssignSeller: (login: string, storeId: number) => void }) {
   const [commission, setCommission] = useState('5')
   const [supportPhone, setSupportPhone] = useState('+992 90 000 00 00')
   const [supportEmail, setSupportEmail] = useState('support@bozortj.tj')
   const [resetEmail, setResetEmail] = useState('parvizbozor.tj@gmail.com')
-  const [sellerEmail, setSellerEmail] = useState('')
+  const [resetLogin, setResetLogin] = useState('')
+  const [resetNewPassword, setResetNewPassword] = useState('')
+  const [sellerLogin, setSellerLogin] = useState('')
   const [sellerStore, setSellerStore] = useState<number>(p.stores[0]?.id ?? 1)
   return (
     <>
@@ -706,8 +739,8 @@ function ParvizSettings(p: { notify: (m: string) => void; stores: Store[]; onRes
       </div>
 
       <div className="panel" style={{ maxWidth: 720 }}>
-        <h3>🔑 Сброс пароля</h3>
-        <div className="panel-sub">Отправь запрос сброса пароля на email администратора. На почту придёт ссылка для смены пароля.</div>
+        <h3>🔑 Сброс пароля Парвиза</h3>
+        <div className="panel-sub">Пароль главного администратора сбрасывается на почту. На почту придёт ссылка для смены пароля.</div>
         <div className="field">
           <label>Email администратора</label>
           <input value={resetEmail} onChange={(e) => setResetEmail(e.target.value)} />
@@ -717,12 +750,28 @@ function ParvizSettings(p: { notify: (m: string) => void; stores: Store[]; onRes
       </div>
 
       <div className="panel" style={{ maxWidth: 720 }}>
-        <h3>🤝 Выдача доступа продавцу</h3>
-        <div className="panel-sub">Привяжи продавца к магазину, чтобы он мог войти в панель магазина.</div>
+        <h3>🔐 Сброс пароля магазина / покупателя</h3>
+        <div className="panel-sub">Если продавец или покупатель забыл пароль, напишите им новый пароль — вы установите его прямо здесь.</div>
         <div className="form-grid">
           <div className="field" style={{ gridColumn: '1 / -1' }}>
-            <label>Email продавца</label>
-            <input value={sellerEmail} onChange={(e) => setSellerEmail(e.target.value)} placeholder="magazin@bozortj.tj" />
+            <label>Логин магазина / покупателя</label>
+            <input value={resetLogin} onChange={(e) => setResetLogin(e.target.value)} placeholder="логин, например magazin_faraz" />
+          </div>
+          <div className="field" style={{ gridColumn: '1 / -1' }}>
+            <label>Новый пароль</label>
+            <input type="password" value={resetNewPassword} onChange={(e) => setResetNewPassword(e.target.value)} placeholder="минимум 6 символов" />
+          </div>
+        </div>
+        <button className="btn-primary" style={{ flex: 'none', padding: '12px 28px' }} disabled={!resetLogin.trim() || resetNewPassword.length < 6} onClick={() => { p.onResetLoginPassword(resetLogin.trim(), resetNewPassword); setResetLogin(''); setResetNewPassword('') }}>✅ Сбросить пароль</button>
+      </div>
+
+      <div className="panel" style={{ maxWidth: 720 }}>
+        <h3>🤝 Выдача доступа продавцу</h3>
+        <div className="panel-sub">Привяжи продавца к магазину по логину, чтобы он мог войти в панель магазина.</div>
+        <div className="form-grid">
+          <div className="field" style={{ gridColumn: '1 / -1' }}>
+            <label>Логин продавца</label>
+            <input value={sellerLogin} onChange={(e) => setSellerLogin(e.target.value)} placeholder="логин продавца" />
           </div>
           <div className="field" style={{ gridColumn: '1 / -1' }}>
             <label>Магазин для доступа</label>
@@ -731,7 +780,7 @@ function ParvizSettings(p: { notify: (m: string) => void; stores: Store[]; onRes
             </select>
           </div>
         </div>
-        <button className="btn-primary" style={{ flex: 'none', padding: '12px 28px' }} disabled={!sellerEmail.trim()} onClick={() => { p.onAssignSeller(sellerEmail.trim(), sellerStore); setSellerEmail('') }}>✅ Выдать доступ</button>
+        <button className="btn-primary" style={{ flex: 'none', padding: '12px 28px' }} disabled={!sellerLogin.trim()} onClick={() => { p.onAssignSeller(sellerLogin.trim(), sellerStore); setSellerLogin('') }}>✅ Выдать доступ</button>
       </div>
 
       <div className="panel" style={{ maxWidth: 720 }}>

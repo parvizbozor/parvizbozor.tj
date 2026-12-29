@@ -47,7 +47,7 @@ function Logo({ name }: { name: string }) {
   const m = name.match(/^(.*?)(TJ|ТЈ)$/i)
   return (
     <div className="brand-row">
-      <img className="brand-icon" src="/bozortj-icon.png" alt="BozorTJ" />
+      <img className="brand-icon" src="./bozortj-icon.png" alt="BozorTJ" />
       <div className="logo">
         {m ? <>{m[1]}<b>{m[2]}</b></> : name}
         <small>Маркетплейс · всё в одном месте</small>
@@ -74,7 +74,7 @@ export default function Shop(props: ShopProps) {
   const [fCity, setFCity] = useState('Душанбе')
   const [fAddress, setFAddress] = useState('')
   const [fComment, setFComment] = useState('')
-  const [fEmail, setFEmail] = useState('')
+  const [fEmail, setFEmail] = useState('') // legacy: остаётся для демо-режима, в живом режиме используется email профиля
   const [fPayment, setFPayment] = useState<'cash' | 'online_pending'>('cash')
   const [formError, setFormError] = useState('')
   const [lastOrderNumber, setLastOrderNumber] = useState<number | null>(null)
@@ -90,6 +90,62 @@ export default function Shop(props: ShopProps) {
   const [onlyDiscount, setOnlyDiscount] = useState(false)
   const [storeFilter, setStoreFilter] = useState<number | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
+
+  // ============ Аккаунт покупателя ============
+  const [buyer, setBuyer] = useState<store.BuyerProfile | null>(null)
+  const [accOpen, setAccOpen] = useState(false)
+  const [accMode, setAccMode] = useState<'login' | 'register'>('login')
+  const [aLogin, setALogin] = useState('')
+  const [aPassword, setAPassword] = useState('')
+  const [aName, setAName] = useState('')
+  const [aSurname, setASurname] = useState('')
+  const [aPhone, setAPhone] = useState('')
+  const [accBusy, setAccBusy] = useState(false)
+  const [accMsg, setAccMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
+
+  useEffect(() => {
+    store.getBuyerProfile().then((b) => {
+      if (b) {
+        setBuyer(b)
+        if (!fName) setFName(b.fullName)
+        if (!fPhone) setFPhone(b.phone)
+        if (!fEmail) setFEmail(b.email)
+      }
+    })
+  }, [])
+
+  async function doAcc() {
+    setAccBusy(true); setAccMsg(null)
+    try {
+      if (accMode === 'register') {
+        if (!aName.trim() || !aSurname.trim() || !aPhone.trim() || !aLogin.trim() || !aPassword.trim()) {
+          setAccMsg({ type: 'err', text: 'Заполни все поля: имя, фамилия, телефон, логин и пароль.' }); setAccBusy(false); return
+        }
+        const r = await store.registerBuyer(aLogin.trim(), aPassword, `${aName.trim()} ${aSurname.trim()}`, aPhone.trim())
+        if (!r.ok) { setAccMsg({ type: 'err', text: 'Регистрация не прошла. Проверь логин и пароль.' }); setAccBusy(false); return }
+        const p = await store.getBuyerProfile()
+        if (p) { setBuyer(p); setFName(p.fullName.split(' ')[0] || p.fullName); setFPhone(p.phone); setFEmail(p.email) }
+        setAccMsg({ type: 'ok', text: '✅ Аккаунт создан! Теперь ты в своей учётке.' })
+        setAccMode('login')
+      } else if (accMode === 'login') {
+        if (!aLogin.trim() || !aPassword.trim()) { setAccMsg({ type: 'err', text: 'Введи логин и пароль.' }); setAccBusy(false); return }
+        const r = await store.buyerLogin(aLogin.trim(), aPassword)
+        if (!r.ok) { setAccMsg({ type: 'err', text: 'Неверный логин или пароль.' }); setAccBusy(false); return }
+        const p = await store.getBuyerProfile()
+        if (p) { setBuyer(p); setFName(p.fullName.split(' ')[0] || p.fullName); setFPhone(p.phone); setFEmail(p.email) }
+        setAccMsg({ type: 'ok', text: '✅ Вы вошли в аккаунт.' })
+      }
+    } catch {
+      setAccMsg({ type: 'err', text: 'Ошибка. Проверь связь с интернетом.' })
+    } finally { setAccBusy(false) }
+  }
+
+  async function doLogout() {
+    await store.buyerLogout()
+    setBuyer(null)
+    setAccOpen(false)
+    notify('Вы вышли из аккаунта — снова гость')
+  }
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: 0 })
@@ -196,7 +252,7 @@ export default function Shop(props: ShopProps) {
         city: fCity,
         address: fAddress.trim(),
         comment: fComment.trim(),
-        email: fEmail.trim(),
+        email: buyer?.email || fEmail.trim(),
         paymentMethod: fPayment,
         items: cartItems.map((x) => ({ productId: x.product.id, name: x.product.name, qty: x.qty, price: effPrice(x.product) })),
         subtotal,
@@ -292,26 +348,24 @@ export default function Shop(props: ShopProps) {
 
   return (
     <div className="shop-app">
-      {screen === 'home' && (
-          <div className="shop-head">
-            <div className="shop-head-top">
-              <Logo name={props.shopName} />
-              <div style={{ display: 'flex', gap: 7, alignItems: 'center' }}>
-                <button className="city-chip" onClick={() => notify('📍 Доставка по всему Таджикистану')}>📍 Душанбе ▾</button>
-                <button className="icon-btn" onClick={() => notify('🔔 У тебя нет новых уведомлений')}>🔔<span className="dot" /></button>
-              </div>
-            </div>
-            <div className="search-box">
-              <span>🔍</span>
-              <input placeholder="Поиск: телефон, кроссовки, куртка, кофе…" value={search} onChange={(e) => setSearch(e.target.value)} />
-              {search && <span style={{ cursor: 'pointer' }} onClick={() => setSearch('')}>✕</span>}
-            </div>
+      <div className="shop-head">
+        <div className="shop-head-top">
+          <Logo name={props.shopName} />
+          <div style={{ display: 'flex', gap: 7, alignItems: 'center' }}>
+            <button className="city-chip" onClick={() => notify('📍 Доставка по всему Таджикистану')}>📍 Душанбе ▾</button>
+            <button className="icon-btn" onClick={() => setAccOpen(true)}>👤</button>
           </div>
-        )}
+        </div>
+        <div className="search-box">
+          <span>🔍</span>
+          <input placeholder="Поиск: телефон, кроссовки, куртка, кофе…" value={search} onChange={(e) => setSearch(e.target.value)} />
+          {search && <span style={{ cursor: 'pointer' }} onClick={() => setSearch('')}>✕</span>}
+        </div>
+      </div>
 
-        <div className="phone-scroll" ref={scrollRef}>
-          {screen === 'home' && (
-            <>
+      <div className="phone-scroll" ref={scrollRef}>
+        {screen === 'home' && (
+          <>
               <div className="promo-banner">
                 <h3>Всё в одном месте — от телефона до продуктов</h3>
                 <p>Электроника, одежда, дом и спорт с доставкой по всему Таджикистану. Бесплатно от 1 000 с. в Душанбе. Промокод:</p>
@@ -590,10 +644,6 @@ export default function Shop(props: ShopProps) {
               <div className="field">
                 <label>Телефон *</label>
                 <input placeholder="+992 90 000 00 00" value={fPhone} onChange={(e) => setFPhone(e.target.value)} />
-              </div>
-              <div className="field">
-                <label>Email (необязательно)</label>
-                <input placeholder="email@example.com — для чужих заказов и проверки" value={fEmail} onChange={(e) => setFEmail(e.target.value)} />
               </div>
               <div className="field">
                 <label>Город доставки *</label>
@@ -891,6 +941,76 @@ export default function Shop(props: ShopProps) {
           </button>
           <button className={screen === 'orders' || screen === 'success' || screen === 'pay' ? 'on' : ''} onClick={() => setScreen('orders')}>📦<span>Заказы</span></button>
         </div>
+
+      {accOpen && (
+        <div className="modal-bg" onClick={(e) => e.target === e.currentTarget && setAccOpen(false)}>
+          <div className="modal sm" style={{ maxWidth: 420 }}>
+            <div className="modal-head">
+              <div>
+                <h2>{buyer ? 'Моя учётка' : 'Аккаунт покупателя'}</h2>
+                <p>Гость может покупать без регистрации. Зарегистрируйся — чтобы следить за заказами.</p>
+              </div>
+              <button className="x-btn" onClick={() => setAccOpen(false)}>✕</button>
+            </div>
+
+            {buyer ? (
+              <>
+                <div className="kv-grid" style={{ marginBottom: 14 }}>
+                  <div><div className="k">Имя</div><div className="v">{buyer.fullName || '—'}</div></div>
+                  <div><div className="k">Телефон</div><div className="v">{buyer.phone || '—'}</div></div>
+                  <div><div className="k">Логин</div><div className="v">{buyer.login || buyer.email}</div></div>
+                  <div><div className="k">Роль</div><div className="v">Покупатель</div></div>
+                </div>
+                <div className="modal-actions">
+                  <button className="btn-primary" onClick={() => setAccOpen(false)}>Продолжить покупки</button>
+                  <button className="btn-cancel" onClick={doLogout}>Выйти из аккаунта</button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="chips" style={{ marginBottom: 14 }}>
+                  <button className={`chip-f ${accMode === 'login' ? 'on' : ''}`} onClick={() => { setAccMode('login'); setAccMsg(null) }}>🔑 Войти</button>
+                  <button className={`chip-f ${accMode === 'register' ? 'on' : ''}`} onClick={() => { setAccMode('register'); setAccMsg(null) }}>✨ Регистрация</button>
+                </div>
+
+                {accMode === 'register' && (
+                  <>
+                    <div className="form-grid">
+                      <div className="field"><label>Имя</label><input value={aName} onChange={(e) => setAName(e.target.value)} placeholder="Фарход" /></div>
+                      <div className="field"><label>Фамилия</label><input value={aSurname} onChange={(e) => setASurname(e.target.value)} placeholder="Ахмедов" /></div>
+                    </div>
+                    <div className="field"><label>Телефон</label><input value={aPhone} onChange={(e) => setAPhone(e.target.value)} placeholder="+992 90 000 00 00" /></div>
+                  </>
+                )}
+
+                <div className="field">
+                  <label>Логин</label>
+                  <input value={aLogin} onChange={(e) => setALogin(e.target.value)} placeholder="ваш логин" />
+                </div>
+
+                <div className="field">
+                  <label>Пароль</label>
+                  <input type="password" value={aPassword} onChange={(e) => setAPassword(e.target.value)} placeholder="••••••" />
+                </div>
+
+                {accMsg && (
+                  <div className={`note-box ${accMsg.type === 'ok' ? '' : ''}`} style={accMsg.type === 'ok' ? { background: '#ecfdf5', borderColor: '#a7f3d0', color: '#065f46' } : { background: '#fef2f2', borderColor: '#fecaca', color: '#991b1b' }}>
+                    {accMsg.text}
+                  </div>
+                )}
+
+                <div className="modal-actions">
+                  <button className="btn-primary" disabled={accBusy} onClick={doAcc}>{accBusy ? 'Подожди…' : accMode === 'login' ? 'Войти' : 'Создать аккаунт'}</button>
+                  <button className="btn-cancel" onClick={() => setAccOpen(false)}>Отмена</button>
+                </div>
+                <p className="hint" style={{ textAlign: 'center', marginTop: 8 }}>
+                  {accMode === 'login' ? 'Не хочешь регистрироваться? Продолжай как <b>гость</b> — ничего не нужно вводить.' : 'Забыли пароль? Напишите владельцу Парвизу — он сбросит его из админ-панели.'}
+                </p>
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   )
 }

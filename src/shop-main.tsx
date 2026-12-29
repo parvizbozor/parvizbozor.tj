@@ -88,7 +88,7 @@ export default function ShopApp() {
         <div style={{ fontSize: 22, marginBottom: 8 }}>🛒</div>
         Загружаем BozorTJ…
         <div style={{ fontSize: 12, marginTop: 6 }}>
-          {LIVE ? ' режим: онлайн (Supabase)' : ' режим: демо (данные в браузере)'}
+          {LIVE ? ' онлайн-режим' : ' данные в браузере'}
         </div>
       </div>
     )
@@ -96,10 +96,6 @@ export default function ShopApp() {
 
   return (
     <>
-      <div className="app-topbar">
-        <a className="app-topbar-brand" href="./index.html">🎨 BozorTJ</a>
-        <span className="app-topbar-status">{LIVE ? '✅ онлайн · Supabase' : 'демо · данные в браузере'}</span>
-      </div>
       {toast && <div className="toast">{toast}</div>}
       <Shop
         shopName={shopName}
