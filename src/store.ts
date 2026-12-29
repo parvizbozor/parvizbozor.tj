@@ -1380,7 +1380,7 @@ export function orderErrorMessage(raw: string): string {
   return ''
 }
 
-export async function createOrder(payload: NewOrderPayload): Promise<{ ok: boolean; number: number; paymentCode?: string; error?: string }> {
+export async function createOrder(payload: NewOrderPayload): Promise<{ ok: boolean; number: number; id?: number; paymentCode?: string; error?: string }> {
   if (LIVE && supabase) {
     // Заказ уходит в конкретный филиал. Филиал выбирает покупатель;
     // если не выбрал — заказ получает головной магазин товара.
@@ -1392,7 +1392,8 @@ export async function createOrder(payload: NewOrderPayload): Promise<{ ok: boole
       p_promo: payload.promo || '', p_total: payload.total, p_payment_method: payload.paymentMethod,
       p_buyer_email: payload.email || '', p_comment: payload.comment || '',
     })
-    if (data) return { ok: true, number: data.number, paymentCode: (data as any).payment_code }
+    // Важно: для оплаты нужен id строки заказа, а не его номер (номер — 1001, id — 16).
+    if (data) return { ok: true, number: data.number, id: Number((data as any).id ?? 0), paymentCode: (data as any).payment_code }
     return { ok: false, number: 0, error: orderErrorMessage(error) || 'Не удалось создать заказ. Попробуй ещё раз.' }
   }
   // демо-режим
@@ -1432,7 +1433,7 @@ export async function createOrder(payload: NewOrderPayload): Promise<{ ok: boole
     const promos = load<Promo[]>('promos', SEED_PROMOS).map((x) => (x.code === payload.promo ? { ...x, used: x.used + 1 } : x))
     save('promos', promos)
   }
-  return { ok: true, number, paymentCode }
+  return { ok: true, number, id: order.id, paymentCode }
 }
 
 // ============ Оплата чека ============
