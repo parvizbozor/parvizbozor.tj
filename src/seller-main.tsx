@@ -1,5 +1,6 @@
 // Самостоятельная программа BozorTJ · Панель магазина (seller)
 import { useCallback, useEffect, useState } from 'react'
+import { registerServiceWorker } from './lib/register-sw'
 import { LanguageGate } from './components/lang'
 import { createRoot } from 'react-dom/client'
 import { hideBoot } from './lib/boot'
@@ -20,6 +21,7 @@ import { PLANS } from './data'
 
 // Кэш этой программы отдельный: у покупателя, магазина и Парвиза разные данные.
 setCacheScope('seller')
+registerServiceWorker()
 
 export default function SellerApp() {
   const [loggedIn, setLoggedIn] = useState(false)

@@ -522,7 +522,7 @@ export default function Shop(props: ShopProps) {
       let receiptUrl = ''
       if (payPhoto) receiptUrl = await store.uploadOrderReceipt(payStoreInfo?.id || 0, payPhoto)
 
-      const res = await store.submitPayment(
+      let res = await store.submitPayment(
         payOrderId,
         '',
         payAmount ? Number(payAmount) : undefined,
@@ -530,7 +530,22 @@ export default function Shop(props: ShopProps) {
         payFile,
         receiptUrl,
         payHash,
+        lastOrderNumber,
       )
+      // Заказ мог остаться со старым номером в памяти программы: пробуем ещё раз
+      // по номеру заказа — база ищет и по id, и по номеру.
+      if (!res.ok && res.error === 'order_not_found' && lastOrderNumber && payOrderId !== lastOrderNumber) {
+        res = await store.submitPayment(
+          lastOrderNumber,
+          '',
+          payAmount ? Number(payAmount) : undefined,
+          payMethod,
+          payFile,
+          receiptUrl,
+          payHash,
+          lastOrderNumber,
+        )
+      }
       setPayBusy(false)
       if (res.ok) setPayError('')
       else if (res.error === 'duplicate_own_receipt') {
@@ -538,7 +553,9 @@ export default function Shop(props: ShopProps) {
       } else if (res.error === 'fraud_other_user') {
         setPayError(t('pay.otherReceipt', { n: res.strikeCount || 1 }))
       } else if (res.error === 'receipt_already_used') {
-        setPayError(res.usedFor ? t('pay.receiptUsedFor', { n: res.usedFor }) : t('pay.receiptUsed'))
+        setPayError(
+          res.usedNote || (res.usedFor ? t('pay.receiptUsedFor', { n: res.usedFor }) : t('pay.receiptUsed')),
+        )
       } else setPayError(store.paymentErrorText(res.error || '', lastOrderNumber))
       if (res.ok) {
         setPayNote(res.note || '')

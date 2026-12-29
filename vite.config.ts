@@ -14,6 +14,8 @@ export default defineConfig({
         shop: new URL('./shop.html', import.meta.url).pathname,
         seller: new URL('./seller.html', import.meta.url).pathname,
         parviz: new URL('./parviz.html', import.meta.url).pathname,
+        privacy: new URL('./privacy.html', import.meta.url).pathname,
+        terms: new URL('./terms.html', import.meta.url).pathname,
       },
     },
   },

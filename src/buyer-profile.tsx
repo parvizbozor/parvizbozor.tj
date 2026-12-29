@@ -9,6 +9,7 @@
 //   • выйти из аккаунта.
 import { useEffect, useMemo, useState } from 'react'
 import { LanguageSwitch, useLang } from './components/lang'
+import { APP_CONTACT, APP_OWNER, APP_VERSION, PRIVACY_URL, TERMS_URL } from './lib/legal'
 import * as store from './store'
 import { formatAddress, type AddressValue } from './lib/locations'
 
@@ -267,7 +268,25 @@ export default function BuyerProfile(props: Props) {
       </div>
 
       <div style={{ padding: '4px 14px 28px' }}>
-        <button className="btn-outline danger" style={{ width: '100%' }} onClick={props.onLogout}>Выйти из аккаунта</button>
+        <div className="profile-block">
+        <div className="profile-block-title">О программе / Дар бораи барнома</div>
+        <a className="profile-row" href={PRIVACY_URL} target="_blank" rel="noreferrer">
+          <span className="pr-ic">🔒</span>
+          <span className="pr-text"><b>Политика конфиденциальности</b><small>Сиёсати махфият</small></span>
+          <span className="pr-arrow">›</span>
+        </a>
+        <a className="profile-row" href={TERMS_URL} target="_blank" rel="noreferrer">
+          <span className="pr-ic">📄</span>
+          <span className="pr-text"><b>Пользовательское соглашение</b><small>Шартномаи корбар</small></span>
+          <span className="pr-arrow">›</span>
+        </a>
+        <div className="profile-row plain">
+          <span className="pr-ic">ℹ️</span>
+          <span className="pr-text"><b>BozorTJ · версия {APP_VERSION}</b><small>{APP_OWNER} · {APP_CONTACT}</small></span>
+        </div>
+      </div>
+
+      <button className="btn-outline danger" style={{ width: '100%' }} onClick={props.onLogout}>Выйти из аккаунта</button>
       </div>
     </div>
   )

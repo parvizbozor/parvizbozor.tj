@@ -14,7 +14,7 @@
 //    открыть папку;
 //  • окно одно: повторный запуск поднимает уже открытое.
 
-const { app, BrowserWindow, Menu, dialog, shell, session } = require('electron');
+const { app, BrowserWindow, Menu, dialog, shell, session, screen } = require('electron');
 const path = require('node:path');
 
 // --- Наш сайт (GitHub Pages) ---
@@ -51,9 +51,11 @@ function openOutside(url) {
 }
 
 function createWindow() {
+  const { width: screenW, height: screenH } = screen.getPrimaryDisplay().workAreaSize;
+
   win = new BrowserWindow({
-    width: 1180,
-    height: 820,
+    width: Math.min(1180, Math.round(screenW * 0.92)),
+    height: Math.min(820, Math.round(screenH * 0.92)),
     minWidth: 360,
     minHeight: 560,
     title: 'BozorTJ',
@@ -71,6 +73,16 @@ function createWindow() {
   });
 
   Menu.setApplicationMenu(null);
+
+  // Кэш Electron включён по умолчанию (папка Cache в профиле приложения):
+  // картинки и стили не скачиваются заново, второй запуск заметно быстрее.
+  // Масштаб под экран: на маленьких экранах интерфейс остаётся читаемым.
+  win.webContents.on('did-finish-load', () => {
+    const { width } = screen.getPrimaryDisplay().workAreaSize;
+    const factor = width < 1280 ? 0.9 : 1;
+    win.webContents.setZoomFactor(factor);
+  });
+
   win.loadURL(LIVE_HOME);
 
   // Показываем окно только когда страница готова — без белой вспышки.

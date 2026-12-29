@@ -1474,6 +1474,48 @@ export async function receiptImageHash(base64: string): Promise<string> {
   }
 }
 
+/** Где уже применяли этот чек (по отпечатку фото, номеру операции или тексту). */
+export interface UsedReceiptInfo {
+  found: boolean
+  kind?: 'order' | 'plan'
+  orderId?: number
+  orderNumber?: number
+  orderTotal?: number
+  orderDate?: string
+  usedAt?: string
+  status?: string
+  storeId?: number
+  storeName?: string
+}
+
+export async function lookupUsedReceipt(input: {
+  hash?: string
+  tx?: string
+  text?: string
+}): Promise<UsedReceiptInfo> {
+  if (!(LIVE && supabase)) return { found: false }
+  const { data, error } = await supabase.rpc('receipt_used_anywhere', {
+    p_tx: input.tx || null,
+    p_hash: input.hash || null,
+    p_ocr_text: input.text && input.text.length >= 120 ? input.text : null,
+  })
+  if (error || !data) return { found: false }
+  const row = data as Record<string, unknown>
+  if (row.found !== true) return { found: false }
+  return {
+    found: true,
+    kind: String(row.kind || 'order') as 'order' | 'plan',
+    orderId: row.order_id ? Number(row.order_id) : undefined,
+    orderNumber: row.order_number ? Number(row.order_number) : undefined,
+    orderTotal: row.order_total != null ? Number(row.order_total) : undefined,
+    orderDate: row.order_date ? String(row.order_date) : '',
+    usedAt: row.used_at ? String(row.used_at) : '',
+    status: row.status ? String(row.status) : '',
+    storeId: row.store_id ? Number(row.store_id) : undefined,
+    storeName: row.store_name ? String(row.store_name) : '',
+  }
+}
+
 /** Фото чека → Storage (продавец увидит, чем платили). Не критично, если не получилось. */
 export async function uploadOrderReceipt(storeId: number, file: File | Blob): Promise<string> {
   const r = await uploadReceiptPhoto(storeId, file, 'order-receipt')
@@ -1495,6 +1537,7 @@ export async function submitPayment(
   imageBase64 = '',
   receiptUrl = '',
   receiptHash = '',
+  ownOrderNumber?: number | null,
 ): Promise<{
   ok: boolean
   status?: string
@@ -1511,8 +1554,34 @@ export async function submitPayment(
   prevUsedAt?: string
   /** Сколько раз этот номер пытался прислать чужой чек. */
   strikeCount?: number
+  /** Готовый текст «с этим чеком уже куплен заказ №…». */
+  usedNote?: string
 }> {
   if (LIVE && supabase) {
+    // 0) Главное: смотрим, не применяли ли уже этот чек. Проверяем ДО отправки,
+    //    чтобы покупатель не получал «заказ не найден» на повторный чек,
+    //    и сразу видел, что именно было куплено этим чеком.
+    const myHash = receiptHash || (imageBase64 ? await receiptImageHash(imageBase64) : '')
+    if (myHash || receiptText) {
+      const used = await lookupUsedReceipt({ hash: myHash, text: receiptText })
+      if (
+        used.found &&
+        used.kind === 'order' &&
+        used.orderNumber &&
+        Number(used.orderNumber) !== Number(ownOrderNumber || 0)
+      ) {
+        const day = used.orderDate ? toDateDMY(used.orderDate) : ''
+        const sum = used.orderTotal != null ? `${used.orderTotal.toFixed(2)} с.` : ''
+        const note = day || sum ? `${day}${day && sum ? ' · ' : ''}${sum}` : ''
+        return {
+          ok: false,
+          error: 'receipt_already_used',
+          usedFor: used.orderNumber,
+          usedNote: t('pay.receiptUsedDetails', { n: used.orderNumber, d: note }),
+        }
+      }
+    }
+
     // 1) Основной путь: функция с распознаванием чека (если есть ключ OCR).
     const r = await invokeFunction<{
       ok: boolean
