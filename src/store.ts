@@ -631,6 +631,8 @@ export interface AdminAccount {
   role: string
   store_id: number | null
   store_name: string
+  /** Настоящая почта для восстановления пароля (пусто — почты нет). */
+  contact_email: string
   created_at: string
   last_sign_in_at: string | null
   email_confirmed: boolean
@@ -667,6 +669,94 @@ export async function adminResetAccountPassword(
     if (error && !data) return { ok: false, error: await functionErrorCode(error) }
     if (!data?.ok) return { ok: false, error: authErrorMessage(data?.error || 'reset_password_failed') }
     return { ok: true, temporaryPassword: data.temporary_password, login: data.login }
+  } catch (e) {
+    return { ok: false, error: await functionErrorCode(e) }
+  }
+}
+
+// ============ «Забыли пароль?» в окне входа ============
+
+/** Куда ушёл сброс: письмо на почту или заявка владельцу. */
+export type ResetChannel = 'email' | 'owner'
+
+export interface ResetResult {
+  ok: boolean
+  channel?: ResetChannel
+  login?: string
+  /** Куда ушло письмо, замаскировано: `p***z@gmail.com`. */
+  emailMasked?: string
+  /** Причина, по которой письмо не ушло (сброс всё равно принят). */
+  reason?: string
+  error?: string
+}
+
+/**
+ * Кнопка «Забыли пароль?» — как `requestPasswordRecovery` в SmartMaktab.
+ * Сервер сам решает: есть настоящая почта → шлёт ссылку,
+ * нет почты → ставит заявку владельцу. Писем клиент не видит.
+ */
+export async function requestPasswordReset(
+  login: string,
+  page: 'parviz' | 'seller' | 'shop' = 'parviz',
+): Promise<ResetResult> {
+  if (!supabase) return { ok: false, error: authErrorMessage('network_error') }
+  try {
+    const { data, error } = await supabase.functions.invoke('password-reset', {
+      body: { action: 'request', login, page },
+    })
+    if (error && !data) return { ok: false, error: await functionErrorCode(error) }
+    if (!data?.ok) return { ok: false, error: authErrorMessage(data?.error || 'reset_password_failed') }
+    return {
+      ok: true,
+      channel: data.channel === 'email' ? 'email' : 'owner',
+      login: data.login || login,
+      emailMasked: data.email_masked || '',
+      reason: data.reason || '',
+    }
+  } catch (e) {
+    return { ok: false, error: await functionErrorCode(e) }
+  }
+}
+
+export interface ResetRequestRow {
+  id: number
+  login: string
+  user_id: string | null
+  contact_email: string
+  channel: string
+  note: string
+  status: string
+  created_at: string
+}
+
+/** Заявки «сбросьте мне пароль» — только для владельца платформы. */
+export async function adminPendingResetRequests(): Promise<ResetRequestRow[]> {
+  if (!supabase) return []
+  try {
+    const { data, error } = await supabase.functions.invoke('admin-users', { body: { action: 'pending_requests' } })
+    if (error && !data) return []
+    return Array.isArray(data?.requests) ? (data.requests as ResetRequestRow[]) : []
+  } catch {
+    return []
+  }
+}
+
+/**
+ * Привязать настоящую почту к аккаунту — тогда «Забыли пароль?» присылает
+ * ссылку. Пустая строка — убрать почту.
+ */
+export async function adminSetContactEmail(
+  target: { userId?: string; login?: string },
+  email: string,
+): Promise<{ ok: boolean; error?: string }> {
+  if (!supabase) return { ok: false, error: authErrorMessage('network_error') }
+  try {
+    const { data, error } = await supabase.functions.invoke('admin-users', {
+      body: { action: 'set_contact_email', user_id: target.userId || '', login: target.login || '', contact_email: email },
+    })
+    if (error && !data) return { ok: false, error: await functionErrorCode(error) }
+    if (!data?.ok) return { ok: false, error: authErrorMessage(data?.error || 'contact_email_failed') }
+    return { ok: true }
   } catch (e) {
     return { ok: false, error: await functionErrorCode(e) }
   }

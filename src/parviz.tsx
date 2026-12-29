@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { AccessStatus, Category, DemoOrder, Product, Store } from './data'
 import { PLANS, fmt } from './data'
 import * as store from './store'
+import { PasswordInput, RecoveryScreen, ResetPasswordPanel, hasCirillic } from './auth-ui'
 
 type ParvizPage = 'dash' | 'stores' | 'applications' | 'payments' | 'receipts' | 'catalog' | 'settings'
 
@@ -54,47 +55,82 @@ function addDaysDMY(value: string, days: number): string {
 }
 
 export function ParvizLogin(p: { onLogin: (email: string, password: string) => void }) {
-  const [email, setEmail] = useState('')
+  const [login, setLogin] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
+  const [reset, setReset] = useState(false)
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
-    if (!email.trim() || !password.trim()) { setMsg({ type: 'err', text: 'Введи логин и пароль.' }); return }
+    if (!login.trim() || !password.trim()) { setMsg({ type: 'err', text: 'Введи логин и пароль.' }); return }
     setBusy(true); setMsg(null)
     try {
-      p.onLogin(email.trim(), password)
+      p.onLogin(login.trim(), password)
     } catch {
       setMsg({ type: 'err', text: 'Ошибка. Проверь связь с интернетом.' })
     } finally { setBusy(false) }
   }
 
+  if (reset) {
+    return (
+      <div className="login-wrap">
+        <ResetPasswordPanel page="parviz" defaultLogin={login} onBack={() => setReset(false)} />
+      </div>
+    )
+  }
+
   return (
     <div className="login-wrap">
       <form className="login-card" onSubmit={submit}>
-        <img className="login-icon" src="./bozortj-icon.png" alt="BozorTJ" /><div className="logo" style={{ textAlign: 'center' }}>Админ <b>Парвиз</b><small>Платформа BozorTJ · владелец</small></div>
-        <h2>👑 Панель владельца</h2>
-        <p>Только ты, Парвиз: видишь все магазины и услуги,<br />выдаёшь доступы и принимаешь оплату за программу.</p>
-        <div className="field">
-          <label>Логин или email владельца</label>
-          <input type="text" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="parviz или parvizbozor.tj@gmail.com" />
+        <div className="login-hero">
+          <img className="login-emblem" src="./bozortj-icon.png" alt="BozorTJ" />
+          <span className="login-badge">👑 BozorTJ Control Center</span>
+          <h2>Панель владельца</h2>
         </div>
+        <p>Только ты, Парвиз: все магазины, оплата за программу и пароли сотрудников.</p>
+
+        <div className="field">
+          <label>Логин или почта</label>
+          <input
+            type="text"
+            value={login}
+            onChange={(e) => setLogin(e.target.value)}
+            placeholder="parviz"
+            lang="en"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            autoComplete="username"
+          />
+        </div>
+        {hasCirillic(login) && (
+          <div className="login-warn">⚠ Логин пишется латиницей (a-z, 0-9) — тут есть кириллица.</div>
+        )}
         <div className="field">
           <label>Пароль</label>
-          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••" />
+          <PasswordInput value={password} onChange={setPassword} autoComplete="current-password" />
         </div>
+
         {msg && (
           <div className="note-box" style={{ background: '#fef2f2', borderColor: '#fecaca', color: '#991b1b' }}>
             {msg.text}
           </div>
         )}
-        <button className="btn-primary" style={{ width: '100%', marginTop: 4 }} type="submit" disabled={busy}>
-          {busy ? 'Подожди…' : 'Войти в Админ Парвиз'}
-        </button>
+
+        <div className="login-actions">
+          <button className="btn-primary" type="submit" disabled={busy}>
+            {busy ? 'Подожди…' : 'Войти'}
+          </button>
+          <button className="btn-alt" type="button" onClick={() => { setReset(true); setMsg(null) }}>
+            🔑 Забыли пароль?
+          </button>
+        </div>
+
         <div className="demo-note">
-          🔑 Пароль меняется в панели: <b>Настройки → «Мой пароль»</b> (почта не нужна).<br />
-          Нет доступа совсем — Supabase → <b>Authentication → Users → Reset password</b>, ссылка из письма откроет экран «Новый пароль».
+          🔑 «Забыли пароль?» пришлёт ссылку на почту владельца
+          (<b>parvizbozor.tj@gmail.com</b>) — по ней задашь новый пароль.<br />
+          Пароли магазинов и покупателей выдаются в панели: <b>Настройки → «👥 Пользователи»</b>.
         </div>
       </form>
     </div>
@@ -107,51 +143,7 @@ export function ParvizRecovery(p: {
   onSave: (password: string) => Promise<{ ok: boolean; error?: string }>
   onCancel: () => void
 }) {
-  const [pw, setPw] = useState('')
-  const [pw2, setPw2] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(
-    p.errorText ? { type: 'err', text: 'Ссылка уже недействительна. Запроси новую или смени пароль в панели.' } : null,
-  )
-
-  async function submit(e: React.FormEvent) {
-    e.preventDefault()
-    if (pw.length < 6) { setMsg({ type: 'err', text: 'Пароль слишком короткий — минимум 6 символов.' }); return }
-    if (pw !== pw2) { setMsg({ type: 'err', text: 'Пароли не совпадают.' }); return }
-    setBusy(true); setMsg(null)
-    const r = await p.onSave(pw)
-    setBusy(false)
-    if (!r.ok) { setMsg({ type: 'err', text: r.error || 'Не удалось сохранить пароль.' }); return }
-    setMsg({ type: 'ok', text: '✅ Пароль обновлён. Войди с новым паролем.' })
-  }
-
-  return (
-    <div className="login-wrap">
-      <form className="login-card" onSubmit={submit}>
-        <img className="login-icon" src="./bozortj-icon.png" alt="BozorTJ" />
-        <div className="logo" style={{ textAlign: 'center' }}>Админ <b>Парвиз</b><small>Платформа BozorTJ · владелец</small></div>
-        <h2>🔄 Новый пароль</h2>
-        <p>Ссылка из письма подтверждена. Задай новый пароль для входа.</p>
-        <div className="field">
-          <label>Новый пароль</label>
-          <input type="password" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="минимум 6 символов" />
-        </div>
-        <div className="field">
-          <label>Повтори пароль</label>
-          <input type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} placeholder="ещё раз" />
-        </div>
-        {msg && (
-          <div className="note-box" style={msg.type === 'ok' ? { background: '#ecfdf5', borderColor: '#a7f3d0', color: '#065f46' } : { background: '#fef2f2', borderColor: '#fecaca', color: '#991b1b' }}>
-            {msg.text}
-          </div>
-        )}
-        <button className="btn-primary" style={{ width: '100%', marginTop: 4 }} type="submit" disabled={busy}>
-          {busy ? 'Сохраняем…' : 'Сохранить пароль'}
-        </button>
-        <button type="button" className="chip-f" style={{ marginTop: 10 }} onClick={p.onCancel}>← Вернуться к входу</button>
-      </form>
-    </div>
-  )
+  return <RecoveryScreen errorText={p.errorText} onSave={p.onSave} onCancel={p.onCancel} />
 }
 
 export default function Parviz(props: ParvizProps) {
@@ -753,6 +745,7 @@ const ROLE_LABELS: Record<string, string> = {
 
 function ParvizAccounts(p: { notify: (m: string) => void }) {
   const [accounts, setAccounts] = useState<store.AdminAccount[]>([])
+  const [requests, setRequests] = useState<store.ResetRequestRow[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [custom, setCustom] = useState('')
@@ -761,8 +754,9 @@ function ParvizAccounts(p: { notify: (m: string) => void }) {
 
   async function load() {
     setLoading(true)
-    const r = await store.adminListAccounts()
+    const [r, list] = await Promise.all([store.adminListAccounts(), store.adminPendingResetRequests()])
     setLoading(false)
+    setRequests(list)
     if (!r.ok) {
       setError(r.error || 'Не удалось загрузить список аккаунтов.')
       return
@@ -775,12 +769,61 @@ function ParvizAccounts(p: { notify: (m: string) => void }) {
     void load()
   }, [])
 
+  async function issuePassword(target: { userId?: string; login: string }) {
+    const key = target.userId || target.login
+    setBusy(key)
+    const r = await store.adminResetAccountPassword({ userId: target.userId, login: target.userId ? '' : target.login }, custom)
+    setBusy('')
+    if (!r.ok) { p.notify('❌ ' + (r.error || 'Не удалось сменить пароль')); return }
+    setIssued({ login: r.login || target.login, password: r.temporaryPassword || custom })
+    p.notify('✅ Новый пароль выдан')
+    void load()
+  }
+
+  async function attachEmail(a: store.AdminAccount) {
+    const value = window.prompt(
+      `Настоящая почта для «${a.login}» (пусто — убрать).\nНа неё будут приходить ссылки «Забыли пароль?»:`,
+      a.contact_email || '',
+    )
+    if (value === null) return
+    const r = await store.adminSetContactEmail({ userId: a.id }, value.trim())
+    if (!r.ok) { p.notify('❌ ' + (r.error || 'Не удалось сохранить почту')); return }
+    p.notify(value.trim() ? '✅ Почта привязана — сброс придёт на неё' : '✅ Почту убрали — пароль выдаёт владелец')
+    void load()
+  }
+
   return (
-    <div className="panel" style={{ maxWidth: 900 }}>
+    <div className="panel" style={{ maxWidth: 960 }}>
       <h3>👥 Пользователи</h3>
       <div className="panel-sub">
         Все аккаунты платформы. «🔑 Новый пароль» выдаёт пароль сразу на экране — почта не нужна (так же сделано в SmartMaktab).
+        Если привязать настоящую почту, человек сможет сам нажать «Забыли пароль?» в окне входа.
       </div>
+
+      {requests.length > 0 && (
+        <div className="note-box" style={{ background: '#fff7ed', borderColor: '#fed7aa', color: '#9a3412', marginBottom: 12 }}>
+          <b>🔔 Заявки «Забыли пароль?» — {requests.length}</b>
+          <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
+            {requests.map((r) => (
+              <div key={r.id} style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                <b>{r.login}</b>
+                <span style={{ fontSize: 11.5, opacity: .8 }}>
+                  {new Date(r.created_at).toLocaleString('ru-RU')}
+                  {r.channel === 'email' ? ' · письмо не ушло' : ' · без почты'}
+                </span>
+                <button
+                  className="chip-f"
+                  disabled={busy === (r.user_id || r.login)}
+                  onClick={() => void issuePassword({ userId: r.user_id || undefined, login: r.login })}
+                >
+                  {busy === (r.user_id || r.login) ? '…' : '🔑 Выдать пароль'}
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="field">
         <label>Свой пароль для сброса (необязательно)</label>
         <input value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="пусто — сгенерируем временный (BZ-XXXX-XXXX)" />
@@ -799,7 +842,7 @@ function ParvizAccounts(p: { notify: (m: string) => void }) {
         <div style={{ overflowX: 'auto' }}>
           <table className="tbl">
             <thead>
-              <tr><th>Логин</th><th>Роль</th><th>Магазин</th><th>Последний вход</th><th /></tr>
+              <tr><th>Логин</th><th>Роль</th><th>Магазин</th><th>Почта для сброса</th><th>Последний вход</th><th /></tr>
             </thead>
             <tbody>
               {accounts.map((a) => (
@@ -810,6 +853,13 @@ function ParvizAccounts(p: { notify: (m: string) => void }) {
                   </td>
                   <td>{ROLE_LABELS[a.role] || a.role}</td>
                   <td>{a.store_name || '—'}</td>
+                  <td style={{ fontSize: 12 }}>
+                    {a.contact_email
+                      ? <span style={{ color: '#065f46' }}>{a.contact_email}</span>
+                      : <span style={{ color: '#94a3b8' }}>нет</span>}
+                    {' '}
+                    <button className="chip-f" onClick={() => void attachEmail(a)}>✉️</button>
+                  </td>
                   <td style={{ fontSize: 12, color: '#64748b' }}>
                     {a.last_sign_in_at ? new Date(a.last_sign_in_at).toLocaleString('ru-RU') : 'не входил'}
                   </td>
@@ -817,14 +867,7 @@ function ParvizAccounts(p: { notify: (m: string) => void }) {
                     <button
                       className="chip-f"
                       disabled={busy === a.id}
-                      onClick={async () => {
-                        setBusy(a.id)
-                        const r = await store.adminResetAccountPassword({ userId: a.id }, custom)
-                        setBusy('')
-                        if (!r.ok) { p.notify('❌ ' + (r.error || 'Не удалось сменить пароль')); return }
-                        setIssued({ login: r.login || a.login, password: r.temporaryPassword || custom })
-                        p.notify('✅ Новый пароль выдан')
-                      }}
+                      onClick={() => void issuePassword({ userId: a.id, login: a.login })}
                     >
                       {busy === a.id ? '…' : '🔑 Новый пароль'}
                     </button>
@@ -832,7 +875,7 @@ function ParvizAccounts(p: { notify: (m: string) => void }) {
                 </tr>
               ))}
               {!accounts.length && (
-                <tr><td colSpan={5} style={{ color: '#94a3b8' }}>Пока нет аккаунтов.</td></tr>
+                <tr><td colSpan={6} style={{ color: '#94a3b8' }}>Пока нет аккаунтов.</td></tr>
               )}
             </tbody>
           </table>

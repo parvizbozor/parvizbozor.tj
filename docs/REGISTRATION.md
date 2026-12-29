@@ -108,6 +108,9 @@ BozorTJ сделан по этой же схеме, но проще: ролей 
 | `007_registration_service.sql` | профили с `login`, новый `handle_new_user`, `service_register_account`, `is_super_admin`, `can_manage_store`, `get_store_orders` |
 | `008_auth_hardening.sql` | снял PUBLIC-права со **всех** функций, выдал заново по ролям; закрыл `set_profile_details`, `admin_set_profile_role`, `admin_assign_seller`, `admin_update_store`, `admin_add_store`, `update_order_status`, `get_buyer_orders`, `get_order_payments`, `upsert_payment_card`, `delete_payment_card`; удалил `dbg_signin`; **починил старые аккаунты** |
 | `009_register_by_login_compat.sql` | `register_by_login` теперь пишет GoTrue-совместимую строку (`aud`, `role`, `instance_id`, токен-поля, `auth.identities`), `login_by_login` ищет пользователя по профилю/email и отдаёт его реальный email |
+| `010_password_reset.sql` | `profiles.contact_email` (настоящая почта для сброса) + таблица заявок `password_reset_requests` с RLS (видит только `super_admin`) |
+| `011_table_grants.sql` | **главная причина «не работает»**: выданы права на таблицы ролям `anon`/`authenticated`/`service_role` (до этого PostgREST отдавал 403 `permission denied`, и приложение уходило в демо-режим) |
+| `012_rls_no_recursion.sql` | `my_role()` / `my_store_id()` (`SECURITY DEFINER`) и переписанные политики — убрана ошибка `500 infinite recursion detected in policy for relation "profiles"` |
 
 Проверка на живой базе (вызов от имени `anon`):
 
@@ -127,7 +130,8 @@ BozorTJ сделан по этой же схеме, но проще: ролей 
 | Функция | Статус | verify_jwt |
 |---|---|---|
 | `register-user` | ACTIVE, v1 | `false` (регистрация без входа) |
-| `admin-users` | ACTIVE, v1 | `true` (только по токену) |
+| `admin-users` | ACTIVE, **v4** (плюс `list_users`, `pending_requests`, `set_contact_email`, автозакрытие заявок) | `true` (только по токену) |
+| `password-reset` | ACTIVE, **v2** (кнопка «Забыли пароль?»: письмо через `/auth/v1/recover` или заявка владельцу) | `false` (кнопку жмёт ещё не вошедший человек) |
 | `verify-payment-receipt` | ACTIVE, v3 (исправлена регулярка `:?+`, из-за которой модуль не загружался) | `false` |
 
 Проверка живости: открыть
@@ -194,42 +198,100 @@ npm ci && npm run build      # затем выложить содержимое 
 из `grant execute on function public.register_by_login(...)` и
 `public.login_by_login(...)`.
 
-### 5.7. Сброс пароля — как в SmartMaktab (без писем)
+### 5.7. Окно входа со кнопкой «Забыли пароль?» (как в SmartMaktab)
 
-В SmartMaktab пароли **не сбрасываются письмами вообще**: супер-админ вызывает
-`admin-users` → `reset_password` (по `user_id`/`email`), Admin API меняет пароль,
-а панель показывает новый (или владелец задаёт его сам). BozorTJ приведён к тому же
-виду:
+Окно входа переделано по образцу SmartMaktab (`admin/index.html`): эмблема, бейдж,
+поле пароля с «глазиком», предупреждение про кириллицу и **две кнопки** —
+«Войти» и «🔑 Забыли пароль?» рядом.
+
+Как это работает:
+
+| Шаг | Что происходит |
+|---|---|
+| 1 | Человек жмёт «🔑 Забыли пароль?» и вводит **логин** (или почту, если привязана) |
+| 2 | Edge Function `password-reset` находит аккаунт и решает, есть ли у него **настоящая** почта |
+| 3а | Почта есть → Supabase Auth (`POST /auth/v1/recover`) присылает письмо со ссылкой; по ней открывается экран **«Новый пароль»** и человек сам задаёт пароль |
+| 3б | Почты нет (у магазинов она синтетическая `<логин>@bozortj.local`) → в базу пишется **заявка**, Парвиз видит её в **Настройки → «👥 Пользователи»** и выдаёт пароль кнопкой **«🔑 Новый пароль»** |
+| 4 | Как только пароль выдан — заявка автоматически закрывается |
+
+Никто не упирается в тупик «письмо не пришло»: если почтовый лимит Supabase
+сработал (2 письма в час), функция **сама** превращает запрос в заявку владельцу
+и честно пишет об этом на экране.
+
+**Как включить письма для магазинов и покупателей.** Сейчас у аккаунтов нет
+настоящей почты — email в Auth синтетический, потому что вход идёт по логину.
+Два пути:
+
+* панель: **Настройки → «👥 Пользователи» → колонка «Почта для сброса» → ✉️** —
+  вписать gmail/почту человека. После этого «Забыли пароль?» пришлёт ему ссылку;
+* при регистрации можно будет собирать почту (следующий шаг) — поле
+  `profiles.contact_email` уже готово.
+
+**Про отправку писем.** Письма шлёт сам Supabase Auth. Встроенная почта Supabase
+бесплатно доставляет только на адреса участников проекта (то есть на
+`parvizbozor.tj@gmail.com`) и не чаще 2 писем в час — это ограничение Supabase, не
+кода. Чтобы письма уходили любому магазину, включите свой SMTP:
+Supabase → **Authentication → Emails → SMTP Settings** → Gmail
+(`smtp.gmail.com`, порт `465`, логин `parvizbozor.tj@gmail.com`,
+пароль — «пароль приложения» Google, не обычный). После этого письма идут
+с лимитом ~500 в день.
+
+### 5.7.1. Пароли: кто и как меняет
 
 | Кто | Как меняет пароль |
 |---|---|
-| **Любой аккаунт** | Панель → **Настройки → «👥 Пользователи»** → у каждой строки кнопка **«🔑 Новый пароль»**. Пароль (временный `BZ-XXXX-XXXX` или свой) показывается сразу на экране — это полный аналог `list_users` + `managerResetPassword` из SmartMaktab |
-| Парвиз (свой) | Панель → **Настройки → «🔑 Мой пароль»** (`auth.updateUser`, почта не нужна) |
-| Продавец / покупатель | Парвиз → **Настройки → «🔐 Сброс пароля магазина / покупателя»** → логин + новый пароль (Edge Function `admin-users`, Admin API) |
-| Парвиз (забыл совсем, войти не может) | Supabase → **Authentication → Users → Reset password**; ссылка из письма откроет `parviz.html` с экраном «Новый пароль» |
+| **Любой аккаунт с почтой** | Окно входа → **«🔑 Забыли пароль?»** → письмо со ссылкой → экран «Новый пароль» |
+| **Любой аккаунт без почты** | «🔑 Забыли пароль?» → заявка → Парвиз: **Настройки → «👥 Пользователи» → «🔑 Новый пароль»**; пароль (временный `BZ-XXXX-XXXX` или свой) показывается сразу на экране |
+| Парвиз (свой) | Панель → **Настройки → «🔑 Мой пароль»** (почта не нужна), либо на экране входа через «Забыли пароль?» (у него почта настоящая) |
+| Парвиз (забыл совсем, войти не может) | Supabase → **Authentication → Users → Reset password**; ссылка откроет `parviz.html` с экраном «Новый пароль» |
+| Продавец (окно входа магазина) | То же самое: на `seller.html` рядом с «Войти» есть «🔑 Забыли пароль?» |
 
-Что изменено относительно прежней версии:
+Настройки Auth: `uri_allow_list` = `https://parvizbozor.github.io/**`,
+`https://parvizbozor.tj/**`, `http://localhost:5173/**`, `http://localhost:4173/**`,
+`http://127.0.0.1:5173/**`; `site_url` = `https://parvizbozor.github.io/parvizbozor.tj/`.
+Ссылка из письма возвращает на нужную страницу (`parviz.html`, `seller.html`,
+`shop.html`) — это ограничено белым списком в `password-reset/core.ts`.
 
-* кнопка «Сброс пароля» по почте **убрана** с экрана входа `parviz.html`
-  (вместо неё подсказка, где менять пароль);
-* `admin-users` ищет email по логину в `profiles` — поэтому сброс работает и для
-  Парвиза: достаточно ввести `parviz`, а не его настоящий gmail;
-* вход в панель принимает **и логин, и email**: для логина реальный адрес
-  разрешается серверным `login_by_login`, поэтому `parviz` тоже пускает;
-* экран «🔄 Новый пароль» (`type=recovery`) остался как страховка — если Парвиз
-  сделает сброс из Dashboard, ссылка приведёт на `parviz.html` и попросит новый
-  пароль, а не покажет ошибку;
-* `uri_allow_list` = `https://parvizbozor.github.io/**`, `https://parvizbozor.tj/**`,
-  `http://localhost:5173/**`, `http://localhost:4173/**`, `http://127.0.0.1:5173/**`;
-  `site_url` = `https://parvizbozor.github.io/parvizbozor.tj/`.
+### 5.7.2. Найдена ещё одна причина «не работает»: права на таблицы и RLS
+
+На проекте был включён RLS и написаны политики, но у ролей **не было прав на
+сами таблицы**:
+
+```
+has_table_privilege('anon','profiles','SELECT')         -> false
+has_table_privilege('authenticated','profiles','SELECT') -> false
+has_table_privilege('service_role','profiles','SELECT')  -> false
+```
+
+Postgres проверяет GRANT раньше RLS, поэтому PostgREST отвечал
+`403 permission denied for table profiles`, клиент `src/store.ts` молча уходил
+в демо-режим (данные из localStorage), а Edge Functions не могли прочитать профиль.
+
+После выдачи прав (`011_table_grants.sql`) вылезла вторая проблема — политики на
+`profiles` подзапрашивали сами `profiles`, и Postgres отдавал
+`500 infinite recursion detected in policy for relation "profiles"`.
+Она решена в `012_rls_no_recursion.sql`: роль и магазин текущего пользователя
+теперь берутся из `SECURITY DEFINER`-функций `public.my_role()` и
+`public.my_store_id()`, а политики обращаются к ним.
+
+Проверка после исправления (анонимный клиент, как у покупателя):
+
+```
+GET /rest/v1/stores  -> 200, реальные магазины из базы
+GET /rest/v1/products -> 200, реальные товары
+GET /rest/v1/promos   -> 200, SALE10
+```
+
+До исправления на этих запросах витрина показывала демо-товары из `data.ts`.
 
 ### 5.8. Если проект новый (с нуля)
 
 ```bash
 supabase link --project-ref <ref>
-supabase db push                                   # 001…009
+supabase db push                                   # 001…012
 supabase functions deploy register-user --no-verify-jwt
 supabase functions deploy admin-users
+supabase functions deploy password-reset --no-verify-jwt
 supabase functions deploy verify-payment-receipt --no-verify-jwt
 ```
 

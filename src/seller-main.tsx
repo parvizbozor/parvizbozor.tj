@@ -1,6 +1,7 @@
 // Самостоятельная программа BozorTJ · Панель магазина (seller)
 import { useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { PasswordInput, RecoveryScreen, ResetPasswordPanel } from './auth-ui'
 import './index.css'
 import * as store from './store'
 import { LIVE } from './store'
@@ -9,6 +10,7 @@ import type { Category, DemoOrder, Product, Promo, Store, Zone } from './store'
 
 export default function SellerApp() {
   const [loggedIn, setLoggedIn] = useState(false)
+  const [recovery, setRecovery] = useState(store.PASSWORD_RECOVERY)
   const [shopName, setShopName] = useState('BozorTJ')
   const [shopPhone, setShopPhone] = useState('')
   const [stores, setStores] = useState<Store[]>([])
@@ -123,6 +125,28 @@ export default function SellerApp() {
     )
   }
 
+  if (recovery) {
+    return (
+      <RecoveryScreen
+        errorText={store.AUTH_LINK_ERROR_TEXT}
+        onSave={async (password) => {
+          const r = await store.changeOwnPassword(password)
+          if (r.ok) {
+            await store.logoutSeller()
+            window.history.replaceState(null, '', window.location.pathname)
+            setRecovery(false)
+            notify('✅ Пароль обновлён — войди с новым паролем')
+          }
+          return r
+        }}
+        onCancel={() => {
+          window.history.replaceState(null, '', window.location.pathname)
+          setRecovery(false)
+        }}
+      />
+    )
+  }
+
   return (
     <>
       {toast && <div className="toast">{toast}</div>}
@@ -172,6 +196,7 @@ function SellerLogin({ onLogin, onNotify }: { onLogin: (login: string, password:
   const [city, setCity] = useState('Душанбе')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
+  const [reset, setReset] = useState(false)
 
   async function submit() {
     setBusy(true); setMsg(null)
@@ -193,6 +218,14 @@ function SellerLogin({ onLogin, onNotify }: { onLogin: (login: string, password:
     } catch {
       setMsg({ type: 'err', text: 'Ошибка. Проверь связь с интернетом.' })
     } finally { setBusy(false) }
+  }
+
+  if (reset) {
+    return (
+      <div className="login-wrap">
+        <ResetPasswordPanel page="seller" defaultLogin={login} onBack={() => setReset(false)} />
+      </div>
+    )
   }
 
   return (
@@ -231,7 +264,7 @@ function SellerLogin({ onLogin, onNotify }: { onLogin: (login: string, password:
 
         <div className="field">
           <label>Пароль</label>
-          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••" />
+          <PasswordInput value={password} onChange={setPassword} autoComplete={mode === 'register' ? 'new-password' : 'current-password'} />
         </div>
 
         {msg && (
@@ -240,12 +273,20 @@ function SellerLogin({ onLogin, onNotify }: { onLogin: (login: string, password:
           </div>
         )}
 
-        <button className="btn-primary" style={{ width: '100%', marginTop: 4 }} type="submit" disabled={busy}>
-          {busy ? 'Подожди…' : mode === 'register' ? 'Создать магазин' : 'Войти в панель магазина'}
-        </button>
-        <p className="hint" style={{ textAlign: 'center', marginTop: 10 }}>
-          Забыли пароль? Напишите владельцу Парвизу — он сбросит его из админ-панели.
-        </p>
+        {mode === 'login' ? (
+          <div className="login-actions">
+            <button className="btn-primary" type="submit" disabled={busy}>
+              {busy ? 'Подожди…' : 'Войти в панель магазина'}
+            </button>
+            <button className="btn-alt" type="button" onClick={() => { setReset(true); setMsg(null) }}>
+              🔑 Забыли пароль?
+            </button>
+          </div>
+        ) : (
+          <button className="btn-primary" style={{ width: '100%', marginTop: 4 }} type="submit" disabled={busy}>
+            {busy ? 'Подожди…' : 'Создать магазин'}
+          </button>
+        )}
       </form>
     </div>
   )

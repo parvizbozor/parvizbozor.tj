@@ -46,9 +46,10 @@ function json(status: number, body: unknown): Response {
 
 function serviceHeaders(key: string, extra: Record<string, string> = {}): Record<string, string> {
   const headers: Record<string, string> = { apikey: key, 'Content-Type': 'application/json', ...extra }
-  if (key && !key.startsWith('sb_secret_') && !key.startsWith('sb_publishable_')) {
-    headers.Authorization = `Bearer ${key}`
-  }
+  // ВАЖНО: PostgREST берёт роль из Authorization, а не из apikey.
+  // Без этой строки запросы к /rest/v1 шли как anon и RLS отдавала пустоту —
+  // поэтому «логин не найден» и пустые роли в списке пользователей.
+  if (key) headers.Authorization = `Bearer ${key}`
   return headers
 }
 
@@ -141,7 +142,7 @@ async function listAllAuthUsers(fetchImpl: FetchImpl, baseUrl: string, serviceKe
 async function listAccounts(fetchImpl: FetchImpl, baseUrl: string, serviceKey: string) {
   const [authUsers, profilesRes, storesRes] = await Promise.all([
     listAllAuthUsers(fetchImpl, baseUrl, serviceKey),
-    sbFetch(fetchImpl, `${baseUrl}/rest/v1/profiles?select=user_id,email,login,role,full_name,store_id`, {
+    sbFetch(fetchImpl, `${baseUrl}/rest/v1/profiles?select=user_id,email,login,role,full_name,store_id,contact_email`, {
       method: 'GET',
       headers: serviceHeaders(serviceKey),
     }),
@@ -183,6 +184,7 @@ async function listAccounts(fetchImpl: FetchImpl, baseUrl: string, serviceKey: s
       role: profile && typeof profile.role === 'string' ? profile.role : 'pending',
       store_id: storeId,
       store_name: storeId ? storeNames.get(storeId) || '' : '',
+      contact_email: profile && typeof profile.contact_email === 'string' ? profile.contact_email : '',
       created_at: typeof user?.created_at === 'string' ? user.created_at : '',
       last_sign_in_at: typeof user?.last_sign_in_at === 'string' ? user.last_sign_in_at : null,
       email_confirmed: Boolean(user?.email_confirmed_at),
@@ -260,6 +262,9 @@ export function createAdminUsersHandler(deps: AdminDeps) {
       })
       if (!updated.ok) return json(400, { error: updated.errMsg || 'reset_password_failed' })
 
+      // Выдали новый пароль — заявка «сбросьте мне пароль» больше не нужна.
+      await resolveResetRequests(fetchImpl, baseUrl, env.serviceKey, found)
+
       return json(200, {
         ok: true,
         user_id: found,
@@ -285,8 +290,69 @@ export function createAdminUsersHandler(deps: AdminDeps) {
       return json(200, { ok: true, exists: !!id, user_id: id || null, email: targetEmail })
     }
 
+    // 4. Заявки «Забыли пароль?» из окна входа (у кого нет настоящей почты).
+    if (action === 'pending_requests') {
+      const res = await sbFetch(
+        fetchImpl,
+        `${baseUrl}/rest/v1/password_reset_requests?select=id,login,user_id,contact_email,channel,note,status,created_at&status=eq.open&order=created_at.desc&limit=50`,
+        { method: 'GET', headers: serviceHeaders(env.serviceKey) },
+      )
+      const requests = Array.isArray(res.data) ? res.data : []
+      return json(200, { ok: true, requests })
+    }
+
+    // 5. Привязать настоящую почту к аккаунту — после этого «Забыли пароль?»
+    // в окне входа будет присылать ссылку, а не заявку владельцу.
+    // Меняем ТОЛЬКО profiles.contact_email: email в Auth трогать нельзя,
+    // к нему привязан вход по логину (<логин>@bozortj.local).
+    if (action === 'set_contact_email') {
+      const email = typeof body.contact_email === 'string' ? body.contact_email.trim().toLowerCase() : ''
+      if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return json(400, { error: 'invalid_email' })
+
+      const login = typeof body.login === 'string' ? body.login.trim() : ''
+      const rawUserId = typeof body.user_id === 'string' ? body.user_id.trim() : ''
+      const targetEmail = /^[0-9a-f-]{36}$/i.test(rawUserId)
+        ? ''
+        : await resolveTargetEmail(fetchImpl, baseUrl, env.serviceKey, login, '')
+      const userId = /^[0-9a-f-]{36}$/i.test(rawUserId)
+        ? rawUserId
+        : await findUserIdByEmail(fetchImpl, baseUrl, env.serviceKey, targetEmail)
+      if (!userId) return json(404, { error: 'login_not_found' })
+
+      const patched = await sbFetch(
+        fetchImpl,
+        `${baseUrl}/rest/v1/profiles?user_id=eq.${encodeURIComponent(userId)}`,
+        {
+          method: 'PATCH',
+          headers: serviceHeaders(env.serviceKey, { Prefer: 'return=representation' }),
+          body: JSON.stringify({ contact_email: email || null }),
+        },
+      )
+      if (!patched.ok) return json(400, { error: patched.errMsg || 'contact_email_failed' })
+      return json(200, { ok: true, user_id: userId, contact_email: email })
+    }
+
     return json(400, { error: 'unsupported_action' })
   }
+}
+
+/** Закрывает открытые заявки на сброс: пароль уже выдан. */
+async function resolveResetRequests(
+  fetchImpl: FetchImpl,
+  baseUrl: string,
+  serviceKey: string,
+  userId: string,
+): Promise<void> {
+  if (!userId) return
+  await sbFetch(
+    fetchImpl,
+    `${baseUrl}/rest/v1/password_reset_requests?status=eq.open&user_id=eq.${encodeURIComponent(userId)}`,
+    {
+      method: 'PATCH',
+      headers: serviceHeaders(serviceKey, { Prefer: 'return=minimal' }),
+      body: JSON.stringify({ status: 'resolved', resolved_at: new Date().toISOString() }),
+    },
+  )
 }
 
 /** Ищет auth-пользователя по email через Admin API (постранично, как в SmartMaktab). */
