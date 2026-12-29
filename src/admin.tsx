@@ -5,6 +5,9 @@ import LocationSheet from './components/location-sheet'
 import { formatAddress, type AddressValue } from './lib/locations'
 import type { BranchInput, StockMove } from './store'
 import * as store from './store'
+import { checkReceipt, providerLabel, receiptAutoCheck } from './lib/receipt'
+
+const prettyCardNumber = store.prettyCardNumber
 
 export const ACCESS_LABELS: Record<Store['access'], string> = {
   active: 'Доступ активен',
@@ -164,6 +167,7 @@ export default function Admin(props: AdminProps) {
             <span>🔍</span>
             <input placeholder="Поиск по товарам и заказам…" value={globalQuery} onChange={(e) => setGlobalQuery(e.target.value)} />
           </div>
+          <NotificationsBell />
           <button className="btn-view-shop" onClick={props.onViewShop}>👁 Посмотреть магазин</button>
           {page === 'products' && (
             <button className="btn-add" onClick={() => { setEditing(null); setShowForm(true) }}>＋ Добавить товар</button>
@@ -1254,6 +1258,78 @@ function StockPage(p: {
   )
 }
 
+
+/* ---------------- Уведомления (этап 6) ---------------- */
+
+const NOTIFY_ICONS: Record<string, string> = {
+  payment_approved: '✅',
+  payment_rejected: '❌',
+  payment_underpaid: '💸',
+  payment_new: '🧾',
+  plan_expiring: '⏳',
+  info: '🔔',
+}
+
+/** Звоночек в шапке: что ответил Парвиз по чекам и когда кончается тариф. */
+export function NotificationsBell() {
+  const [open, setOpen] = useState(false)
+  const [items, setItems] = useState<store.AppNotification[]>([])
+  const [unread, setUnread] = useState(0)
+
+  const reload = useCallback(() => {
+    store.loadMyNotifications(30).then((list) => {
+      setItems(list)
+      setUnread(list.filter((n) => !n.read).length)
+    })
+  }, [])
+
+  useEffect(() => {
+    reload()
+    store.loadUnreadNotifications().then(setUnread)
+    // Ответ по чеку приходит не сразу — обновляем раз в минуту, пока вкладка открыта.
+    const t = setInterval(() => { reload() }, 60000)
+    return () => clearInterval(t)
+  }, [reload])
+
+  async function readAll() {
+    await store.markNotificationsRead()
+    setItems((prev) => prev.map((n) => ({ ...n, read: true })))
+    setUnread(0)
+  }
+
+  return (
+    <div className="bell-wrap">
+      <button className={`bell-btn ${unread > 0 ? 'has' : ''}`} onClick={() => { setOpen(!open); if (!open) reload() }} title="Уведомления">
+        🔔{unread > 0 && <span className="bell-cnt">{unread}</span>}
+      </button>
+      {open && (
+        <div className="bell-drop">
+          <div className="bell-head">
+            <b>Уведомления</b>
+            {unread > 0 && <button className="link-mini" onClick={readAll}>Прочитать все</button>}
+          </div>
+          {items.length === 0 ? (
+            <div className="empty-hint">Пока тихо. Здесь появятся ответы по чекам и напоминания об оплате.</div>
+          ) : (
+            <div className="bell-list">
+              {items.slice(0, 20).map((n) => (
+                <div className={`bell-item ${n.read ? '' : 'unread'}`} key={n.id}>
+                  <span className="bi-ic">{NOTIFY_ICONS[n.kind] || '🔔'}</span>
+                  <div>
+                    <b>{n.title}</b>
+                    {n.body && <small>{n.body}</small>}
+                    <em>{n.createdAt}</em>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
 /* ---------------- Мой тариф ---------------- */
 
 function PlanPage(p: { store: Store; headStore: Store; notify: (m: string) => void }) {
@@ -1261,30 +1337,52 @@ function PlanPage(p: { store: Store; headStore: Store; notify: (m: string) => vo
   const head = p.headStore
   const [plans, setPlans] = useState<store.PlanRow[]>([])
   const [payments, setPayments] = useState<store.SellerPayment[]>([])
+  const [cards, setCards] = useState<store.PaymentCard[]>([])
+  const [subs, setSubs] = useState<store.Subscription[]>([])
   const [payPlan, setPayPlan] = useState<store.PlanRow | null>(null)
-  const [receipt, setReceipt] = useState({ url: '', text: '', note: '' })
+  const [receipt, setReceipt] = useState({ url: '', text: '', note: '', cardId: 0 })
   const [busy, setBusy] = useState(false)
 
   const reload = useCallback(() => {
     store.loadPlans().then(setPlans)
     store.loadMySellerPayments(head.id).then(setPayments)
+    store.loadMySubscriptions(head.id).then(setSubs)
+    store.loadPaymentCards().then((list) => setCards(list.filter((c) => c.active)))
   }, [head.id])
 
   useEffect(() => { reload() }, [reload])
+
+  // Автопроверка: то же, что увидит Парвиз в очереди чеков.
+  const check = payPlan && receipt.text.trim() ? checkReceipt(receipt.text, payPlan.price) : null
 
   async function sendReceipt() {
     if (!payPlan) return
     setBusy(true)
     const r = await store.submitSellerPayment({
-      storeId: head.id, planCode: payPlan.code, amount: payPlan.price, days: payPlan.days,
-      receiptUrl: receipt.url.trim(), receiptText: receipt.text.trim(), note: receipt.note.trim(),
+      storeId: head.id,
+      planCode: payPlan.code,
+      receiptUrl: receipt.url.trim(),
+      receiptText: receipt.text.trim(),
+      note: receipt.note.trim(),
+      cardId: receipt.cardId || null,
+      autoCheck: check ? receiptAutoCheck(check) : {},
     })
     setBusy(false)
     if (!r.ok) { p.notify('⚠️ ' + (r.error || 'Не удалось отправить чек')); return }
     p.notify('🧾 Чек отправлен — Парвиз проверит и включит доступ')
     setPayPlan(null)
-    setReceipt({ url: '', text: '', note: '' })
+    setReceipt({ url: '', text: '', note: '', cardId: 0 })
     reload()
+  }
+
+  function copyCard(card: store.PaymentCard) {
+    const value = card.cardNumber || card.phone
+    try {
+      navigator.clipboard?.writeText(value)
+      p.notify('📋 Скопировано: ' + value)
+    } catch {
+      p.notify('Номер: ' + value)
+    }
   }
 
   const daysLeft = (() => {
@@ -1297,6 +1395,7 @@ function PlanPage(p: { store: Store; headStore: Store; notify: (m: string) => vo
   })()
 
   const current = plans.find((x) => x.code === head.plan)
+  const pending = payments.filter((x) => x.status === 'pending').length
 
   return (
     <>
@@ -1314,11 +1413,16 @@ function PlanPage(p: { store: Store; headStore: Store; notify: (m: string) => vo
               : <span>дата окончания не указана</span>}
           </div>
         </div>
+        {daysLeft != null && daysLeft <= 5 && (
+          <div className="note-box warn">
+            ⏳ {daysLeft >= 0 ? `Осталось ${daysLeft} дн.` : 'Срок оплаты истёк.'} Продлите тариф — иначе магазин закроется и товары исчезнут из каталога.
+          </div>
+        )}
       </div>
 
       <div className="panel">
         <h3>Тарифы платформы</h3>
-        <div className="panel-sub">Цены и условия задаёт Парвиз — здесь всегда актуальные.</div>
+        <div className="panel-sub">Цены и условия задаёт Парвиз — здесь всегда актуальные. Оплата — переводом, чек проверяет Парвиз.</div>
         <div className="tariff-row">
           {plans.map((t) => (
             <div className={`tariff-card ${head.plan === t.code ? 'on' : ''}`} key={t.code}>
@@ -1331,7 +1435,7 @@ function PlanPage(p: { store: Store; headStore: Store; notify: (m: string) => vo
                   {t.features.map((f) => <li key={f}>{f}</li>)}
                 </ul>
               )}
-              <button className="btn-view-shop" onClick={() => { setPayPlan(t); setReceipt({ url: '', text: '', note: '' }) }}>
+              <button className="btn-view-shop" onClick={() => { setPayPlan(t); setReceipt({ url: '', text: '', note: '', cardId: cards[0]?.id || 0 }) }}>
                 {head.plan === t.code ? 'Продлить' : `Перейти на «${t.name}»`}
               </button>
             </div>
@@ -1341,22 +1445,49 @@ function PlanPage(p: { store: Store; headStore: Store; notify: (m: string) => vo
       </div>
 
       <div className="panel">
-        <h3>🧾 Мои чеки за тариф</h3>
-        <div className="panel-sub">Отправил чек — Парвиз подтверждает его в админке, доступ продлевается автоматически.</div>
+        <h3>🧾 Мои чеки за тариф {pending > 0 && <span className="cnt">{pending}</span>}</h3>
+        <div className="panel-sub">Отправил чек — Парвиз подтверждает его в админке, доступ продлевается автоматически, а ответ приходит уведомлением.</div>
         {payments.length === 0 ? (
           <div className="empty-hint">Чеков пока нет. Нажми «Продлить» у нужного тарифа и пришли чек банка.</div>
         ) : (
           <div className="my-payments">
             {payments.map((x) => (
               <div className="my-pay-row" key={x.id}>
-                <span className={`pill ${x.status === 'approved' ? 'paid' : x.status === 'rejected' ? 'cancelled' : 'new'}`}>
-                  {x.status === 'approved' ? '✓ Подтверждён' : x.status === 'rejected' ? '❌ Отклонён' : '⏳ На проверке'}
+                <span className={`pill ${x.status === 'approved' ? 'paid' : x.status === 'rejected' ? 'cancelled' : x.status === 'underpaid' ? 'new' : 'new'}`}>
+                  {x.status === 'approved' ? '✓ Подтверждён' : x.status === 'rejected' ? '❌ Отклонён' : x.status === 'underpaid' ? '💸 Недоплата' : '⏳ На проверке'}
                 </span>
                 <div className="my-pay-main">
                   <b>{plans.find((pl) => pl.code === x.planCode)?.name || x.planCode} · {fmt(x.amount)} с.</b>
-                  <small>{x.createdAt}{x.reviewNote ? ` · ${x.reviewNote}` : ''}</small>
+                  <small>
+                    {x.createdAt}
+                    {x.autoAmount != null && ` · в чеке ${fmt(x.autoAmount)} с.`}
+                    {x.reviewNote ? ` · ${x.reviewNote}` : ''}
+                  </small>
                 </div>
                 {x.receiptUrl && <a className="receipt-link" href={x.receiptUrl} target="_blank" rel="noreferrer">чек</a>}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="panel">
+        <h3>📚 История подписок</h3>
+        <div className="panel-sub">Что оплачено, на какой срок и до какой даты действует доступ.</div>
+        {subs.length === 0 ? (
+          <div className="empty-hint">Пока пусто — первая подписка появится после подтверждения первого чека.</div>
+        ) : (
+          <div className="subs-list">
+            {subs.map((s) => (
+              <div className="sub-row" key={s.id}>
+                <span className="sub-ic">{s.source === 'manual' ? '🪪' : '🧾'}</span>
+                <div className="sub-main">
+                  <b>{s.planName || s.planCode} · {fmt(s.amount)} с. / {s.days} дн.</b>
+                  <small>
+                    {s.startsOn} → {s.endsOn} · {s.source === 'manual' ? 'выдал Парвиз' : s.source === 'receipt' ? 'по чеку' : s.source}
+                  </small>
+                </div>
+                <span className="pill paid">{s.endsOn}</span>
               </div>
             ))}
           </div>
@@ -1373,18 +1504,76 @@ function PlanPage(p: { store: Store; headStore: Store; notify: (m: string) => vo
               </div>
               <button className="x-btn" onClick={() => setPayPlan(null)}>✕</button>
             </div>
-            <div className="note-box">
-              💳 Переведи <b>{fmt(payPlan.price)} с.</b> на карту платформы и вставь ссылку на чек
-              (или текст перевода). Парвиз подтвердит оплату — доступ включится.
+
+            <div className="pay-step">
+              <span>1</span>
+              <div>
+                <b>Переведи {payPlan.price === 0 ? '0' : fmt(payPlan.price)} с.</b>
+                <small>на реквизиты платформы — выбери удобные</small>
+              </div>
             </div>
+            {cards.length === 0 ? (
+              <div className="note-box warn">
+                💳 Реквизиты ещё не заполнены. Спросите у Парвиза номер карты — и пришлите чек ниже.
+              </div>
+            ) : (
+              <div className="pay-cards">
+                {cards.map((c) => (
+                  <button
+                    key={c.id}
+                    className={`pay-card ${receipt.cardId === c.id ? 'on' : ''}`}
+                    onClick={() => setReceipt({ ...receipt, cardId: c.id })}
+                  >
+                    <span className="pc-ic">💳</span>
+                    <span className="pc-main">
+                      <b>{c.title}</b>
+                      <small>{c.cardNumber ? prettyCardNumber(c.cardNumber) : c.phone}{c.holder ? ` · ${c.holder}` : ''}</small>
+                      {c.note && <small className="pc-note">{c.note}</small>}
+                    </span>
+                    <span
+                      className="pc-copy"
+                      onClick={(e) => { e.stopPropagation(); copyCard(c) }}
+                      title="Скопировать номер"
+                    >📋</span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div className="pay-step">
+              <span>2</span>
+              <div>
+                <b>Пришли чек</b>
+                <small>ссылкой на файл или просто текстом перевода</small>
+              </div>
+            </div>
+
             <div className="field">
               <label>Ссылка на чек</label>
               <input value={receipt.url} onChange={(e) => setReceipt({ ...receipt, url: e.target.value })} placeholder="https://…" />
             </div>
             <div className="field">
               <label>Текст перевода (если ссылки нет)</label>
-              <textarea rows={3} value={receipt.text} onChange={(e) => setReceipt({ ...receipt, text: e.target.value })} placeholder="Перевод 149 с. на карту 1234 **** 5678, 29.12.2026" />
+              <textarea rows={3} value={receipt.text} onChange={(e) => setReceipt({ ...receipt, text: e.target.value })} placeholder="Перевод 149 с. на карту 5100 **** 4567, 29.12.2026, статус: успешный" />
             </div>
+
+            {check && (
+              <div className={`receipt-check ${check.verdict === 'ok' ? 'ok' : check.verdict === 'underpaid' ? 'bad' : 'warn'}`}>
+                <b>{check.summary}</b>
+                <div className="rc-meta">
+                  {check.statusConfirmed ? '✓ операция успешна' : 'операция не подтверждена'}
+                  {check.date ? ` · ${check.date}` : ''}
+                  {check.cardLast4 ? ` · карта **** ${check.cardLast4}` : ''}
+                  {check.provider ? ` · ${providerLabel(check.provider)}` : ''}
+                </div>
+                {check.warnings.length > 0 && (
+                  <ul className="rc-warn">
+                    {check.warnings.map((w) => <li key={w}>{w}</li>)}
+                  </ul>
+                )}
+              </div>
+            )}
+
             <div className="field">
               <label>Комментарий</label>
               <input value={receipt.note} onChange={(e) => setReceipt({ ...receipt, note: e.target.value })} placeholder="оплатил с карты Дилноза" />

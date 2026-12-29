@@ -1057,7 +1057,7 @@ export interface SellerPayment {
   planName: string
   amount: number
   days: number
-  status: 'pending' | 'approved' | 'rejected'
+  status: 'pending' | 'approved' | 'underpaid' | 'rejected'
   receiptUrl: string
   receiptText: string
   note: string
@@ -1065,6 +1065,12 @@ export interface SellerPayment {
   createdAt: string
   paidUntil: string
   access: string
+  /** Что нашла автопроверка чека. */
+  autoAmount: number | null
+  autoStatus: string
+  autoCheck: Record<string, unknown>
+  cardId: number | null
+  subscriptionId: number | null
 }
 
 export async function loadSellerPayments(status = 'all'): Promise<SellerPayment[]> {
@@ -1086,6 +1092,11 @@ export async function loadSellerPayments(status = 'all'): Promise<SellerPayment[
     createdAt: toDateTimeHuman(row.created_at as string),
     paidUntil: toDateDMYHuman(row.paid_until),
     access: String(row.access_status ?? ''),
+    autoAmount: row.auto_amount == null ? null : Number(row.auto_amount),
+    autoStatus: String(row.auto_status ?? ''),
+    autoCheck: (row.auto_check && typeof row.auto_check === 'object' ? row.auto_check : {}) as Record<string, unknown>,
+    cardId: row.card_id == null ? null : Number(row.card_id),
+    subscriptionId: row.subscription_id == null ? null : Number(row.subscription_id),
   }))
 }
 
@@ -1093,48 +1104,138 @@ function toDateDMYHuman(value: unknown): string {
   return value ? fromDateDMY(value) || '—' : '—'
 }
 
-/** Подтвердить (продлевает paid_until) или отклонить чек продавца. */
+/**
+ * Решение по чеку продавца:
+ *   approve  — подтвердить, доступ продлевается на срок тарифа;
+ *   underpay — недоплата (в комментарии — сколько доплатить);
+ *   reject   — отклонить с причиной;
+ *   wait     — вернуть на проверку.
+ */
 export async function adminReviewSellerPayment(
   id: number,
-  action: 'approve' | 'reject' | 'wait',
+  action: 'approve' | 'underpay' | 'reject' | 'wait',
   note = '',
-): Promise<{ ok: boolean; error?: string; paidUntil?: string }> {
+  due?: number,
+): Promise<{ ok: boolean; error?: string; paidUntil?: string; subscriptionId?: number }> {
   if (!(LIVE && supabase)) return { ok: true }
-  const r = await rpc<{ ok?: boolean; error?: string; paid_until?: string }>('admin_review_seller_payment', {
+  const r = await rpc<{ ok?: boolean; error?: string; paid_until?: string; subscription_id?: number }>('admin_review_seller_payment', {
     p_payment_id: id,
     p_action: action,
     p_note: note,
+    p_due: due ?? null,
   })
-  if (r?.ok) return { ok: true, paidUntil: r.paid_until }
+  if (r?.ok) return { ok: true, paidUntil: r.paid_until, subscriptionId: r.subscription_id }
+  if (r?.error === 'already_reviewed') return { ok: false, error: 'Этот чек уже обработан — обновите список.' }
   return { ok: false, error: r?.error || 'review_failed' }
 }
 
-/** Продавец присылает чек за тариф → попадает в очередь «Оплаты продавцов». */
+/* ---------- Этап 6: платежи и подписки ---------- */
+
+/** Куда платить: карта / кошелёк / телефон (правит Парвиз). */
+export interface PaymentCard {
+  id: number
+  title: string
+  bank: string
+  cardNumber: string
+  holder: string
+  phone: string
+  note: string
+  active: boolean
+  sort: number
+}
+
+const DEMO_CARDS: PaymentCard[] = [
+  {
+    id: 1,
+    title: 'Карта Душанбе Сити',
+    bank: 'Душанбе Сити',
+    cardNumber: '5100224041234567',
+    holder: 'ПАРВИЗ Б.',
+    phone: '',
+    note: 'Перевод по номеру карты, комиссия банка за счёт отправителя',
+    active: true,
+    sort: 0,
+  },
+]
+
+export async function loadPaymentCards(): Promise<PaymentCard[]> {
+  if (!(LIVE && supabase)) return DEMO_CARDS
+  const rows = await select<Record<string, unknown>>('payment_cards', '*')
+  rows.sort((a, b) => Number(a.sort ?? 0) - Number(b.sort ?? 0) || Number(a.id ?? 0) - Number(b.id ?? 0))
+  return mapRows(rows, (row) => ({
+    id: Number(row.id ?? 0),
+    title: String(row.title ?? ''),
+    bank: String(row.bank ?? ''),
+    cardNumber: String(row.card_number ?? ''),
+    holder: String(row.holder ?? ''),
+    phone: String(row.phone ?? ''),
+    note: String(row.note ?? ''),
+    active: row.active === undefined ? true : Boolean(row.active),
+    sort: Number(row.sort ?? 0),
+  }))
+}
+
+export async function adminSavePaymentCard(card: Partial<PaymentCard> & { title: string }): Promise<{ ok: boolean; error?: string; id?: number }> {
+  if (!(LIVE && supabase)) return { ok: true }
+  const r = await rpc<{ ok?: boolean; error?: string; id?: number }>('admin_save_payment_card', {
+    p_id: card.id ?? null,
+    p_title: card.title,
+    p_bank: card.bank || '',
+    p_card_number: card.cardNumber || '',
+    p_holder: card.holder || '',
+    p_phone: card.phone || '',
+    p_note: card.note || '',
+    p_active: card.active ?? true,
+    p_sort: card.sort ?? 0,
+  })
+  if (r?.ok) return { ok: true, id: r.id }
+  if (r?.error === 'empty_requisites') return { ok: false, error: 'Нужен номер карты или телефон кошелька.' }
+  return { ok: false, error: 'Не удалось сохранить реквизиты.' }
+}
+
+export async function adminDeletePaymentCard(id: number): Promise<{ ok: boolean; error?: string }> {
+  if (!(LIVE && supabase)) return { ok: true }
+  const r = await rpc<{ ok?: boolean }>('admin_delete_payment_card', { p_id: id })
+  return r?.ok ? { ok: true } : { ok: false, error: 'Не удалось удалить реквизиты.' }
+}
+
+/** Превращаем номер карты в «5100 2240 4123 4567» для показа и copy. */
+export function prettyCardNumber(raw: string): string {
+  const digits = String(raw || '').replace(/\s+/g, '')
+  return digits.replace(/(\d{4})(?=\d)/g, '$1 ')
+}
+
+/**
+ * Продавец присылает чек за тариф. Сумма и срок берутся из тарифа на сервере,
+ * поэтому «подкрутить» цену в браузере нельзя.
+ */
 export async function submitSellerPayment(input: {
   storeId: number
   planCode: string
-  amount: number
-  days: number
   receiptUrl?: string
   receiptText?: string
   note?: string
-}): Promise<{ ok: boolean; error?: string }> {
-  if (!(LIVE && supabase)) return { ok: true }
-  const { error } = await supabase.from('seller_payments').insert({
-    store_id: input.storeId,
-    plan_code: input.planCode,
-    amount: Math.max(0, input.amount),
-    days: Math.max(1, input.days),
-    receipt_url: input.receiptUrl || '',
-    receipt_text: input.receiptText || '',
-    note: input.note || '',
-    status: 'pending',
+  cardId?: number | null
+  autoCheck?: Record<string, unknown>
+}): Promise<{ ok: boolean; error?: string; id?: number }> {
+  if (!(LIVE && supabase)) return { ok: true, id: 0 }
+  const r = await rpc<{ ok?: boolean; error?: string; id?: number }>('seller_submit_payment', {
+    p_store_id: input.storeId,
+    p_plan_code: input.planCode,
+    p_receipt_url: input.receiptUrl || '',
+    p_receipt_text: input.receiptText || '',
+    p_note: input.note || '',
+    p_card_id: input.cardId ?? null,
+    p_auto_check: input.autoCheck ?? {},
   })
-  if (error) {
-    console.warn('insert error', 'seller_payments', error)
-    return { ok: false, error: 'Не удалось отправить чек. Попробуй ещё раз.' }
+  if (r?.ok) return { ok: true, id: r.id }
+  const map: Record<string, string> = {
+    receipt_required: 'Пришли ссылку на чек или текст перевода.',
+    duplicate_receipt: 'Такой чек уже отправлен — ждём ответа Парвиза.',
+    plan_not_found: 'Такого тарифа нет — обновите страницу.',
+    forbidden: 'Нет доступа к этому магазину.',
   }
-  return { ok: true }
+  return { ok: false, error: map[r?.error || ''] || 'Не удалось отправить чек. Попробуйте ещё раз.' }
 }
 
 /** Мои чеки за тариф (история для продавца). */
@@ -1157,7 +1258,79 @@ export async function loadMySellerPayments(storeId: number): Promise<SellerPayme
     createdAt: toDateTimeHuman(row.created_at as string),
     paidUntil: '',
     access: '',
+    autoAmount: row.auto_amount == null ? null : Number(row.auto_amount),
+    autoStatus: String(row.auto_status ?? ''),
+    autoCheck: (row.auto_check && typeof row.auto_check === 'object' ? row.auto_check : {}) as Record<string, unknown>,
+    cardId: row.card_id == null ? null : Number(row.card_id),
+    subscriptionId: row.subscription_id == null ? null : Number(row.subscription_id),
   }))
+}
+
+/** История подписок магазина: что купили, когда, до какой даты. */
+export interface Subscription {
+  id: number
+  planCode: string
+  planName: string
+  amount: number
+  days: number
+  startsOn: string
+  endsOn: string
+  source: 'receipt' | 'manual' | 'trial' | 'system' | string
+  createdAt: string
+}
+
+export async function loadMySubscriptions(storeId: number): Promise<Subscription[]> {
+  if (!(LIVE && supabase)) return []
+  const rows = await rpc<unknown>('my_subscriptions', { p_store_id: storeId })
+  return mapRows(rows, (row) => ({
+    id: Number(row.id ?? 0),
+    planCode: String(row.plan_code ?? ''),
+    planName: String(row.plan_name ?? ''),
+    amount: Number(row.amount ?? 0),
+    days: Number(row.days ?? 0),
+    startsOn: toDateDMYHuman(row.starts_on),
+    endsOn: toDateDMYHuman(row.ends_on),
+    source: String(row.source ?? 'manual'),
+    createdAt: toDateTimeHuman(row.created_at as string),
+  }))
+}
+
+/** Уведомление продавцу: подтвердили чек, отклонили, недоплата, тариф кончается. */
+export interface AppNotification {
+  id: number
+  kind: string
+  title: string
+  body: string
+  storeId: number | null
+  read: boolean
+  createdAt: string
+}
+
+export async function loadMyNotifications(limit = 30): Promise<AppNotification[]> {
+  if (!(LIVE && supabase)) return []
+  const rows = await rpc<unknown>('my_notifications', { p_limit: limit })
+  return mapRows(rows, (row) => ({
+    id: Number(row.id ?? 0),
+    kind: String(row.kind ?? 'info'),
+    title: String(row.title ?? ''),
+    body: String(row.body ?? ''),
+    storeId: row.store_id == null ? null : Number(row.store_id),
+    read: Boolean(row.read_at),
+    createdAt: toDateTimeHuman(row.created_at as string),
+  }))
+}
+
+export async function loadUnreadNotifications(): Promise<number> {
+  if (!(LIVE && supabase)) return 0
+  const n = await rpc<number>('my_unread_notifications')
+  return Number(n ?? 0)
+}
+
+/** Отметить уведомления прочитанными: конкретные или все. */
+export async function markNotificationsRead(ids?: number[]): Promise<number> {
+  if (!(LIVE && supabase)) return 0
+  const n = await rpc<number>('mark_notifications_read', { p_ids: ids && ids.length ? ids : null })
+  return Number(n ?? 0)
 }
 
 /** Ручная выдача доступа: магазин → тариф → до какой даты. */

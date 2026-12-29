@@ -5,7 +5,7 @@ const corsHeaders = {
 };
 
 // Распарсиваем текст чека банковского перевода (русский/таджикский).
-function parseReceiptText(raw: string, fallbackProvider = 'dcity') {
+export function parseReceiptText(raw: string, fallbackProvider = 'dcity') {
   const clean = String(raw || '').replace(/\r/g, ' ').replace(/\s+/g, ' ').trim();
 
   const labeledAmt = clean.match(

@@ -50,6 +50,8 @@ import {
   resetPagePath,
 } from '../supabase/functions/password-reset/core.ts'
 import { normalizeLogin as clientNormalize, loginToEmail, displayLogin, authErrorMessage } from '../src/lib/login.ts'
+import { checkReceipt, findCardLast4, findReceiptDate, providerLabel, receiptAutoCheck, } from '../src/lib/receipt.ts'
+import { parseReceiptText as coreParseReceipt } from '../supabase/functions/verify-payment-receipt/core.ts'
 
 const SUPABASE_URL = 'https://fake.supabase.co'
 const SERVICE_KEY = 'service-role-key'
@@ -1150,7 +1152,7 @@ console.log('\n14. Этап 5 — тарифы, оплаты продавцов,
   check('store: удаление категории объясняет причину', /category_in_use/.test(storeSrc) && /В категории \$\{r\.products\} товаров/.test(storeSrc))
   check('store: свои категории магазина', /loadMyStoreCategories\(storeId: number\)/.test(storeSrc) && /saveStoreCategory/.test(storeSrc) && /deleteStoreCategory/.test(storeSrc))
   check('store: скрытие платформенной категории', /hidePlatformCategory[\s\S]{0,300}'seller_hide_category'/.test(storeSrc))
-  check('store: продавец отправляет чек за тариф', /submitSellerPayment[\s\S]{0,600}from\('seller_payments'\)\.insert/.test(storeSrc))
+  check('store: продавец отправляет чек за тариф', /submitSellerPayment[\s\S]{0,900}'seller_submit_payment'/.test(storeSrc))
   check('store: продавец видит свои чеки', /loadMySellerPayments/.test(storeSrc) && /eq\('store_id', storeId\)/.test(storeSrc))
   check('маппер: дата ДД.ММ.ГГГГ → ГГГГ-ММ-ДД', fromDateDMY('31.03.2027') === '2027-03-31' && fromDateDMY('2027-03-31') === '2027-03-31' && fromDateDMY('—') === null)
 
@@ -1191,6 +1193,102 @@ console.log('\n14. Этап 5 — тарифы, оплаты продавцов,
   check('стили: ссылка на чек', /\.receipt-link/.test(css14) && /\.receipt-pre/.test(css14))
   check('стили: тёмная тема для админки', (css14.match(/:root\[data-theme="dark"\] \.(plan-edit-card|cat-group|stat-mini-row)/g) || []).length >= 3)
   check('стили: мои чеки за тариф', /\.my-pay-row/.test(css14))
+}
+
+// ============ 15. Этап 6: платежи и подписки ============
+
+console.log('\n15. Этап 6 — реквизиты, автопроверка чека, история подписок, уведомления')
+{
+  // 15.1 Миграция 020.
+  const m020 = readFileSync(new URL('../supabase/migrations/020_payments_subscriptions.sql', import.meta.url), 'utf8')
+  check('020: реквизиты для оплаты', /create table if not exists public\.payment_cards/i.test(m020) && /card_number text/.test(m020) && /phone text/.test(m020))
+  check('020: продавец видит только активные реквизиты', /payment_cards read[\s\S]{0,200}or active = true/.test(m020))
+  check('020: история подписок', /create table if not exists public\.store_subscriptions/i.test(m020) && /ends_on date not null/.test(m020) && /source text/.test(m020))
+  check('020: история подписок закрыта своей сетью', /store_subscriptions read[\s\S]{0,220}in_my_chain\(store_id\)/.test(m020))
+  check('020: старые подтверждённые оплаты попали в историю', /insert into public\.store_subscriptions[\s\S]{0,900}where sp\.status = 'approved'/.test(m020))
+  check('020: уведомления продавцу', /create table if not exists public\.notifications/i.test(m020) && /notifications read[\s\S]{0,200}user_id = auth\.uid\(\)/.test(m020))
+  check('020: уведомление получает вся сеть магазина', /push_store_notification[\s\S]{0,1400}s\.parent_id = v_head/.test(m020))
+  check('020: уведомление владельцу платформы', /push_admin_notification[\s\S]{0,600}role = 'super_admin'/.test(m020))
+  check('020: автопроверка чека полями', /add column if not exists auto_check jsonb/.test(m020) && /auto_amount numeric/.test(m020) && /receipt_hash text/.test(m020))
+  check('020: продавец присылает чек через RPC', /create or replace function public\.seller_submit_payment/i.test(m020) && /v_plan\.price/.test(m020))
+  check('020: сумма и срок берутся из тарифа, а не из браузера', /insert into public\.seller_payments[\s\S]{0,400}coalesce\(v_plan\.price, 0\)/.test(m020))
+  check('020: один чек дважды не принимается', /duplicate_receipt/.test(m020) && /receipt_hash = v_hash/.test(m020))
+  check('020: чек обязателен', /receipt_required/.test(m020))
+  check('020: недоплата как отдельное решение', /p_action = 'underpay'/.test(m020) && /status = 'underpaid'/.test(m020))
+  check('020: подтверждение пишет подписку', /admin_review_seller_payment[\s\S]{0,4000}insert into public\.store_subscriptions/.test(m020))
+  check('020: ручная выдача тоже в истории и с уведомлением', /admin_grant_access[\s\S]{0,2400}'manual'/.test(m020) && /Доступ выдан/.test(m020))
+  check('020: очередь чеков показывает автопроверку', /admin_seller_payments[\s\S]{0,900}auto_amount numeric/.test(m020))
+  check('020: история подписок магазина', /create or replace function public\.my_subscriptions/i.test(m020))
+  check('020: реквизиты правятся из админки', /admin_save_payment_card/i.test(m020) && /empty_requisites/.test(m020) && /admin_delete_payment_card/.test(m020))
+  check('020: напоминание об окончании тарифа', /run_plan_expiring_notices/.test(m020) && /plan_expiring/.test(m020))
+  check('020: напоминание по расписанию pg_cron', /cron\.schedule\('bozortj_plan_expiring'/.test(m020))
+  check('020: одно напоминание в сутки', /n\.created_at::date = current_date/.test(m020))
+
+  // 15.2 Автопроверка чека (общий парсер с Edge Function).
+  const ok = checkReceipt('Душанбе Сити. Перевод 149 сомони. Статус: успешный. Карта **** 5678. 29.12.2026', 149)
+  check('чек: сумма совпала с тарифом', ok.verdict === 'ok' && ok.amount === 149 && ok.diff === 0)
+  check('чек: видно успешность операции', ok.statusConfirmed === true)
+  check('чек: дата операции', ok.date === '29.12.2026' && findReceiptDate('2026-12-29') === '29.12.2026')
+  check('чек: последние 4 цифры карты', ok.cardLast4 === '5678' && findCardLast4('карта 4400 1234 5678 9012') === '9012')
+  check('чек: банк распознан', ok.provider === 'dcity' && providerLabel('alif') === 'Алиф')
+  const under = checkReceipt('Алиф: операция выполнена, сумма 100 с., 28.12.2026', 149)
+  check('чек: недоплата посчитана', under.verdict === 'underpaid' && under.diff === -49 && under.warnings.length === 1)
+  const over = checkReceipt('Амонатбонк. Перевод 200 сомони. Операция выполнена', 149)
+  check('чек: переплата отмечена', over.verdict === 'overpaid' && over.diff === 51)
+  const unknown = checkReceipt('перевод прошёл, спасибо', 149)
+  check('чек: без суммы — предупреждение', unknown.verdict === 'unknown' && unknown.amount === null && unknown.warnings.length >= 1)
+  const auto = receiptAutoCheck(ok)
+  check('чек: payload для очереди админа', auto.amount === 149 && auto.verdict === 'ok' && auto.status === 'успешно' && auto.card_last4 === '5678')
+
+  // Парсер в Edge Function и в панели не разъехались.
+  globalThis.Deno = { serve: () => {}, env: { get: () => '' } }
+  const edge = await import('../supabase/functions/verify-payment-receipt/index.ts')
+  const samples = [
+    'Душанбе Сити. Перевод 149 сомони. Статус: успешный. Карта **** 4567. 29.12.2026',
+    'Алиф: операция выполнена, сумма 100 с., 28.12.2026',
+    'Амонатбонк. Перевод отклонён. Сумма 149 сомони',
+    'перевод 399 сомони на счёт +992900000000 выполнен',
+  ]
+  check(
+    'чек: Edge Function и панель разбирают чек одинаково',
+    samples.every((x) => JSON.stringify(coreParseReceipt(x)) === JSON.stringify(edge.parseReceiptText(x))),
+  )
+
+  // 15.3 Слой данных.
+  const storeSrc6 = readFileSync(new URL('../src/store.ts', import.meta.url), 'utf8')
+  check('store: реквизиты читаются и сохраняются', /loadPaymentCards/.test(storeSrc6) && /adminSavePaymentCard[\s\S]{0,400}'admin_save_payment_card'/.test(storeSrc6))
+  check('store: номер карты показываем группами', /prettyCardNumber/.test(storeSrc6))
+  check('store: чек уходит через seller_submit_payment', /submitSellerPayment[\s\S]{0,600}'seller_submit_payment'/.test(storeSrc6))
+  check('store: ошибки чека по-человечески', /duplicate_receipt: 'Такой чек уже отправлен/.test(storeSrc6))
+  check('store: история подписок', /loadMySubscriptions[\s\S]{0,400}'my_subscriptions'/.test(storeSrc6))
+  check('store: уведомления и непрочитанные', /loadMyNotifications/.test(storeSrc6) && /loadUnreadNotifications[\s\S]{0,200}my_unread_notifications/.test(storeSrc6) && /markNotificationsRead/.test(storeSrc6))
+  check('store: недоплата в решении по чеку', /action: 'approve' \| 'underpay' \| 'reject' \| 'wait'/.test(storeSrc6) && /p_due: due \?\? null/.test(storeSrc6))
+
+  // 15.4 Панель продавца.
+  const admin6 = readFileSync(new URL('../src/admin.tsx', import.meta.url), 'utf8')
+  check('продавец: окно оплаты показывает реквизиты', /pay-cards/.test(admin6) && /скопировать номер|Скопировать номер/.test(admin6))
+  check('продавец: автопроверка чека до отправки', /const check = payPlan && receipt\.text\.trim\(\) \? checkReceipt/.test(admin6) && /receipt-check/.test(admin6))
+  check('продавец: история подписок', /История подписок/.test(admin6) && /loadMySubscriptions\(head\.id\)/.test(admin6))
+  check('продавец: недоплата видна в чеках', /Недоплата/.test(admin6) && /x\.autoAmount != null/.test(admin6))
+  check('продавец: звонок с уведомлениями', /function NotificationsBell/.test(admin6) && /markNotificationsRead\(\)/.test(admin6))
+  check('продавец: звонок стоит в шапке панели', /<NotificationsBell \/>/.test(admin6))
+
+  // 15.5 Админка Парвиза.
+  const parviz6 = readFileSync(new URL('../src/parviz.tsx', import.meta.url), 'utf8')
+  check('админ: редактор реквизитов', /function PaymentCards|Реквизиты для оплаты/.test(parviz6) && /adminSavePaymentCard/.test(parviz6) && /adminDeletePaymentCard/.test(parviz6))
+  check('админ: автопроверка в очереди чеков', /function AutoCheckBlock/.test(parviz6) && /Автопроверка: сумма сходится/.test(parviz6))
+  check('админ: кнопка «Недоплата» с суммой', /review\(r\.id, 'underpay'\)/.test(parviz6) && /доплатить, с\./.test(parviz6))
+  check('админ: фильтр недоплат', /'underpaid'/.test(parviz6) && /💸 Недоплата/.test(parviz6))
+  check('админ: история подписок в карточке магазина', /loadMySubscriptions\(s\.parentId \?\? s\.id\)/.test(parviz6) && /История подписок/.test(parviz6))
+  check('админ: звонок в шапке', /<NotificationsBell \/>/.test(parviz6))
+
+  // 15.6 Оформление.
+  const css6 = readFileSync(new URL('../src/index.css', import.meta.url), 'utf8')
+  check('стили: карточки реквизитов и шаги оплаты', /\.pay-card/.test(css6) && /\.pay-step/.test(css6))
+  check('стили: вердикт автопроверки', /\.receipt-check\.ok/.test(css6) && /\.receipt-check\.bad/.test(css6) && /\.auto-check/.test(css6))
+  check('стили: история подписок', /\.sub-row/.test(css6) && /\.sub-main/.test(css6))
+  check('стили: звонок и выпадающий список', /\.bell-btn/.test(css6) && /\.bell-drop/.test(css6) && /\.bell-item\.unread/.test(css6))
+  check('стили: тёмная тема для платежей', /:root\[data-theme="dark"\] \.pay-card/.test(css6) && /:root\[data-theme="dark"\] \.bell-drop/.test(css6))
 }
 
 // ============ Итог ============

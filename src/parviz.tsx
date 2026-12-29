@@ -4,6 +4,10 @@ import { fmt } from './data'
 import { fromDateDMY, toDateDMY } from './lib/mappers'
 import * as store from './store'
 import { PasswordInput, RecoveryScreen, ResetPasswordPanel, hasCirillic } from './auth-ui'
+import { providerLabel } from './lib/receipt'
+
+const prettyCardNumber = store.prettyCardNumber
+import { NotificationsBell } from './admin'
 
 type ParvizPage = 'dash' | 'stores' | 'payments' | 'seller-payments' | 'catalog' | 'settings'
 
@@ -233,6 +237,7 @@ export default function Parviz(props: ParvizProps) {
             <span>🔍</span>
             <input placeholder="Поиск магазина или услуги…" value={query} onChange={(e) => setQuery(e.target.value)} />
           </div>
+          <NotificationsBell />
         </div>
 
         {page === 'dash' && (
@@ -532,10 +537,13 @@ function StoreCardModal(p: {
   })
   const [grant, setGrant] = useState(false)
   const [saved, setSaved] = useState(false)
+  const [subs, setSubs] = useState<store.Subscription[]>([])
 
   useEffect(() => {
     store.loadPlans().then((rows) => setPlans(rows))
-  }, [])
+    // История подписок (этап 6): видно, сколько и когда платили.
+    store.loadMySubscriptions(s.parentId ?? s.id).then(setSubs).catch(() => setSubs([]))
+  }, [s.id, s.parentId])
 
   const head = s.parentId ? p.all.find((x) => x.id === s.parentId) : null
   const branches = p.all.filter((x) => x.parentId === (s.parentId ?? s.id))
@@ -636,6 +644,22 @@ function StoreCardModal(p: {
           </div>
         )}
 
+        {subs.length > 0 && (
+          <div className="store-card-branches">
+            <h4>📚 История подписок</h4>
+            {subs.slice(0, 6).map((x) => (
+              <div className="branch-mini" key={x.id}>
+                <span>{x.source === 'manual' ? '🪪' : '🧾'}</span>
+                <div>
+                  <b>{x.planName || x.planCode} · {fmt(x.amount)} с. / {x.days} дн.</b>
+                  <small>{x.startsOn} → {x.endsOn} · {x.source === 'manual' ? 'выдал Парвиз' : x.source === 'receipt' ? 'по чеку' : x.source}</small>
+                </div>
+                <span className="pill paid">{x.endsOn}</span>
+              </div>
+            ))}
+          </div>
+        )}
+
         <div className="modal-actions" style={{ flexWrap: 'wrap', gap: 8 }}>
           <button className="btn-cancel" onClick={p.onClose}>Закрыть</button>
           <button className="act-btn go" onClick={() => { p.onProlong(); setSaved(true) }}>💳 Продлить на месяц</button>
@@ -684,6 +708,9 @@ function PaymentsPage(p: {
   const [busy, setBusy] = useState('')
   const [grant, setGrant] = useState<Store | 'new' | null>(null)
   const [onlyOverdue, setOnlyOverdue] = useState(false)
+  const [cards, setCards] = useState<store.PaymentCard[]>([])
+  const [cardDraft, setCardDraft] = useState<store.PaymentCard | null>(null)
+  const [cardBusy, setCardBusy] = useState(false)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -693,7 +720,30 @@ function PaymentsPage(p: {
     setLoading(false)
   }, [])
 
+  const loadCards = useCallback(() => {
+    store.loadPaymentCards().then(setCards)
+  }, [])
+
   useEffect(() => { load() }, [load])
+  useEffect(() => { loadCards() }, [loadCards])
+
+  async function saveCard() {
+    if (!cardDraft) return
+    setCardBusy(true)
+    const r = await store.adminSavePaymentCard(cardDraft)
+    setCardBusy(false)
+    if (!r.ok) { p.notify('⚠️ ' + (r.error || 'Не удалось сохранить реквизиты')); return }
+    p.notify('✅ Реквизиты сохранены — продавцы увидят их при оплате')
+    setCardDraft(null)
+    loadCards()
+  }
+
+  async function removeCard(id: number) {
+    const r = await store.adminDeletePaymentCard(id)
+    if (!r.ok) { p.notify('⚠️ ' + (r.error || 'Не удалось удалить')); return }
+    p.notify('🗑 Реквизиты удалены')
+    loadCards()
+  }
 
   function patch(code: string, patchValue: Partial<store.PlanRow>) {
     setDraft((prev) => ({ ...prev, [code]: { ...prev[code], ...patchValue } }))
@@ -797,6 +847,44 @@ function PaymentsPage(p: {
       <div className="panel">
         <div className="panel-head-row">
           <div>
+            <h3>🏦 Реквизиты для оплаты</h3>
+            <div className="panel-sub">
+              Куда продавец переводит деньги за тариф. Эти карточки видит продавец в окне «Продлить» —
+              он копирует номер и присылает чек.
+            </div>
+          </div>
+          <button className="btn-add" onClick={() => setCardDraft({ id: 0, title: '', bank: '', cardNumber: '', holder: '', phone: '', note: '', active: true, sort: cards.length })}>
+            ＋ Добавить реквизиты
+          </button>
+        </div>
+
+        {cards.length === 0 ? (
+          <div className="empty-hint">
+            Реквизитов пока нет — продавцу некуда платить. Добавь карту или кошелёк, и окно оплаты сразу наполнится.
+          </div>
+        ) : (
+          <div className="pay-cards admin">
+            {cards.map((c) => (
+              <div className={`pay-card ${c.active ? '' : 'off'}`} key={c.id}>
+                <span className="pc-ic">💳</span>
+                <span className="pc-main">
+                  <b>{c.title}</b>
+                  <small>{c.cardNumber ? prettyCardNumber(c.cardNumber) : c.phone}{c.holder ? ` · ${c.holder}` : ''}</small>
+                  {c.note && <small className="pc-note">{c.note}</small>}
+                </span>
+                <span className="pc-actions">
+                  <button className="icon-btn" title="Изменить" onClick={() => setCardDraft({ ...c })}>✏️</button>
+                  <button className="icon-btn" title="Удалить" onClick={() => removeCard(c.id)}>🗑</button>
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="panel">
+        <div className="panel-head-row">
+          <div>
             <h3>🏪 Магазины, филиалы и сроки оплаты</h3>
             <div className="panel-sub">
               Всего {p.stores.length} ({heads.length} магазинов и {p.stores.length - heads.length} филиалов) ·
@@ -848,6 +936,56 @@ function PaymentsPage(p: {
           Если срок прошёл, магазин автоматически уходит в «Паузу» — товары скрываются из каталога.
         </p>
       </div>
+
+      {cardDraft && (
+        <div className="modal-bg" onClick={(e) => e.target === e.currentTarget && setCardDraft(null)}>
+          <div className="modal sm">
+            <div className="modal-head">
+              <div>
+                <h2>{cardDraft.id ? '✏️ Изменить реквизиты' : '🏦 Новые реквизиты'}</h2>
+                <p>Продавец увидит название, номер и примечание. Номер хранится без пробелов.</p>
+              </div>
+              <button className="x-btn" onClick={() => setCardDraft(null)}>✕</button>
+            </div>
+            <div className="field">
+              <label>Название</label>
+              <input value={cardDraft.title} onChange={(e) => setCardDraft({ ...cardDraft, title: e.target.value })} placeholder="Карта Душанбе Сити" />
+            </div>
+            <div className="form-grid">
+              <div className="field">
+                <label>Банк / сервис</label>
+                <input value={cardDraft.bank} onChange={(e) => setCardDraft({ ...cardDraft, bank: e.target.value })} placeholder="Душанбе Сити" />
+              </div>
+              <div className="field">
+                <label>Номер карты</label>
+                <input value={cardDraft.cardNumber} onChange={(e) => setCardDraft({ ...cardDraft, cardNumber: e.target.value })} placeholder="5100224041234567" inputMode="numeric" />
+              </div>
+            </div>
+            <div className="form-grid">
+              <div className="field">
+                <label>Телефон кошелька</label>
+                <input value={cardDraft.phone} onChange={(e) => setCardDraft({ ...cardDraft, phone: e.target.value })} placeholder="+992 90 000 00 00" inputMode="tel" />
+              </div>
+              <div className="field">
+                <label>Владелец</label>
+                <input value={cardDraft.holder} onChange={(e) => setCardDraft({ ...cardDraft, holder: e.target.value })} placeholder="ПАРВИЗ Б." />
+              </div>
+            </div>
+            <div className="field">
+              <label>Примечание</label>
+              <input value={cardDraft.note} onChange={(e) => setCardDraft({ ...cardDraft, note: e.target.value })} placeholder="комиссия банка за счёт отправителя" />
+            </div>
+            <label className="check-row">
+              <input type="checkbox" checked={cardDraft.active} onChange={(e) => setCardDraft({ ...cardDraft, active: e.target.checked })} />
+              Показывать продавцам
+            </label>
+            <div className="modal-actions">
+              <button className="btn-cancel" onClick={() => setCardDraft(null)}>Отмена</button>
+              <button className="btn-primary" disabled={cardBusy} onClick={saveCard}>{cardBusy ? 'Сохраняю…' : 'Сохранить'}</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {grant && (
         <GrantAccessModal
@@ -942,6 +1080,38 @@ function GrantAccessModal(p: {
 
 /* ---------------- Оплаты продавцов (чеки за тариф) ---------------- */
 
+/** Автопроверка чека: что нашли в тексте и совпадает ли с тарифом. */
+function AutoCheckBlock(p: { r: store.SellerPayment }) {
+  const r = p.r
+  const auto = r.autoCheck || {}
+  const amount = r.autoAmount ?? (auto.amount == null ? null : Number(auto.amount))
+  const status = String(auto.status || r.autoStatus || '')
+  const date = String(auto.date || '')
+  const last4 = String(auto.card_last4 || '')
+  const provider = String(auto.provider || '')
+
+  if (amount == null && !status && !r.receiptText) return null
+
+  const verdict: 'ok' | 'bad' | 'unknown' =
+    amount == null ? 'unknown' : amount + 0.01 >= r.amount ? 'ok' : 'bad'
+  const diff = amount == null ? 0 : Math.round((amount - r.amount) * 100) / 100
+
+  return (
+    <div className={`auto-check ${verdict}`}>
+      <b>
+        {verdict === 'ok' ? '✓ Автопроверка: сумма сходится' : verdict === 'bad' ? `⚠️ Автопроверка: не хватает ${Math.abs(diff)} с.` : '🔍 Автопроверка: сумма не распознана'}
+      </b>
+      <div className="ac-meta">
+        {amount != null && <>в чеке <b>{fmt(amount)} с.</b> · тариф {fmt(r.amount)} с.</>}
+        {status && <> · операция: {status}</>}
+        {date && <> · {date}</>}
+        {last4 && <> · карта **** {last4}</>}
+        {provider && <> · {providerLabel(provider)}</>}
+      </div>
+    </div>
+  )
+}
+
 function SellerPaymentsPage(p: {
   stores: Store[]
   notify: (m: string) => void
@@ -950,8 +1120,9 @@ function SellerPaymentsPage(p: {
   const [rows, setRows] = useState<store.SellerPayment[]>([])
   const [plans, setPlans] = useState<store.PlanRow[]>([])
   const [loading, setLoading] = useState(true)
-  const [filter, setFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all')
+  const [filter, setFilter] = useState<'all' | 'pending' | 'approved' | 'underpaid' | 'rejected'>('all')
   const [note, setNote] = useState<Record<number, string>>({})
+  const [due, setDue] = useState<Record<number, string>>({})
   const [grant, setGrant] = useState(false)
 
   const load = useCallback(async () => {
@@ -964,15 +1135,27 @@ function SellerPaymentsPage(p: {
 
   useEffect(() => { load() }, [load])
 
-  async function review(id: number, action: 'approve' | 'reject' | 'wait') {
-    const r = await store.adminReviewSellerPayment(id, action, note[id] || '')
+  async function review(id: number, action: 'approve' | 'underpay' | 'reject' | 'wait') {
+    const row = rows.find((x) => x.id === id)
+    const dueSum = action === 'underpay' ? Number(String(due[id] || '').replace(',', '.')) : undefined
+    if (action === 'underpay' && !(dueSum && dueSum > 0)) {
+      // Не указали сумму — считаем сами: сколько не хватает до цены тарифа.
+      const missing = Math.max(0, Math.round(((row?.amount || 0) - (row?.autoAmount ?? row?.amount ?? 0)) * 100) / 100)
+      if (!missing) {
+        p.notify('⚠️ Укажите, сколько нужно доплатить')
+        return
+      }
+    }
+    const r = await store.adminReviewSellerPayment(id, action, note[id] || '', dueSum)
     if (!r.ok) {
       p.notify('⚠️ ' + (r.error === 'already_reviewed' ? 'Этот чек уже проверен' : r.error || 'Не удалось'))
       return
     }
     p.notify(action === 'approve'
       ? `✅ Чек подтверждён — доступ продлён до ${toDateDMYHuman(r.paidUntil || '')}`
-      : action === 'reject' ? '❌ Чек отклонён' : '⏳ Чек вернулся в ожидание')
+      : action === 'underpay'
+        ? '💸 Отмечена недоплата — продавец получил уведомление'
+        : action === 'reject' ? '❌ Чек отклонён' : '⏳ Чек вернулся в ожидание')
     load()
     p.onRefresh()
   }
@@ -996,6 +1179,7 @@ function SellerPaymentsPage(p: {
           <button className={`chip-f ${filter === 'all' ? 'on' : ''}`} onClick={() => setFilter('all')}>Все</button>
           <button className={`chip-f ${filter === 'pending' ? 'on' : ''}`} onClick={() => setFilter('pending')}>⏳ Ждут проверки</button>
           <button className={`chip-f ${filter === 'approved' ? 'on' : ''}`} onClick={() => setFilter('approved')}>✓ Подтверждённые</button>
+          <button className={`chip-f ${filter === 'underpaid' ? 'on' : ''}`} onClick={() => setFilter('underpaid')}>💸 Недоплата</button>
           <button className={`chip-f ${filter === 'rejected' ? 'on' : ''}`} onClick={() => setFilter('rejected')}>❌ Отклонённые</button>
           <button className="chip-f" onClick={load}>↻ Обновить</button>
           <span style={{ fontSize: 12.5, color: '#64748b', fontWeight: 700, alignSelf: 'center' }}>
@@ -1019,7 +1203,7 @@ function SellerPaymentsPage(p: {
               <div>
                 <b style={{ fontSize: 16 }}>{r.storeName}</b>{' '}
                 <span className={`pill ${r.status === 'approved' ? 'paid' : r.status === 'rejected' ? 'cancelled' : 'new'}`}>
-                  {r.status === 'approved' ? '✓ Подтверждён' : r.status === 'rejected' ? '❌ Отклонён' : '⏳ Ждёт проверки'}
+                  {r.status === 'approved' ? '✓ Подтверждён' : r.status === 'rejected' ? '❌ Отклонён' : r.status === 'underpaid' ? '💸 Недоплата' : '⏳ Ждёт проверки'}
                 </span>
                 <div className="muted" style={{ marginTop: 5, fontSize: 12.5 }}>
                   Тариф <b>{r.planName}</b> · {r.days} дн. · чек от {r.createdAt} · оплачен до: {r.paidUntil}
@@ -1040,6 +1224,8 @@ function SellerPaymentsPage(p: {
               <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>чек не приложен — доступ выдан вручную</div>
             )}
 
+            <AutoCheckBlock r={r} />
+
             {r.status === 'pending' && (
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 10 }}>
                 <input
@@ -1049,6 +1235,13 @@ function SellerPaymentsPage(p: {
                   onChange={(e) => setNote({ ...note, [r.id]: e.target.value })}
                 />
                 <button className="act-btn go" onClick={() => review(r.id, 'approve')}>✅ Подтвердить и продлить</button>
+                <input
+                  style={{ width: 130 }}
+                  placeholder="доплатить, с."
+                  value={due[r.id] || ''}
+                  onChange={(e) => setDue({ ...due, [r.id]: e.target.value })}
+                />
+                <button className="act-btn warn" onClick={() => review(r.id, 'underpay')}>💸 Недоплата</button>
                 <button className="act-btn warn" onClick={() => review(r.id, 'reject')}>❌ Отклонить</button>
               </div>
             )}
