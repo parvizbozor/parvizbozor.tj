@@ -1,6 +1,7 @@
 // Самостоятельная программа BozorTJ · Панель магазина (seller)
 import { useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { hideBoot } from './lib/boot'
 import { PasswordInput, RecoveryScreen, ResetPasswordPanel } from './auth-ui'
 import './index.css'
 import './sea-theme.css'
@@ -324,6 +325,7 @@ export default function SellerApp() {
           onAddZone={addZone}
           onDeleteZone={deleteZone}
           onSaveSettings={saveSettings}
+          onSavePayment={(storeId, data) => store.saveStorePaymentDetails({ storeId, ...data })}
           headId={headId}
           stock={stockMap}
           stockMoves={stockMoves}
@@ -580,3 +582,4 @@ function CreateStoreScreen(p: {
 initTheme()
 
 createRoot(document.getElementById('root')!).render(<SellerApp />)
+hideBoot()

@@ -20,6 +20,8 @@ interface Props {
   theme: 'light' | 'dark'
   onToggleTheme: () => void
   onAddress: () => void
+  /** Открыть экран избранного со списком товаров. */
+  onFavs: () => void
   onBack: () => void
   onLogin: () => void
   onLogout: () => void
@@ -140,7 +142,11 @@ export default function BuyerProfile(props: Props) {
         </div>
 
         <div className="profile-block">
-          <button className="profile-row" onClick={props.onToggleTheme}>
+          <button className="profile-row" onClick={props.onFavs}>
+          <span className="pr-ic">❤️</span>
+          <span className="pr-text"><b>Избранное</b><small>{props.favsCount > 0 ? `${props.favsCount} товаров сохранено` : 'Пока пусто — нажми сердечко у товара'}</small></span>
+        </button>
+        <button className="profile-row" onClick={props.onToggleTheme}>
             <span className="pr-ic">{props.theme === 'dark' ? '🌙' : '☀️'}</span>
             <span className="pr-text"><b>Тема оформления</b><small>{props.theme === 'dark' ? 'Тёмная' : 'Светлая'} — нажми, чтобы сменить</small></span>
             <span className="pr-arrow">›</span>
@@ -173,7 +179,7 @@ export default function BuyerProfile(props: Props) {
 
       <div className="profile-stats">
         <div><b>{props.ordersCount}</b><span>заказов</span></div>
-        <div><b>{props.favsCount}</b><span>в избранном</span></div>
+        <button type="button" className="stat-btn" onClick={props.onFavs}><b>{props.favsCount}</b><span>в избранном</span></button>
         <div><b>{props.cartCount}</b><span>в корзине</span></div>
       </div>
 

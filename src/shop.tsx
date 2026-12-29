@@ -5,6 +5,7 @@ import { STATUS_FLOW, STATUS_LABELS, effPrice, fmt } from './data'
 import * as store from './store'
 import BuyerProfile from './buyer-profile'
 import StorePage from './store-page'
+import PhotoStrip from './components/photo-strip'
 import { BranchSheet, BranchesBlock, type BranchChoice } from './components/branch-picker'
 import LocationSheet from './components/location-sheet'
 import { deliveryCity, distanceKm as distanceBetween, formatAddress, loadSavedAddress, saveAddress, type AddressValue } from './lib/locations'
@@ -47,10 +48,10 @@ interface ShopProps {
   onToggleFav: (id: number) => void
   onCreateOrder: (p: NewOrderPayload) => Promise<{ ok: boolean; number: number; paymentCode?: string; error?: string }>
   notify: (msg: string) => void
-  onRefresh: () => void
+  onRefresh: () => void | Promise<void>
 }
 
-type Screen = 'home' | 'detail' | 'cart' | 'checkout' | 'orders' | 'success' | 'catalog' | 'pay' | 'profile' | 'store'
+type Screen = 'home' | 'detail' | 'cart' | 'checkout' | 'orders' | 'success' | 'catalog' | 'pay' | 'profile' | 'store' | 'favs'
 type SortKey = 'popular' | 'cheap' | 'expensive' | 'discount'
 
 const SHORT_STATUS = ['Новый', 'Принят', 'Сборка', 'Доставка', 'Готово']
@@ -58,19 +59,34 @@ const SHORT_STATUS = ['Новый', 'Принят', 'Сборка', 'Доста�
 /** Бесплатная доставка по Душанбе — как в макете (от 1 000 с.). */
 const FREE_DELIVERY_FROM = 1000
 
-/** Три слайда баннера главной — тексты из макета BozorTJ.html. */
-const HERO_SLIDES: { title: (city?: string) => string; text: string }[] = [
+/** Три обновляемых слайда баннера главной: город, промокод, доставка. */
+const HERO_SLIDES: {
+  kicker: string
+  title: (city?: string) => string
+  text: string
+  grad: string
+  cta: 'sale' | 'catalog'
+}[] = [
   {
+    kicker: 'Данғара · Таджикистан',
     title: (city) => (city ? `Всё нужное рядом — ${city}` : 'Всё нужное рядом'),
     text: 'Заказывайте из своего города, не выходя из дома.',
+    grad: 'linear-gradient(130deg, #0a7cc9, #14c4c4)',
+    cta: 'sale',
   },
   {
+    kicker: 'Промокод дня',
     title: () => 'Скидка 10% по промокоду SALE10',
-    text: 'Введите промокод в корзине и платите меньше.',
+    text: 'Введите промокод в корзине — и платите меньше.',
+    grad: 'linear-gradient(130deg, #6d28d9, #db2777)',
+    cta: 'sale',
   },
   {
+    kicker: 'Доставка по всему Таджикистану',
     title: () => 'Бесплатная доставка по Душанбе',
-    text: 'При заказе от 1 000 с.',
+    text: 'При заказе от 1 000 с. Курьер привозит сам.',
+    grad: 'linear-gradient(130deg, #0f766e, #16a34a)',
+    cta: 'catalog',
   },
 ]
 
@@ -483,6 +499,84 @@ export default function Shop(props: ShopProps) {
 
   const payStore = props.stores.find((s) => props.products.some((p) => p.id === cartItems[0]?.product.id && p.storeId === s.id))
   const payStoreInfo = payStore
+  // Обновление «потяни вниз»: новые товары и магазины подтягиваются вручную.
+  const [ptrPull, setPtrPull] = useState(0)
+  const [ptrBusy, setPtrBusy] = useState(false)
+  const ptrStart = useRef<number | null>(null)
+
+  const ptrOnStart = (y: number) => {
+    const el = scrollRef.current
+    if (!el || el.scrollTop > 2 || ptrBusy) return
+    ptrStart.current = y
+  }
+  const ptrOnMove = (y: number) => {
+    if (ptrStart.current == null) return
+    const d = y - ptrStart.current
+    if (d > 0) setPtrPull(Math.min(96, d * 0.55))
+  }
+  const ptrOnEnd = async () => {
+    if (ptrStart.current == null) return
+    const pull = ptrPull
+    ptrStart.current = null
+    setPtrPull(0)
+    if (pull < 52) return
+    setPtrBusy(true)
+    try {
+      await props.onRefresh()
+      notify('Обновили: показаны все актуальные товары')
+    } catch {
+      notify('Не удалось обновить — проверьте интернет')
+    } finally {
+      setPtrBusy(false)
+    }
+  }
+
+  const toggleFav = (p: Product) => {
+    const was = favs.includes(p.id)
+    props.onToggleFav(p.id)
+    notify(was ? 'Убрали из избранного' : '❤️ Сохранили в избранное — вкладка «Избранное» внизу')
+  }
+  const favProducts = useMemo(() => props.products.filter((p) => favs.includes(p.id)), [props.products, favs])
+  const maxDiscount = useMemo(
+    () => activeProducts.reduce((m, p) => Math.max(m, p.discount || 0), 0),
+    [activeProducts],
+  )
+  /** Товар недели: самый популярный по отзывам и рейтингу. */
+  const weekProduct = useMemo(() => {
+    const list = activeProducts.filter((p) => p.stock > 0)
+    if (!list.length) return null
+    return [...list].sort((a, b) => b.rating * Math.log2(b.reviews + 2) - a.rating * Math.log2(a.reviews + 2))[0]
+  }, [activeProducts])
+  /** Самый продаваемый: больше всего продаж. */
+  const bestSeller = useMemo(() => {
+    const list = activeProducts.filter((p) => p.stock > 0)
+    if (!list.length) return null
+    return [...list].sort((a, b) => b.sales - a.sales)[0]
+  }, [activeProducts])
+  /** Популярные магазины: по продажам за месяц и рейтингу. */
+  const topStores = useMemo(() => {
+    return props.stores
+      .filter((st) => st.type === 'shop' && activeProducts.some((p) => p.storeId === st.id))
+      .sort((a, b) => (b.salesMonth || 0) - (a.salesMonth || 0) || b.rating - a.rating)
+      .slice(0, 6)
+  }, [props.stores, activeProducts])
+
+  const [sellerPay, setSellerPay] = useState<store.StorePaymentDetails | null>(null)
+  const [payCopied, setPayCopied] = useState(false)
+  useEffect(() => {
+    if (screen !== 'pay' || !payStoreInfo) return
+    let alive = true
+    store.loadStorePayment(payStoreInfo.id).then((r) => { if (alive) setSellerPay(r) }).catch(() => {})
+    return () => { alive = false }
+  }, [screen, payStoreInfo?.id])
+
+  const copyToClipboard = (text: string) => {
+    const done = () => { setPayCopied(true); setTimeout(() => setPayCopied(false), 1800) }
+    try {
+      navigator.clipboard?.writeText(text).then(done).catch(done)
+    } catch { done() }
+  }
+
   const payOrder = orders.find((o) => o.number === lastOrderNumber)
   const payTotal = payOrder?.total ?? total
 
@@ -493,6 +587,7 @@ export default function Shop(props: ShopProps) {
         <div className="crow-img" onClick={() => openProduct(p.id)}>
           <img src={p.image} alt="" loading="lazy" decoding="async" />
           {p.discount > 0 && <span className="badge-sale">−{p.discount}%</span>}
+          {(p.images?.length || 0) > 1 && <span className="badge-photos"><Icon e="📷" /> {p.images!.length}</span>}
         </div>
         <div className="crow-mid" onClick={() => openProduct(p.id)}>
           <div className="p-brand">{p.brand}</div>
@@ -538,7 +633,20 @@ export default function Shop(props: ShopProps) {
         </div>
       </div>
 
-      <div className="phone-scroll" ref={scrollRef}>
+      <div
+        className="phone-scroll"
+        ref={scrollRef}
+        onTouchStart={(e) => ptrOnStart(e.touches[0]?.clientY ?? 0)}
+        onTouchMove={(e) => ptrOnMove(e.touches[0]?.clientY ?? 0)}
+        onTouchEnd={ptrOnEnd}
+        onPointerDown={(e) => { if (e.pointerType === 'mouse') ptrOnStart(e.clientY) }}
+        onPointerMove={(e) => { if (e.pointerType === 'mouse') ptrOnMove(e.clientY) }}
+        onPointerUp={(e) => { if (e.pointerType === 'mouse') ptrOnEnd() }}
+      >
+        <div className={`ptr ${ptrBusy ? 'busy' : ''}`} style={{ height: ptrBusy ? 42 : ptrPull }}>
+          <span className="ptr-ic">{ptrBusy ? '⟳' : ptrPull > 52 ? '↻' : '↓'}</span>
+          <span className="ptr-txt">{ptrBusy ? 'Обновляем товары…' : ptrPull > 52 ? 'Отпустите — обновим' : 'Потяните вниз'}</span>
+        </div>
         <div className="screen-anim" key={screen}>
         {screen === 'store' && activeStore && (
           <StorePage
@@ -578,6 +686,7 @@ export default function Shop(props: ShopProps) {
             theme={theme}
             onToggleTheme={toggleTheme}
             onAddress={() => setAddrOpen(true)}
+            onFavs={() => setScreen('favs')}
             onBack={() => setScreen('home')}
             onLogin={() => { setAccMode('login'); setAccMsg(null); setAccOpen(true) }}
             onLogout={doLogout}
@@ -589,10 +698,24 @@ export default function Shop(props: ShopProps) {
 
         {screen === 'home' && (
           <>
-              <div className="hero-sea" key={slide}>
+              <div className="hero-sea" key={slide} style={{ background: HERO_SLIDES[slide].grad }}>
+                <span className="hero-kicker"><Icon e="📍" /> {HERO_SLIDES[slide].kicker}</span>
                 <h1>{HERO_SLIDES[slide].title(address?.settlement)}</h1>
                 <p>{HERO_SLIDES[slide].text}</p>
-                <button className="code-sea" onClick={() => { applyPromo('SALE10'); setScreen('cart') }}><Icon e="🎁" /> SALE10 −10%</button>
+                <div className="hero-stats">
+                  <div><b>{activeProducts.length}</b><span>товаров</span></div>
+                  <div><b>{props.stores.filter((st) => st.type === 'shop').length}</b><span>магазинов</span></div>
+                  <div><b>{maxDiscount}%</b><span>макс. скидка</span></div>
+                </div>
+                <button
+                  className="code-sea"
+                  onClick={() => {
+                    if (HERO_SLIDES[slide].cta === 'sale') { applyPromo('SALE10'); setScreen('cart') }
+                    else { setScreen('catalog'); setCatalogCat(null); setStoreFilter(null); setSearch('') }
+                  }}
+                >
+                  <Icon e={HERO_SLIDES[slide].cta === 'sale' ? '🎁' : '🧱'} /> {HERO_SLIDES[slide].cta === 'sale' ? 'SALE10 −10%' : 'Смотреть товары'}
+                </button>
               </div>
               <div className="dots-sea">
                 {HERO_SLIDES.map((_, i) => (
@@ -600,11 +723,23 @@ export default function Shop(props: ShopProps) {
                 ))}
               </div>
 
-              <div className="cat-row">
+              <div className="section-head" style={{ paddingBottom: 4 }}>
+                <h2>Категории</h2>
+                <button className="link-more" onClick={() => { setScreen('catalog'); setCatalogCat(null); setStoreFilter(null); setSearch('') }}>Все товары ›</button>
+              </div>
+              <div className="cat-tiles">
+                <button className={`catalog-tile cat-tile-sm ${cat === 'all' ? 'on' : ''}`} onClick={() => setCat('all')}>
+                  <span className="ct-ic"><Icon e="🧺" /></span>
+                  <span className="ct-name">Все товары</span>
+                </button>
                 {visibleCategories.map((c) => (
-                  <button key={c.slug} className={`cat-chip ${cat === c.slug ? 'on' : ''}`} onClick={() => setCat(c.slug)}>
-                    <span className="cat-ic"><Icon e={c.icon} /></span>
-                    <span>{c.name}</span>
+                  <button
+                    key={c.slug}
+                    className={`catalog-tile cat-tile-sm ${cat === c.slug ? 'on' : ''}`}
+                    onClick={() => setCat(c.slug)}
+                  >
+                    <span className="ct-ic"><Icon e={c.icon} /></span>
+                    <span className="ct-name">{c.name}</span>
                   </button>
                 ))}
               </div>
@@ -616,6 +751,63 @@ export default function Shop(props: ShopProps) {
                 <div><span className="bi"><Icon e="↩️" /></span><span>Возврат<br />7 дней</span></div>
               </div>
 
+              {(weekProduct || bestSeller) && (
+                <>
+                  <div className="section-head" style={{ paddingBottom: 3 }}>
+                    <h2><span className="fire"><Icon e="🏆" /></span> Главное сейчас</h2>
+                    <span style={{ fontSize: 11, fontWeight: 800, color: '#7c3aed' }}>выбор покупателей</span>
+                  </div>
+                  <div className="top-duo">
+                    {weekProduct && (
+                      <button className="top-prod" onClick={() => openProduct(weekProduct.id)}>
+                        <span className="tp-ribbon">Товар недели</span>
+                        <span className="tp-img"><img src={weekProduct.image} alt="" loading="lazy" decoding="async" /></span>
+                        <span className="tp-body">
+                          <b>{weekProduct.name}</b>
+                          <small>⭐ {weekProduct.rating.toFixed(1)} · {weekProduct.reviews} отзывов</small>
+                          <span className="tp-price">{fmt(effPrice(weekProduct))} с.</span>
+                        </span>
+                      </button>
+                    )}
+                    {bestSeller && (
+                      <button className="top-prod best" onClick={() => openProduct(bestSeller.id)}>
+                        <span className="tp-ribbon">Самый продаваемый</span>
+                        <span className="tp-img"><img src={bestSeller.image} alt="" loading="lazy" decoding="async" /></span>
+                        <span className="tp-body">
+                          <b>{bestSeller.name}</b>
+                          <small>🔥 {bestSeller.sales} продаж</small>
+                          <span className="tp-price">{fmt(effPrice(bestSeller))} с.</span>
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                </>
+              )}
+
+              {topStores.length > 0 && (
+                <>
+                  <div className="section-head" style={{ paddingBottom: 3 }}>
+                    <h2><span className="fire"><Icon e="🏪" /></span> Популярные магазины</h2>
+                    <span style={{ fontSize: 11, fontWeight: 800, color: '#0ea5e9' }}>проверенные продавцы</span>
+                  </div>
+                  <div className="store-strip">
+                    {topStores.map((st) => {
+                      const cnt = activeProducts.filter((p) => p.storeId === st.id).length
+                      return (
+                        <button className="store-mini" key={st.id} onClick={() => openStore(st.id)}>
+                          <span className="sm-logo" style={{ background: `${st.color}26`, color: st.color }}>{st.emoji}</span>
+                          <span className="sm-body">
+                            <b>{st.name}</b>
+                            <small><Icon e="📍" /> {st.city} · {cnt} тов.</small>
+                            <span className="sm-rate">⭐ {st.rating.toFixed(1)}</span>
+                          </span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </>
+              )}
+
               <div className="section-head" style={{ paddingBottom: 3 }}>
                 <h2><span className="fire"><Icon e="🔥" /></span> Акции дня</h2>
                 <span style={{ fontSize: 11, fontWeight: 800, color: '#e11d48' }}>скидки до −25%</span>
@@ -624,7 +816,7 @@ export default function Shop(props: ShopProps) {
                 {activeProducts.filter((p) => p.discount >= 15).sort((a, b) => b.discount - a.discount).slice(0, 8).map((p) => (
                   <div className="deal-card" key={p.id}>
                     <div className="d-img">
-                      <img src={p.image} alt="" loading="lazy" decoding="async" onClick={() => openProduct(p.id)} style={{ cursor: 'pointer' }} />
+                      <PhotoStrip images={p.images} alt={p.name} onTap={() => openProduct(p.id)} />
                       <span className="badge-sale">−{p.discount}%</span>
                     </div>
                     <div className="d-body">
@@ -673,9 +865,9 @@ export default function Shop(props: ShopProps) {
                     return (
                       <div className="p-card" key={p.id}>
                         <div className="p-imgwrap">
-                          <img src={p.image} alt={p.name} loading="lazy" onClick={() => openProduct(p.id)} style={{ cursor: 'pointer' }} />
+                          <PhotoStrip images={p.images} alt={p.name} onTap={() => openProduct(p.id)} />
                           {p.discount > 0 && <span className="badge-sale">−{p.discount}%</span>}
-                          <button className={`fav-btn ${favs.includes(p.id) ? 'on' : ''}`} onClick={() => props.onToggleFav(p.id)} aria-label="В избранное"><Icon e="❤️" /></button>
+                          <button className={`fav-btn ${favs.includes(p.id) ? 'on' : ''}`} onClick={() => toggleFav(p)} aria-label="В избранное"><Icon e="❤️" /></button>
                           <span className={`badge-stock ${p.stock === 0 ? 'out' : p.stock <= 5 ? 'low' : ''}`}>
                             {p.stock === 0 ? 'Нет в наличии' : p.stock <= 5 ? `Осталось ${p.stock} шт` : 'В наличии'}
                           </span>
@@ -718,7 +910,7 @@ export default function Shop(props: ShopProps) {
               <div className="back-row">
                 <button onClick={() => setScreen('home')}><Icon e="←" /></button>
                 <h3>{selected.name}</h3>
-                <button className={`fav-btn ${favs.includes(selected.id) ? 'on' : ''}`} onClick={() => props.onToggleFav(selected.id)} aria-label="В избранное"><Icon e="❤️" /></button>
+                <button className={`fav-btn ${favs.includes(selected.id) ? 'on' : ''}`} onClick={() => toggleFav(selected)} aria-label="В избранное"><Icon e="❤️" /></button>
               </div>
               <div className="gallery-main">
                 <img src={selected.images[galleryIdx] || selected.image} alt={selected.name} />
@@ -1012,11 +1204,53 @@ export default function Shop(props: ShopProps) {
                 </div>
                 {payStoreInfo && (
                   <div className="field" style={{ marginTop: 12 }}>
-                    <label>Реквизиты продавца</label>
-                    <div style={{ background: '#f8fafc', borderRadius: 10, padding: 12, fontSize: 13, lineHeight: 1.7 }}>
-                      <Icon e="🏪" /> {payStoreInfo.name}<br />
-                      <Icon e="📍" /> {payStoreInfo.address || '—'}<br />
-                      <Icon e="📞" /> {payStoreInfo.phone}
+                    <label>Куда переводить деньги</label>
+                    <div className="pay-req">
+                      <div className="pr-top">
+                        <span className="pr-logo"><Icon e="🏪" /></span>
+                        <span className="pr-store">
+                          <b>{sellerPay?.name || payStoreInfo.name}</b>
+                          <small><Icon e="📍" /> {sellerPay?.address || payStoreInfo.address || '—'}</small>
+                        </span>
+                      </div>
+                      {(sellerPay?.card || sellerPay?.payPhone) ? (
+                        <>
+                          {sellerPay?.bank && (
+                            <div className="pr-row"><span>Банк</span><b>{sellerPay.bank}</b></div>
+                          )}
+                          {sellerPay?.card && (
+                            <div className="pr-row">
+                              <span>Номер карты</span>
+                              <b className="pr-num">{sellerPay.card}</b>
+                            </div>
+                          )}
+                          {sellerPay?.payPhone && (
+                            <div className="pr-row">
+                              <span>Кошелёк / телефон</span>
+                              <b className="pr-num">{sellerPay.payPhone}</b>
+                            </div>
+                          )}
+                          {sellerPay?.holder && (
+                            <div className="pr-row"><span>Владелец</span><b>{sellerPay.holder}</b></div>
+                          )}
+                          {sellerPay?.note && <div className="pr-note"><Icon e="💡" /> {sellerPay.note}</div>}
+                          <button
+                            type="button"
+                            className="pr-copy"
+                            onClick={() => copyToClipboard(sellerPay?.card || sellerPay?.payPhone || '')}
+                          >
+                            <Icon e={payCopied ? '✓' : '📋'} /> {payCopied ? 'Номер скопирован' : 'Скопировать номер'}
+                          </button>
+                        </>
+                      ) : (
+                        <div className="pr-empty">
+                          <Icon e="📞" /> Магазин ещё не указал номер карты. Позвоните{' '}
+                          <a href={`tel:${payStoreInfo.phone}`}>{payStoreInfo.phone}</a> — там подскажут, куда перевести.
+                        </div>
+                      )}
+                      <div className="pr-contact">
+                        <Icon e="📞" /> <a href={`tel:${sellerPay?.phone || payStoreInfo.phone}`}>{sellerPay?.phone || payStoreInfo.phone}</a>
+                      </div>
                     </div>
                   </div>
                 )}
@@ -1068,6 +1302,55 @@ export default function Shop(props: ShopProps) {
                   <button className="btn-outline" onClick={() => setScreen('home')}>К покупкам</button>
                 </div>
               </div>
+            </>
+          )}
+
+          {screen === 'favs' && (
+            <>
+              <div className="back-row">
+                <button onClick={() => setScreen('home')}><Icon e="←" /></button>
+                <h3><Icon e="❤️" /> Избранное</h3>
+                <span className="pill paid">{favProducts.length}</span>
+              </div>
+              {favProducts.length === 0 ? (
+                <div className="empty-state">
+                  <div className="big"><Icon e="❤️" /></div>
+                  <h3>Избранное пока пустое</h3>
+                  <p>Нажми на сердечко у любого товара — он сохранится здесь,<br />даже если закрыть программу.</p>
+                  <button className="btn-primary" style={{ marginTop: 14 }} onClick={() => { setScreen('catalog'); setCatalogCat(null) }}>Смотреть товары</button>
+                </div>
+              ) : (
+                <>
+                  <div className="fav-note"><Icon e="💡" /> Здесь товары, которые ты сохранил. Сердечко на карточке убирает товар из списка.</div>
+                  {favProducts.map((p) => (
+                    <div className="fav-row" key={p.id}>
+                      <div className="crow-img" onClick={() => openProduct(p.id)}>
+                        <img src={p.image} alt="" loading="lazy" decoding="async" />
+                        {p.discount > 0 && <span className="badge-sale">−{p.discount}%</span>}
+                      </div>
+                      <div className="crow-mid" onClick={() => openProduct(p.id)}>
+                        <div className="crow-brand">{p.brand}</div>
+                        <div className="crow-name">{p.name}</div>
+                        <div className="crow-price">
+                          {fmt(effPrice(p))} с.
+                          {p.discount > 0 && <small className="crow-old">{fmt(p.price)} с.</small>}
+                        </div>
+                      </div>
+                      <div className="fav-actions">
+                        <button
+                          className="add-btn"
+                          disabled={p.stock === 0}
+                          onClick={() => { props.onAddToCart(p.id, 1); notify(`${p.name} — в корзине`) }}
+                        >
+                          {p.stock === 0 ? 'Нет' : 'В корзину'}
+                        </button>
+                        <button className="fav-remove" onClick={() => toggleFav(p)}>Убрать</button>
+                      </div>
+                    </div>
+                  ))}
+                  <div style={{ height: 14 }} />
+                </>
+              )}
             </>
           )}
 
@@ -1211,9 +1494,13 @@ export default function Shop(props: ShopProps) {
         </div>
 
         <div className="bottom-nav">
-          <span className="nav-ind" style={{ transform: `translateX(${(navScreen === 'home' ? 0 : navScreen === 'catalog' ? 1 : navScreen === 'cart' ? 2 : 3) * 100}%)` }} />
+          <span className="nav-ind" style={{ transform: `translateX(${(navScreen === 'home' ? 0 : navScreen === 'catalog' ? 1 : navScreen === 'favs' ? 2 : navScreen === 'cart' ? 3 : 4) * 100}%)` }} />
           <button className={navScreen === 'home' ? 'on' : ''} onClick={() => { setScreen('home'); setCat('all'); setSearch('') }}><Icon e='🏠' /><span>Главная</span></button>
           <button className={screen === 'catalog' ? 'on' : ''} onClick={() => { setScreen('catalog'); setCatalogCat(null); setStoreFilter(null); setSearch(''); setOnlyDiscount(false) }}><Icon e='🧱' /><span>Каталог</span></button>
+          <button className={screen === 'favs' ? 'on' : ''} onClick={() => setScreen('favs')}>
+            <Icon e='❤️' /><span>Избранное</span>
+            {favs.length > 0 && <span className="nb">{favs.length}</span>}
+          </button>
           <button className={screen === 'cart' || screen === 'checkout' ? 'on' : ''} onClick={() => setScreen(cartCount > 0 ? 'cart' : 'cart')}>
             <Icon e='🛒' /><span>Корзина</span>
             {cartCount > 0 && <span className="nb">{cartCount}</span>}

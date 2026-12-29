@@ -53,6 +53,8 @@ interface AdminProps {
   onAddZone: (z: Omit<Zone, 'id'>) => void
   onDeleteZone: (id: number) => void
   onSaveSettings: (name: string, phone: string, address: string, hours: string) => Promise<{ ok: boolean; error?: string } | void> | void
+  /** Куда покупатель переводит деньги: карта/кошелёк магазина. */
+  onSavePayment: (storeId: number, data: { bank: string; card: string; holder: string; phone: string; note: string }) => Promise<{ ok: boolean; error?: string }>
   // ---- филиалы и склад (этап 3) ----
   headId: number
   stock: Record<number, Record<number, number>>
@@ -72,7 +74,7 @@ const PAGE_TITLES: Record<AdminPage, { title: string; sub: string }> = {
   promos: { title: 'Акции и промокоды', sub: 'Скидки для покупателей без помощи программиста' },
   stock: { title: 'Склад', sub: 'Остатки каждого товара по филиалам: видно, что есть и чего не хватает' },
   branches: { title: 'Филиалы', sub: 'Свой логин и пароль у каждого филиала — и общая сеть магазинов' },
-  categories: { title: 'Категории', sub: 'Свои категории магазина и скрытие платформенных — только для вас' },
+  categories: { title: 'Категории', sub: 'Свои категории магазина и общие категории BozorTJ — их видите только вы' },
   delivery: { title: 'Доставка', sub: 'Города Таджикистана, стоимость и бесплатная доставка от суммы' },
   plan: { title: 'Мой тариф', sub: 'Текущий тариф, сколько дней осталось и как продлить' },
   settings: { title: 'Настройки магазина', sub: 'Название, телефон и контакты — видно в магазине' },
@@ -144,7 +146,13 @@ export default function Admin(props: AdminProps) {
         <div className="side-user">
           <div className="ava">В</div>
           <div><b>Владелец</b><span>Главный админ</span></div>
-          <button title="Выйти" onClick={props.onLogout}>⏻</button>
+          <button className="logout-btn" title="Выйти из панели" aria-label="Выйти из панели" onClick={props.onLogout}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+              <polyline points="16 17 21 12 16 7" />
+              <line x1="21" y1="12" x2="9" y2="12" />
+            </svg>
+          </button>
         </div>
       </aside>
 
@@ -157,7 +165,7 @@ export default function Admin(props: AdminProps) {
               <span className={`pill ${selectedStore.type === 'shop' ? 'accepted' : 'delivering'}`}>{selectedStore.type === 'shop' ? 'Магазин' : 'Услуга'}</span>{' '}
               <span className={`pill access-${selectedStore.access}`}>{ACCESS_LABELS[selectedStore.access]}</span>
               <div className="sb-sub">
-                📍 {selectedStore.city} · доступ оплачен до {selectedStore.paidUntil} · тариф «{selectedStore.plan}» · комиссия платформы {selectedStore.commission}%
+                📍 {selectedStore.city} · доступ оплачен до {selectedStore.paidUntil} · тариф «{selectedStore.plan}» · комиссия BozorTJ {selectedStore.commission}%
               </div>
             </div>
             <select value={selectedStore.id} onChange={(e) => props.onStoreChange(Number(e.target.value))} title="Демо: зайти от имени другого магазина">
@@ -354,6 +362,7 @@ export default function Admin(props: AdminProps) {
             store={selectedStore}
             notify={props.notify}
             onSave={(name, phone, address, hours) => props.onSaveSettings(name, phone, address, hours)}
+            onSavePayment={props.onSavePayment}
           />
         )}
       </main>
@@ -518,7 +527,7 @@ function ProductFormModal(p: {
           reader.readAsDataURL(file)
         })
         setD((prev) => ({ ...prev, images: [...prev.images, preview], image: prev.image || preview }))
-        p.notify(`⚠️ ${res.error || 'Фото не загрузилось на сервер'}`)
+        p.notify(`⚠️ ${res.error || 'Фото не загрузилось — попробуйте ещё раз'}`)
       }
     }
     setUploading(false)
@@ -942,6 +951,7 @@ function SettingsPage(p: {
   store: Store
   notify: (m: string) => void
   onSave: (name: string, phone: string, address: string, hours: string) => Promise<{ ok: boolean; error?: string } | void> | void
+  onSavePayment: (storeId: number, data: { bank: string; card: string; holder: string; phone: string; note: string }) => Promise<{ ok: boolean; error?: string }>
 }) {
   const [name, setName] = useState(p.store.name)
   const [phone, setPhone] = useState(p.store.phone)
@@ -949,6 +959,53 @@ function SettingsPage(p: {
   const [hours, setHours] = useState(p.store.workHours || 'Пн–Сб 09:00–20:00')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
+
+  // Реквизиты для покупателя: карта или кошелёк магазина.
+  const [pay, setPay] = useState({ bank: '', card: '', holder: '', phone: '', note: '' })
+  const [payBusy, setPayBusy] = useState(false)
+  const [payMsg, setPayMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
+  const [payLoaded, setPayLoaded] = useState(false)
+
+  useEffect(() => {
+    let alive = true
+    setPayLoaded(false)
+    store.loadStorePayment(p.store.id).then((r) => {
+      if (!alive) return
+      setPay({
+        bank: r?.bank || '',
+        card: r?.card || '',
+        holder: r?.holder || '',
+        phone: r?.payPhone || '',
+        note: r?.note || '',
+      })
+      setPayLoaded(true)
+    })
+    return () => { alive = false }
+  }, [p.store.id])
+
+  async function savePayment() {
+    setPayMsg(null)
+    if (!pay.card.trim() && !pay.phone.trim()) {
+      setPayMsg({ type: 'err', text: 'Укажите номер карты или номер кошелька — иначе покупателю некуда платить.' })
+      return
+    }
+    setPayBusy(true)
+    const r = await p.onSavePayment(p.store.id, {
+      bank: pay.bank.trim(), card: pay.card.trim(), holder: pay.holder.trim(),
+      phone: pay.phone.trim(), note: pay.note.trim(),
+    })
+    setPayBusy(false)
+    if (!r.ok) {
+      setPayMsg({ type: 'err', text: r.error || 'Не удалось сохранить реквизиты.' })
+      return
+    }
+    setPayMsg({ type: 'ok', text: 'Сохранено — покупатель увидит эти реквизиты при оплате заказа.' })
+    p.notify('💳 Реквизиты для покупателей сохранены')
+    store.loadStorePayment(p.store.id).then((fresh) => {
+      if (!fresh) return
+      setPay({ bank: fresh.bank, card: fresh.card, holder: fresh.holder, phone: fresh.payPhone, note: fresh.note })
+    })
+  }
 
   // Сменили магазин в шапке — подставляем его данные.
   useEffect(() => {
@@ -1028,6 +1085,66 @@ function SettingsPage(p: {
 
         <button className="btn-primary" style={{ flex: 'none', padding: '13px 30px', marginTop: 6 }} disabled={busy} onClick={save}>
           {busy ? 'Сохраняю…' : 'Сохранить настройки'}
+        </button>
+      </div>
+
+      {/* Куда покупатель переводит деньги за заказ. */}
+      <div className="panel" style={{ maxWidth: 760 }}>
+        <h3>💳 Реквизиты для покупателей</h3>
+        <div className="panel-sub">
+          Эти данные покупатель видит при оплате заказа переводом: номер карты или кошелька,
+          имя владельца. Без них покупателю некуда платить.
+        </div>
+
+        <div className="flags-row" style={{ border: 'none', padding: 0, flexWrap: 'wrap', gap: 6 }}>
+          {['Душанбе Сити', 'Амонатбанк', 'Эсхата', 'Алиф Банк', 'Ориёнбанк', 'Корти Милли', 'Алиф Моби'].map((bank) => (
+            <button
+              key={bank}
+              type="button"
+              className={`chip-f ${pay.bank === bank ? 'on' : ''}`}
+              onClick={() => setPay({ ...pay, bank })}
+            >
+              {bank}
+            </button>
+          ))}
+        </div>
+
+        <div className="form-grid">
+          <div className="field">
+            <label>Банк</label>
+            <input value={pay.bank} onChange={(e) => setPay({ ...pay, bank: e.target.value })} placeholder="Душанбе Сити" />
+          </div>
+          <div className="field">
+            <label>Номер карты</label>
+            <input value={pay.card} onChange={(e) => setPay({ ...pay, card: e.target.value })} placeholder="5100 2240 4123 4567" inputMode="numeric" />
+          </div>
+          <div className="field">
+            <label>Имя владельца</label>
+            <input value={pay.holder} onChange={(e) => setPay({ ...pay, holder: e.target.value })} placeholder="САИДШОП" />
+          </div>
+          <div className="field">
+            <label>Телефон кошелька</label>
+            <input value={pay.phone} onChange={(e) => setPay({ ...pay, phone: e.target.value })} placeholder="+992 90 000 00 00" inputMode="tel" />
+          </div>
+        </div>
+        <div className="field">
+          <label>Примечание для покупателя</label>
+          <input value={pay.note} onChange={(e) => setPay({ ...pay, note: e.target.value })} placeholder="Перевод по номеру карты, комиссия банка за счёт отправителя" />
+        </div>
+
+        {!payLoaded && <div className="hint">Загружаю текущие реквизиты…</div>}
+        {payMsg && (
+          <div
+            className="note-box"
+            style={payMsg.type === 'ok'
+              ? { background: '#ecfdf5', borderColor: '#a7f3d0', color: '#065f46' }
+              : { background: '#fef2f2', borderColor: '#fecaca', color: '#991b1b' }}
+          >
+            {payMsg.type === 'ok' ? '✅ ' : '⚠️ '}{payMsg.text}
+          </div>
+        )}
+        <button className="btn-primary" style={{ flex: 'none', padding: '13px 30px', marginTop: 6 }} disabled={payBusy} onClick={savePayment}>
+          {payBusy ? 'Сохраняю…' : 'Сохранить реквизиты'}
         </button>
       </div>
 
@@ -1596,7 +1713,7 @@ function PlanPage(p: { store: Store; headStore: Store; notify: (m: string) => vo
       </div>
 
       <div className="panel">
-        <h3>Тарифы платформы</h3>
+        <h3>Тарифы BozorTJ</h3>
         <div className="panel-sub">Цены и условия задаёт Парвиз — здесь всегда актуальные. Оплата — переводом, чек проверяет Парвиз.</div>
         <div className="tariff-row">
           {plans.map((t) => (
@@ -1684,7 +1801,7 @@ function PlanPage(p: { store: Store; headStore: Store; notify: (m: string) => vo
               <span>1</span>
               <div>
                 <b>Переведи {payPlan.price === 0 ? '0' : fmt(payPlan.price)} с.</b>
-                <small>на реквизиты платформы — выбери удобные</small>
+                <small>на реквизиты BozorTJ — выбери удобные</small>
               </div>
             </div>
             {cards.length === 0 ? (
@@ -1884,7 +2001,7 @@ function SellerCategoriesPage(p: {
           <h3>🧱 Категории магазина</h3>
           <div className="panel-sub">
             Платформенные категории можно скрыть у себя, а свои — добавить и разложить по подкатегориям.
-            Это видит только ваш магазин, каталог платформы не меняется.
+            Это видит только ваш магазин — общий каталог BozorTJ не меняется.
           </div>
         </div>
         <button
@@ -1895,7 +2012,7 @@ function SellerCategoriesPage(p: {
         </button>
       </div>
 
-      <h4 style={{ margin: '6px 0 8px' }}>Категории платформы</h4>
+      <h4 style={{ margin: '6px 0 8px' }}>Общие категории BozorTJ</h4>
       <div className="cat-grid">
         {platform.map((c) => {
           const hidden = hiddenSlug(c.slug)
@@ -1904,7 +2021,7 @@ function SellerCategoriesPage(p: {
               <span className="cat-chip-ic">{c.icon}</span>
               <b>{c.name}</b>
               <button className={`toggle ${hidden ? '' : 'on'}`} onClick={() => togglePlatform(c.slug, c.name)} />
-              <small>{hidden ? 'скрыта у вас' : 'показывается'}</small>
+              <small>{hidden ? 'не показывается' : 'показывается'}</small>
               {!c.parentSlug && (
                 <button
                   className="act-btn"

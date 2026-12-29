@@ -1177,7 +1177,7 @@ console.log('\n14. Этап 5 — тарифы, оплаты продавцов,
   // 14.4 Программа продавца: свои категории и тариф из базы.
   const adminTs = readFileSync(new URL('../src/admin.tsx', import.meta.url), 'utf8')
   check('продавец: раздел «Категории»', /key: 'categories'/.test(adminTs) && /function SellerCategoriesPage/.test(adminTs))
-  check('продавец: скрывает платформенные категории у себя', /hidePlatformCategory/.test(adminTs) && /Категории платформы/.test(adminTs))
+  check('продавец: скрывает общие категории у себя', /hidePlatformCategory/.test(adminTs) && /Общие категории BozorTJ/.test(adminTs))
   check('продавец: свои категории и подкатегории', /saveStoreCategory/.test(adminTs) && /deleteStoreCategory/.test(adminTs))
   check('продавец: тариф и срок из базы', /store\.loadPlans\(\)/.test(adminTs) && /оплачено до/.test(adminTs))
   check('продавец: «Продлить» отправляет чек', /submitSellerPayment\(/.test(adminTs) && /Отправить чек/.test(adminTs))
@@ -1379,7 +1379,7 @@ console.log('\n17. Покупатель — дизайн 1:1 по макету �
   check('макет: стеклянная шапка', /\.shop-app \.shop-head \{[\s\S]{0,300}backdrop-filter: blur\(12px\)/.test(sea))
 
   // 17.3 Hero-карусель на три слайда с автопрокруткой.
-  check('макет: три слайда баннера', /const HERO_SLIDES: \{ title: \(city\?: string\) => string; text: string \}\[\] = \[/.test(shopD))
+  check('макет: три слайда баннера', /const HERO_SLIDES: \{[\s\S]{0,160}title: \(city\?: string\) => string[\s\S]{0,120}\}\[\] = \[/.test(shopD) && /kicker: 'Данғара · Таджикистан'/.test(shopD))
   check('макет: слайды из макета', /Скидка 10% по промокоду SALE10/.test(shopD) && /Бесплатная доставка по Душанбе/.test(shopD) && /Всё нужное рядом/.test(shopD))
   check('макет: автопрокрутка раз в 5 секунд', /setInterval\(\(\) => setSlide\(\(s\) => \(s \+ 1\) % 3\), 5000\)/.test(shopD))
   check('макет: таймер останавливается вне главной', /if \(screen !== 'home'\) return/.test(shopD) && /clearInterval\(t\)/.test(shopD))
@@ -1406,7 +1406,7 @@ console.log('\n17. Покупатель — дизайн 1:1 по макету �
   // 17.6 Нижняя навигация-капсула с ползунком.
   check('макет: капсула навигации', /\.shop-app \.bottom-nav \{[\s\S]{0,400}border-radius: 30px/.test(sea) && /overflow: hidden/.test(sea))
   check('макет: ползунок навигации', /<span className="nav-ind"/.test(shopD) && /transition: transform \.55s/.test(sea))
-  check('макет: ползунок едет за вкладкой', /translateX\(\$\{\(navScreen === 'home' \? 0 : navScreen === 'catalog' \? 1 : navScreen === 'cart' \? 2 : 3\) \* 100\}%\)/.test(shopD))
+  check('макет: ползунок едет за вкладкой', /translateX\(\$\{\(navScreen === 'home' \? 0 : navScreen === 'catalog' \? 1 : navScreen === 'favs' \? 2 : navScreen === 'cart' \? 3 : 4\) \* 100\}%\)/.test(shopD) && /width: calc\(\(100% - 12px\) \/ 5\)/.test(sea))
   check('макет: анимация появления экрана', /@keyframes seaIn/.test(sea) && /\.shop-app \.screen-anim \{[\s\S]{0,140}cubic-bezier/.test(sea))
   check('макет: уважаем «меньше движения» и у покупателя', /prefers-reduced-motion: reduce[\s\S]{0,300}\.shop-app/.test(sea))
 
@@ -1424,7 +1424,7 @@ console.log('\n17. Покупатель — дизайн 1:1 по макету �
   check('иконки: все категории базы нарисованы', ['🛍️', '📱', '👕', '🧺', '💄', '🚴', '🧸', '🚗', '💊', '🍔', '🔧', '📚', '💐'].every((e) => iconsSrc.includes(`'${e}'`)))
   check('иконки: закрыть, поиск, гео, город', ['✕', '🔍', '📍', '🏙️', '☀️', '🌙', '❤️'].every((e) => iconsSrc.includes(`'${e}'`)))
   check('иконки: ключ с вариативным селектором и без', /replace\(\/\\uFE0F\/g, ''\)/.test(iconsSrc))
-  check('иконки: чипы категорий рисуются SVG', /<span className="cat-ic"><Icon e=\{c\.icon\} \/><\/span>/.test(shopD))
+  check('иконки: категории плитками рисуются SVG', /<span className="ct-ic"><Icon e=\{c\.icon\} \/><\/span>/.test(shopD) && /className="cat-tiles"/.test(shopD))
   check('иконки: в шапке нет эмодзи-квадратиков', /<Icon e="📍" \/>/.test(shopD) && /<Icon e=\{theme === 'dark' \? '☀️' : '🌙'\} \/>/.test(shopD))
   check('иконки: закрытие шторки — SVG, а не пустой квадрат', /className="x-btn"[^>]*><Icon e="✕" \/><\/button>/.test(locSrc))
   check('иконки: поиск и гео в шторке на иконках', /<Icon e="🔍" \/>/.test(locSrc) && /<Icon e="📍" \/> Рядом со мной/.test(locSrc))
@@ -1822,6 +1822,54 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('android: канал уведомлений создаётся', /createNotificationChannel/.test(mainJava) && /bozortj_downloads/.test(mainJava) && /bozortj_info/.test(mainJava))
   check('android: скачивание с прогрессом в шторке',
     /DownloadManager/.test(mainJava) && /VISIBILITY_VISIBLE_NOTIFY_COMPLETED/.test(mainJava) && /DIRECTORY_DOWNLOADS/.test(mainJava))
+
+  // ============ 23. Фото, избранное, реквизиты, категории ============
+  const indexCssN = readRel('src/index.css')
+  const shopSrc23 = readRel('src/shop.tsx')
+  const adminSrc23 = readRel('src/admin.tsx')
+  const programCssN = readRel('src/program.css')
+  const photoStripSrc = readRel('src/components/photo-strip.tsx')
+  const storeSrc = readRel('src/store.ts')
+  const buyerProfileSrc = readRel('src/buyer-profile.tsx')
+  const entrySrc23 = readRel('src/entry.tsx')
+  const bootSrc = readRel('src/lib/boot.ts')
+  const authSrc = readRel('src/auth-ui.tsx')
+  const parvizSrc = readRel('src/parviz.tsx')
+
+  check('фото: лента всех фото товара', /p-strip-scroll/.test(photoStripSrc) && /onScroll/.test(photoStripSrc))
+  check('фото: показываются целиком, без обрезки', /\.p-strip-scroll img \{[^}]*object-fit:contain/.test(indexCssN))
+  check('фото: листаются свайпом и точками', /\.p-strip-dots/.test(indexCssN) && /scroll-snap-type: x mandatory/.test(indexCssN))
+  check('фото: в карточках и акциях — все фото', (shopSrc23.match(/<PhotoStrip/g) || []).length >= 2)
+  check('фото: превью и галерея целиком', /\.thumbs img \{[^}]*object-fit:contain/.test(indexCssN) && /\.gallery-main img \{[^}]*object-fit:contain/.test(indexCssN))
+
+  check('избранное: отдельный экран со списком', /screen === 'favs'/.test(shopSrc23) && /className="fav-row"/.test(shopSrc23))
+  check('избранное: пятая вкладка в нижнем меню', /setScreen\('favs'\)/.test(shopSrc23) && /<span>Избранное<\/span>/.test(shopSrc23))
+  check('избранное: пустое состояние объясняет, что делать', /Избранное пока пустое/.test(shopSrc23) && /Нажми на сердечко/.test(shopSrc23))
+  check('избранное: подсказка после добавления', /Сохранили в избранное/.test(shopSrc23))
+  check('избранное: вход из профиля покупателя', /onFavs=\{\(\) => setScreen\('favs'\)\}/.test(shopSrc23) && /onClick=\{props\.onFavs\}/.test(buyerProfileSrc))
+
+  check('потянуть вниз: обновление товаров', /const ptrOnStart/.test(shopSrc23) && /className=\{`ptr /.test(shopSrc23) && /\.ptr \{/.test(indexCssN))
+  check('потянуть вниз: после обновления сообщение', /Обновили: показаны все актуальные товары/.test(shopSrc23))
+
+  check('реквизиты: магазин сохраняет номер карты', /saveStorePaymentDetails/.test(storeSrc) && /seller_save_payment_details/.test(storeSrc))
+  check('реквизиты: покупатель читает их при оплате', /loadStorePayment/.test(storeSrc) && /get_store_payment/.test(storeSrc))
+  check('реквизиты: поле в настройках продавца', /Реквизиты для покупателей/.test(adminSrc23) && /Номер карты/.test(adminSrc23))
+  check('реквизиты: показаны на экране оплаты', /className="pay-req"/.test(shopSrc23) && /Скопировать номер/.test(shopSrc23))
+  check('реквизиты: если не заполнены — подсказка позвонить', /Магазин ещё не указал номер карты/.test(shopSrc23))
+  check('контакты продавца видны покупателю', /sellerPay\?\.phone \|\| payStoreInfo\.phone/.test(shopSrc23))
+
+  check('категории продавца: карточки не наезжают', /\.cat-chip-card \{[^}]*flex-wrap:\s?wrap/.test(indexCssN) && /\.cat-chip-card \.act-btn \{[^}]*flex: 1 0 100%/.test(indexCssN))
+  check('категории: у списка больше нет горизонтальной прокрутки', /\.cat-row \{[^}]*overflow: visible/.test(indexCssN) && !/\.cat-row\{scrollbar-width:none/.test(programCssN))
+  check('категории покупателя: плитки как «Все товары»', /className="cat-tiles"/.test(shopSrc23) && /\.cat-tiles \{[^}]*grid-template-columns: repeat\(4, 1fr\)/.test(indexCssN))
+
+  check('главная: товар недели и самый продаваемый', /tp-ribbon/.test(shopSrc23) && /Товар недели/.test(shopSrc23) && /Самый продаваемый/.test(shopSrc23))
+  check('главная: популярные магазины', /className="store-strip"/.test(shopSrc23) && /Популярные магазины/.test(shopSrc23))
+  check('главная: баннер с цифрами и плавным появлением', /\.hero-stats \{/.test(indexCssN) && /@keyframes heroIn/.test(indexCssN))
+
+  check('запуск: заставка вместо пустого экрана', /id="boot"/.test(readRel('index.html')) && /hideBoot/.test(bootSrc))
+  check('запуск: при автозапуске не мелькает выбор роли', /if \(autoOpening && saved && !changing\)/.test(entrySrc23))
+  check('иконки: выход нарисован SVG, без ⏻', !/⏻/.test(adminSrc23) && !/⏻/.test(parvizSrc) && /className="logout-btn"/.test(adminSrc23))
+  check('тексты: без технических слов про сервер и Supabase', !/Фото не загрузилось на сервер/.test(adminSrc23) && !/Почта Supabase/.test(authSrc))
 
 // ============ Итог ============
 
