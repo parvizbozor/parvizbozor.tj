@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Icon } from './icons'
+import ThemeToggle from './components/theme-toggle'
 import type { Category, DemoOrder, Product, Promo, StatusKey, Store, Zone } from './data'
 import { STATUS_FLOW, STATUS_LABELS, effPrice, fmt } from './data'
 import LocationSheet from './components/location-sheet'
@@ -86,6 +88,7 @@ const payStatusLabel = (s: DemoOrder['paymentStatus']) =>
 
 export default function Admin(props: AdminProps) {
   const [page, setPage] = useState<AdminPage>('dash')
+  const [sideOpen, setSideOpen] = useState(false)
   const [globalQuery, setGlobalQuery] = useState('')
   const [selectedOrderId, setSelectedOrderId] = useState<number | null>(null)
   const [editing, setEditing] = useState<Product | null>(null)
@@ -122,12 +125,13 @@ export default function Admin(props: AdminProps) {
 
   return (
     <div className="admin-shell">
-      <aside className="admin-side">
+      {sideOpen && <div className="side-backdrop" onClick={() => setSideOpen(false)} />}
+      <aside className={`admin-side ${sideOpen ? 'open' : ''}`}>
         <div className="logo"><img className="side-icon" src="./bozortj-icon.png" alt="" />{(() => { const m = props.shopName.match(/^(.*?)(TJ|ТЈ)$/i); return m ? <>{m[1]}<b>{m[2]}</b></> : props.shopName })()}<small>Панель магазина</small></div>
         <nav className="side-nav">
           {nav.map((n) => (
-            <button key={n.key} className={page === n.key ? 'on' : ''} onClick={() => setPage(n.key)}>
-              {n.icon} {n.label}
+            <button key={n.key} className={page === n.key ? 'on' : ''} onClick={() => { setPage(n.key); setSideOpen(false) }}>
+              <Icon e={n.icon} /> {n.label}
               {n.badge != null && n.badge > 0 && <span className="cnt">{n.badge}</span>}
             </button>
           ))}
@@ -159,6 +163,9 @@ export default function Admin(props: AdminProps) {
           </div>
         )}
         <div className="admin-top">
+          <button className="menu-btn" onClick={() => setSideOpen(true)} title="Меню" aria-label="Меню">
+            <Icon e='📊' />
+          </button>
           <div>
             <h1>{PAGE_TITLES[page].title}</h1>
             <div className="sub">{PAGE_TITLES[page].sub}</div>
@@ -167,6 +174,7 @@ export default function Admin(props: AdminProps) {
             <span>🔍</span>
             <input placeholder="Поиск по товарам и заказам…" value={globalQuery} onChange={(e) => setGlobalQuery(e.target.value)} />
           </div>
+          <ThemeToggle />
           <NotificationsBell />
           <button className="btn-view-shop" onClick={props.onViewShop}>👁 Посмотреть магазин</button>
           {page === 'products' && (
