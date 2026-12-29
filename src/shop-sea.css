@@ -85,7 +85,7 @@
   background: linear-gradient(130deg, #0877c9, #12c2c9);
   color: #fff;
   box-shadow: 0 16px 34px rgba(0,149,199,.32);
-  animation: seaIn .5s both;
+  animation: heroIn .55s cubic-bezier(.22,.9,.24,1) both;
 }
 .hero-sea::after {
   content: ''; position: absolute; right: -40px; bottom: -60px; width: 180px; height: 180px;
@@ -319,7 +319,9 @@
 :root[data-theme="light"] .shop-app .bottom-nav button.on { color: #042a3f; }
 
 /* ---------- анимации макета ---------- */
-.shop-app .screen-anim { animation: seaIn .32s ease both; }
+.shop-app .screen-anim { animation: screenSea .36s cubic-bezier(.22,.9,.24,1) both; }
+@keyframes screenSea { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes heroIn { from { opacity: 0; transform: translateY(10px) scale(.985); } to { opacity: 1; transform: none; } }
 
 @keyframes seaIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
 @keyframes seaSpin { to { rotate: 360deg; } }
@@ -327,6 +329,10 @@
 @media (prefers-reduced-motion: reduce) {
   .hero-sea, .hero-sea::after, .shop-app .empty-state .big, .shop-app .p-card { animation: none !important; }
   .shop-app .bottom-nav .nav-ind { transition: none; }
+  .shop-app .sheet, .shop-app .sheet-bg, .shop-app .screen-anim { animation: none !important; }
+  .shop-app .p-card, .shop-app .deal-card, .shop-app .cat-chip .cat-ic,
+  .shop-app .loc-row, .shop-app .loc-geo, .shop-app .loc-best,
+  .shop-app .bottom-nav button .ui-ic { transition: none; }
 }
 
 /* ---------- приоритет макета над базовыми правилами тем ----------
@@ -396,3 +402,252 @@
   color: #06283a;
 }
 :root[data-theme="light"] .shop-app .section-head h2 { color: #042a3f; }
+
+/* ============================================================
+   Иконки вместо эмодзи + плавность + шторка адреса
+   ============================================================ */
+
+/* ---------- размеры и цвет иконок по месту ---------- */
+.shop-app .cat-ic .ui-ic { width: 24px; height: 24px; stroke-width: 1.7; color: #0b3d54; }
+.shop-app .cat-chip span { color: #d7ebfa; }
+.shop-app .cat-chip.on span { color: #bff4ff; }
+.shop-app .cat-chip.on .cat-ic .ui-ic { color: #fff; }
+.shop-app .four-sea .bi .ui-ic { width: 20px; height: 20px; stroke-width: 1.8; }
+.shop-app .city-pin .ui-ic { width: 14px; height: 14px; }
+.shop-app .city-caret .ui-ic { width: 12px; height: 12px; opacity: .8; }
+.shop-app .s-ic .ui-ic { width: 17px; height: 17px; opacity: .75; }
+.shop-app .s-clear { cursor: pointer; display: grid; place-items: center; opacity: .8; }
+.shop-app .s-clear .ui-ic { width: 15px; height: 15px; }
+.shop-app .p-store .ui-ic { width: 12px; height: 12px; }
+.shop-app .p-store { display: inline-flex; align-items: center; gap: 4px; }
+.shop-app .pi .ui-ic { width: 21px; height: 21px; }
+.shop-app .bp-ic .ui-ic { width: 19px; height: 19px; }
+.shop-app .ok-c .ui-ic { width: 26px; height: 26px; stroke-width: 2; }
+.shop-app .big .ui-ic { width: 46px; height: 46px; stroke-width: 1.3; opacity: .85; }
+.shop-app .chip-f .ui-ic { width: 14px; height: 14px; vertical-align: -2px; }
+.shop-app .note-box .ui-ic,
+.shop-app .mini-card h4 .ui-ic,
+.shop-app .back-row h3 .ui-ic,
+.shop-app .branch-hint .ui-ic { width: 16px; height: 16px; vertical-align: -2.5px; }
+.shop-app .fav-btn .ui-ic { width: 16px; height: 16px; stroke: #fb7185; stroke-width: 1.8; }
+.shop-app .fav-btn.on .ui-ic { fill: #f43f5e; stroke: #f43f5e; }
+
+/* ---------- плавность: одно движение на весь экран ---------- */
+.shop-app .phone-scroll,
+.shop-app .loc-list,
+.shop-app .cat-row,
+.shop-app .loc-regions { scroll-behavior: smooth; -webkit-overflow-scrolling: touch; }
+
+.shop-app .cat-chip .cat-ic {
+  transition: transform .3s cubic-bezier(.22,.9,.24,1), background .35s ease, box-shadow .35s ease, border-color .35s ease;
+}
+.shop-app .cat-chip:active .cat-ic { transform: scale(.94); }
+
+.shop-app .p-card,
+.shop-app .deal-card,
+.shop-app .cart-item,
+.shop-app .order-card,
+.shop-app .summary,
+.shop-app .mini-card,
+.shop-app .btn-primary,
+.shop-app .btn-outline,
+.shop-app .add-sea,
+.shop-app .deal-add,
+.shop-app .x-btn,
+.shop-app .loc-row,
+.shop-app .loc-region,
+.shop-app .loc-geo,
+.shop-app .loc-best,
+.shop-app .chip-f,
+.shop-app .icon-btn,
+.shop-app .city-chip,
+.shop-app .bottom-nav button,
+.shop-app .dots-sea button {
+  transition: transform .26s cubic-bezier(.22,.9,.24,1), box-shadow .3s ease,
+              background .3s ease, color .25s ease, border-color .3s ease, opacity .25s ease, width .35s ease;
+}
+.shop-app .loc-row:active,
+.shop-app .cat-item-row:active,
+.shop-app .branch-row:active,
+.shop-app .profile-row:active { transform: scale(.99); }
+.shop-app .p-card:active,
+.shop-app .deal-card:active { transform: scale(.995); }
+.shop-app .bottom-nav button:active .ui-ic { transform: scale(.9); }
+.shop-app .bottom-nav button .ui-ic { transition: transform .3s cubic-bezier(.22,.9,.24,1); }
+
+/* ---------- нижняя шторка: море, ничего не сжимается ---------- */
+.shop-app .sheet-bg {
+  background: rgba(2,8,18,.62);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  animation: seaFade .24s ease both;
+}
+@keyframes seaFade { from { opacity: 0; } to { opacity: 1; } }
+
+.shop-app .sheet {
+  max-height: min(92dvh, 820px);
+  padding: 6px 12px calc(16px + env(safe-area-inset-bottom, 0px));
+  border-radius: 26px 26px 0 0;
+  background: linear-gradient(180deg, #0b3153 0%, #07203a 55%, #04101f 100%);
+  border-top: 1px solid rgba(127,233,255,.3);
+  box-shadow: 0 -22px 60px rgba(0,0,0,.55), inset 0 1px 1px rgba(255,255,255,.18);
+  color: #eaf6ff;
+  animation: sheetUp .34s cubic-bezier(.16,.84,.3,1) both;
+}
+/* Внутри шторки ничто не сжимается: раньше из-за этого пропадала шапка
+   и обрезались кнопки регионов. Растягивается только список. */
+.shop-app .sheet > * { flex: 0 0 auto; }
+.shop-app .sheet .loc-list { flex: 1 1 auto; min-height: 140px; }
+.shop-app .sheet .branch-choices { flex: 1 1 auto; min-height: 120px; }
+.shop-app .sheet .branch-sheet-sub { flex: 0 0 auto; color: #9fc3da; }
+:root[data-theme="light"] .shop-app .sheet .branch-sheet-sub { color: #5b7f93; }
+.shop-app .sheet .loc-regions { flex: 0 0 auto; }
+
+.shop-app .sheet-grab { background: rgba(255,255,255,.3); }
+.shop-app .sheet-head { padding: 0 2px 10px; }
+.shop-app .sheet-head h3 { font-size: 16.5px; letter-spacing: -.2px; color: #f2fbff; }
+.shop-app .sheet-label { color: #9fc3da; }
+
+.shop-app .x-btn {
+  width: 36px; height: 36px; border-radius: 12px;
+  display: grid; place-items: center;
+  background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.26); color: #eaf6ff;
+}
+.shop-app .x-btn .ui-ic { width: 17px; height: 17px; }
+.shop-app .x-btn:active { transform: scale(.94); }
+
+.shop-app .loc-search {
+  background: rgba(255,255,255,.09);
+  border: 1px solid rgba(255,255,255,.22);
+  border-radius: 14px;
+  gap: 9px;
+}
+.shop-app .loc-search .ui-ic { width: 17px; height: 17px; color: #8fc0da; flex: none; }
+.shop-app .loc-search input { color: #f2fbff; font-size: 14px; }
+.shop-app .loc-search input::placeholder { color: rgba(214,236,248,.55); }
+.shop-app .loc-search button { color: #b9d8ea; display: grid; place-items: center; padding: 0 2px; }
+.shop-app .loc-search button .ui-ic { width: 15px; height: 15px; }
+
+.shop-app .loc-geo {
+  display: flex; align-items: center; justify-content: center; gap: 7px;
+  background: rgba(79,224,255,.12);
+  border: 1px dashed rgba(79,224,255,.45);
+  color: #a8ecff;
+}
+.shop-app .loc-geo .ui-ic { width: 15px; height: 15px; }
+.shop-app .loc-geo:disabled { opacity: .65; }
+
+.shop-app .loc-region {
+  background: rgba(255,255,255,.08);
+  border: 1px solid rgba(255,255,255,.2);
+  color: #dceffb;
+  white-space: nowrap;
+  line-height: 1.15;
+}
+.shop-app .loc-region.on {
+  background: linear-gradient(90deg, #4fe0ff, #37e6c0);
+  border-color: transparent;
+  color: #042a3f;
+}
+
+.shop-app .loc-row { border-bottom: 1px solid rgba(255,255,255,.1); border-radius: 12px; color: #eaf6ff; }
+.shop-app .loc-row:active { background: rgba(79,224,255,.14); }
+.shop-app .loc-pin .ui-ic { width: 16px; height: 16px; color: #7fd9f2; }
+.shop-app .loc-name { font-size: 13.5px; font-weight: 650; }
+.shop-app .loc-region-tag { color: #8fb6cc; }
+.shop-app .loc-empty { color: #9dbccf; }
+
+/* подсказка и «похоже, это он» — чтобы адрес выбирали из справочника */
+.shop-app .loc-hint {
+  margin: 0 2px 8px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: #9dbccf;
+}
+.shop-app .loc-best {
+  width: 100%;
+  display: flex; flex-direction: column; align-items: stretch; gap: 4px;
+  text-align: left;
+  margin-bottom: 8px; padding: 10px 12px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(79,224,255,.22), rgba(55,230,192,.16));
+  border: 1px solid rgba(79,224,255,.5);
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.25);
+  color: #eaf6ff;
+}
+.shop-app .loc-best:active { transform: scale(.99); }
+.shop-app .loc-best-tag {
+  font-size: 9.5px; font-weight: 900; letter-spacing: .7px; text-transform: uppercase; color: #8ff0ff;
+}
+.shop-app .loc-best-main { display: flex; align-items: center; gap: 7px; }
+.shop-app .loc-best-main .ui-ic { width: 17px; height: 17px; color: #a8ecff; flex: none; }
+.shop-app .loc-best-main b { font-size: 14.5px; }
+.shop-app .loc-best-main small { font-size: 11px; color: #a9cade; white-space: nowrap; }
+.shop-app .loc-best-go { font-size: 11.5px; font-weight: 800; color: #a8ecff; }
+
+.shop-app .loc-picked {
+  background: rgba(79,224,255,.12);
+  border: 1px solid rgba(79,224,255,.35);
+  border-radius: 15px;
+}
+.shop-app .loc-picked-main b { color: #f2fbff; font-size: 15px; }
+.shop-app .loc-picked-main span { color: #9dbccf; }
+.shop-app .loc-change { color: #7fe6ff; }
+
+/* ---------- та же шторка днём: пена ---------- */
+:root[data-theme="light"] .shop-app .sheet {
+  background: linear-gradient(180deg, #ffffff 0%, #f2fbff 62%, #e6f5fc 100%);
+  border-top-color: #ffffff;
+  box-shadow: 0 -22px 60px rgba(8,52,92,.22), inset 0 1px 1px #fff;
+  color: #06283a;
+}
+:root[data-theme="light"] .shop-app .sheet-grab { background: rgba(8,52,92,.18); }
+:root[data-theme="light"] .shop-app .sheet-head h3 { color: #042a3f; }
+:root[data-theme="light"] .shop-app .sheet-label { color: #6b8ea3; }
+:root[data-theme="light"] .shop-app .x-btn {
+  background: #fff; border-color: rgba(8,52,92,.14); color: #0b2b3c;
+  box-shadow: 0 6px 16px rgba(8,52,92,.10);
+}
+:root[data-theme="light"] .shop-app .loc-search {
+  background: #fff; border-color: rgba(8,52,92,.14);
+}
+:root[data-theme="light"] .shop-app .loc-search .ui-ic { color: #6b8ea3; }
+:root[data-theme="light"] .shop-app .loc-search input { color: #06283a; }
+:root[data-theme="light"] .shop-app .loc-search input::placeholder { color: #8fa8b8; }
+:root[data-theme="light"] .shop-app .loc-search button { color: #6b8ea3; }
+:root[data-theme="light"] .shop-app .loc-geo {
+  background: rgba(10,147,184,.08); border-color: rgba(10,147,184,.42); color: #076b86;
+}
+:root[data-theme="light"] .shop-app .loc-region {
+  background: #fff; border-color: rgba(8,52,92,.14); color: #35566b;
+}
+:root[data-theme="light"] .shop-app .loc-region.on {
+  background: linear-gradient(90deg, #4fe0ff, #37e6c0); border-color: transparent; color: #042a3f;
+}
+:root[data-theme="light"] .shop-app .loc-row { border-bottom-color: rgba(8,52,92,.1); color: #06283a; }
+:root[data-theme="light"] .shop-app .loc-row:active { background: rgba(10,147,184,.1); }
+:root[data-theme="light"] .shop-app .loc-pin .ui-ic { color: #0a93b8; }
+:root[data-theme="light"] .shop-app .loc-region-tag { color: #6b8ea3; }
+:root[data-theme="light"] .shop-app .loc-empty { color: #6b8ea3; }
+:root[data-theme="light"] .shop-app .loc-hint { color: #5b7f93; }
+:root[data-theme="light"] .shop-app .loc-best {
+  background: linear-gradient(135deg, rgba(79,224,255,.28), rgba(55,230,192,.2));
+  border-color: rgba(10,147,184,.4);
+  color: #06283a;
+}
+:root[data-theme="light"] .shop-app .loc-best-tag { color: #0a6e8b; }
+:root[data-theme="light"] .shop-app .loc-best-main .ui-ic { color: #0a6e8b; }
+:root[data-theme="light"] .shop-app .loc-best-main small { color: #4c6b7d; }
+:root[data-theme="light"] .shop-app .loc-best-go { color: #0a6e8b; }
+:root[data-theme="light"] .shop-app .loc-picked {
+  background: rgba(10,147,184,.1); border-color: rgba(10,147,184,.3);
+}
+:root[data-theme="light"] .shop-app .loc-picked-main b { color: #042a3f; }
+:root[data-theme="light"] .shop-app .loc-picked-main span { color: #5b7f93; }
+:root[data-theme="light"] .shop-app .loc-change { color: #076b86; }
+
+/* иконки категорий днём */
+:root[data-theme="light"] .shop-app .cat-ic .ui-ic { color: #0b3d54; }
+:root[data-theme="light"] .shop-app .cat-chip.on .cat-ic .ui-ic { color: #fff; }
+:root[data-theme="light"] .shop-app .cat-chip span { color: #35566b; }
+:root[data-theme="light"] .shop-app .cat-chip.on span { color: #0a5d78; }

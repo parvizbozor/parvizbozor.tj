@@ -5,6 +5,7 @@
 //                   с расстоянием, остатком и кнопкой «Заказать отсюда».
 //   BranchSheet   — выбор филиала при оформлении заказа (нижняя шторка),
 //                   показывает, где хватает остатка на всю корзину.
+import { Icon } from '../icons'
 import type { BranchOption } from '../store'
 
 /** 12.4 → «12 км», 0.35 → «350 м», null → «». */
@@ -31,7 +32,7 @@ export function BranchesBlock(props: BlockProps) {
   if (loading) {
     return (
       <div className="mini-card store-branch-block">
-        <h4>📍 Есть в филиалах</h4>
+        <h4><Icon e="📍" /> Есть в филиалах</h4>
         <div className="branch-skel" />
         <div className="branch-skel short" />
       </div>
@@ -40,7 +41,7 @@ export function BranchesBlock(props: BlockProps) {
   if (!branches.length) return null
   return (
     <div className="mini-card store-branch-block">
-      <h4>📍 Есть в филиалах <span className="branch-count-badge">{branches.length}</span></h4>
+      <h4><Icon e="📍" /> Есть в филиалах <span className="branch-count-badge">{branches.length}</span></h4>
       {props.hasAddress ? (
         <p className="branch-hint">Ближайшие к адресу: {props.myPlace || 'ваш город'}</p>
       ) : (
@@ -58,7 +59,7 @@ export function BranchesBlock(props: BlockProps) {
                   {b.name}
                 </button>
                 <div className="branch-item-meta">
-                  <span className="branch-item-addr">📍 {b.address || 'адрес уточняется'}</span>
+                  <span className="branch-item-addr"><Icon e="📍" /> {b.address || 'адрес уточняется'}</span>
                   {dist ? <span className="branch-item-dist">· {dist}</span> : null}
                 </div>
                 <span className={`branch-item-stock ${b.stock <= 3 ? 'low' : ''}`}>
@@ -102,8 +103,8 @@ export function BranchSheet(props: SheetProps) {
       <div className="sheet branch-sheet" onClick={(e) => e.stopPropagation()}>
         <div className="sheet-grab" />
         <div className="sheet-head">
-          <h3>🏬 Откуда заказать</h3>
-          <button className="x-btn" onClick={props.onClose}>✕</button>
+          <h3><Icon e="🏬" /> Откуда заказать</h3>
+          <button className="x-btn" onClick={props.onClose} aria-label="Закрыть"><Icon e="✕" /></button>
         </div>
         <p className="branch-sheet-sub">Заказ придёт в выбранный филиал — он соберёт и передаст курьеру.</p>
         <div className="branch-choices">
@@ -121,7 +122,7 @@ export function BranchSheet(props: SheetProps) {
                 <span className="bc-radio">{props.chosenId === c.storeId ? '●' : '○'}</span>
                 <span className="bc-text">
                   <b>{c.name}</b>
-                  <small>📍 {c.address || 'адрес уточняется'}{dist ? ` · ${dist}` : ''}</small>
+                  <small><Icon e="📍" /> {c.address || 'адрес уточняется'}{dist ? ` · ${dist}` : ''}</small>
                   <small className={full ? 'bc-ok' : none ? 'bc-no' : 'bc-part'}>
                     {full
                       ? '✓ есть всё из корзины'

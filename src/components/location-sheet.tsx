@@ -4,7 +4,13 @@
 //   регион → район → населённый пункт → улица/дом.
 // Плюс кнопка «рядом со мной»: берём координаты телефона и показываем
 // ближайшие населённые пункты (та же формула, что в SQL distance_km).
+//
+// Важно: город/село берём ТОЛЬКО из справочника — как только в поиске есть
+// совпадения, сверху сразу появляется подсказка «похоже, это он» с кнопкой.
+// Так адреса не смешиваются: улица пишется отдельно, а населённый пункт
+// всегда имеет точные координаты и правильный регион.
 import { useEffect, useMemo, useState } from 'react'
+import { Icon } from '../icons'
 import {
   formatAddress,
   districtsOf,
@@ -61,6 +67,12 @@ export default function LocationSheet({ value, title = 'Куда доставл�
   }, [data, query, region])
   const districts = useMemo(() => (data && region ? districtsOf(data, region) : []), [data, region])
 
+  // «Похоже, это он»: самое точное совпадение сразу на виду, чтобы адрес
+  // выбирали из справочника, а не набирали руками.
+  const typed = query.trim().length >= 2
+  const best = typed && list.length > 0 ? list[0] : null
+  const rest = best ? list.slice(1) : list
+
   function pickGeo() {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       notify?.('Телефон не даёт координаты — выбери город в списке')
@@ -78,7 +90,7 @@ export default function LocationSheet({ value, title = 'Куда доставл�
         setRegion(near[0].region)
         setQuery('')
         setPicked(near[0])
-        notify?.(`📍 Ближайший населённый пункт: ${near[0].name}`)
+        notify?.(`Ближайший населённый пункт: ${near[0].name}`)
       },
       () => {
         setGeoBusy(false)
@@ -92,6 +104,7 @@ export default function LocationSheet({ value, title = 'Куда доставл�
     setPicked(s)
     setRegion(s.region)
     setDistrict('')
+    setQuery('')
   }
 
   function save() {
@@ -112,13 +125,13 @@ export default function LocationSheet({ value, title = 'Куда доставл�
         <div className="sheet-grab" />
         <div className="sheet-head">
           <h3>{picked ? 'Адрес доставки' : title}</h3>
-          <button className="x-btn" onClick={onClose} aria-label="Закрыть">✕</button>
+          <button className="x-btn" onClick={onClose} aria-label="Закрыть"><Icon e="✕" /></button>
         </div>
 
         {!picked ? (
           <>
             <div className="loc-search">
-              <span>🔍</span>
+              <Icon e="🔍" />
               <input
                 autoFocus
                 placeholder="Город, район или нас. пункт…"
@@ -128,14 +141,14 @@ export default function LocationSheet({ value, title = 'Куда доставл�
                   if (e.target.value) setRegion('')
                 }}
               />
-              {query && <button onClick={() => setQuery('')}>✕</button>}
+              {query && <button onClick={() => setQuery('')} aria-label="Очистить"><Icon e="✕" /></button>}
             </div>
 
             <button className="loc-geo" disabled={geoBusy} onClick={pickGeo}>
-              {geoBusy ? '⏳ Определяем…' : '📍 Рядом со мной'}
+              {geoBusy ? <><Icon e="⏳" /> Определяем…</> : <><Icon e="📍" /> Рядом со мной</>}
             </button>
 
-            {!query && regions.length > 0 && (
+            {!typed && regions.length > 0 && (
               <div className="loc-regions">
                 {regions.map((r) => (
                   <button key={r} className={`loc-region ${region === r ? 'on' : ''}`} onClick={() => setRegion(region === r ? '' : r)}>
@@ -145,12 +158,36 @@ export default function LocationSheet({ value, title = 'Куда доставл�
               </div>
             )}
 
+            {typed && best && (
+              <button className="loc-best" onClick={() => choose(best)}>
+                <span className="loc-best-tag">Похоже, это он</span>
+                <span className="loc-best-main">
+                  <Icon e={best.city ? '🏙️' : '📍'} />
+                  <b>{best.name}</b>
+                  <small>{best.region}</small>
+                </span>
+                <span className="loc-best-go">Выбрать</span>
+              </button>
+            )}
+
+            {typed && !loading && (
+              <div className="loc-hint">
+                {list.length > 0
+                  ? `${list.length} совпадений в справочнике — нажми на нужный, чтобы не ошибиться с городом. Улицу впишешь на следующем шаге.`
+                  : 'Такого населённого пункта нет в справочнике. Выбери ближайший город из списка — улицу и дом впишешь дальше.'}
+              </div>
+            )}
+
+            {!typed && (
+              <div className="loc-hint">Город, район или село — из справочника Таджикистана. Улицу впишешь на следующем шаге.</div>
+            )}
+
             <div className="loc-list">
               {loading && <div className="loc-empty">Загружаем адреса Таджикистана…</div>}
               {!loading && list.length === 0 && <div className="loc-empty">Ничего не нашлось. Попробуй другое название.</div>}
-              {list.map((s) => (
+              {rest.map((s) => (
                 <button key={`${s.region}-${s.name}-${s.lat}`} className={`loc-row ${s.city ? 'city' : ''}`} onClick={() => choose(s)}>
-                  <span className="loc-pin">{s.city ? '🏙️' : '📍'}</span>
+                  <span className="loc-pin"><Icon e={s.city ? '🏙️' : '📍'} /></span>
                   <span className="loc-name">{s.name}</span>
                   <span className="loc-region-tag">{s.region}</span>
                 </button>
@@ -182,7 +219,7 @@ export default function LocationSheet({ value, title = 'Куда доставл�
 
             <div className="sheet-label">Улица, дом, квартира</div>
             <div className="loc-search">
-              <span>🏠</span>
+              <Icon e="🏠" />
               <input placeholder="Например: ул. Рудаки, 56, кв. 12" value={street} onChange={(e) => setStreet(e.target.value)} />
             </div>
 

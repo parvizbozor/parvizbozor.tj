@@ -167,10 +167,10 @@ export default function Shop(props: ShopProps) {
         const p = await store.getBuyerProfile()
         if (p) {
           setBuyer(p); setFName(p.fullName.split(' ')[0] || p.fullName); setFPhone(p.phone); setFEmail(p.email)
-          setAccMsg({ type: 'ok', text: '✅ Аккаунт создан! Теперь ты в своей учётке.' })
+          setAccMsg({ type: 'ok', text: 'Аккаунт создан! Теперь ты в своей учётке.' })
         } else {
           setAccMode('login')
-          setAccMsg({ type: 'ok', text: '✅ Аккаунт создан! Войди с этим логином и паролем.' })
+          setAccMsg({ type: 'ok', text: 'Аккаунт создан! Войди с этим логином и паролем.' })
         }
         setAPassword('')
       } else if (accMode === 'login') {
@@ -179,7 +179,7 @@ export default function Shop(props: ShopProps) {
         if (!r.ok) { setAccMsg({ type: 'err', text: r.error || 'Неверный логин или пароль.' }); setAccBusy(false); return }
         const p = await store.getBuyerProfile()
         if (p) { setBuyer(p); setFName(p.fullName.split(' ')[0] || p.fullName); setFPhone(p.phone); setFEmail(p.email) }
-        setAccMsg({ type: 'ok', text: '✅ Вы вошли в аккаунт.' })
+        setAccMsg({ type: 'ok', text: 'Вы вошли в аккаунт.' })
       }
     } catch {
       setAccMsg({ type: 'err', text: 'Ошибка. Проверь связь с интернетом.' })
@@ -294,7 +294,7 @@ export default function Shop(props: ShopProps) {
     props.onAddToCart(selected.id, detailQty)
     setScreen('checkout')
     const b = props.stores.find((x) => x.id === storeId)
-    notify(`🏬 ${selected.name} — заказ из «${b?.name || 'филиала'}»`)
+    notify(`${selected.name} — заказ из «${b?.name || 'филиала'}»`)
   }
 
   /** Страница магазина: все его товары и филиалы. */
@@ -399,7 +399,7 @@ export default function Shop(props: ShopProps) {
       setAppliedPromo(promo)
       setPromoInput(promo.code)
       setPromoError('')
-      notify(`🎁 Промокод ${promo.code}: скидка ${promo.percent}%`)
+      notify(`Промокод ${promo.code}: скидка ${promo.percent}%`)
     } else {
       setAppliedPromo(null)
       setPromoError('Такого промокода нет. Попробуй SALE10')
@@ -458,10 +458,10 @@ export default function Shop(props: ShopProps) {
         setPayResult(res.status as any)
         setPayBusy(false)
         if (res.status === 'paid') {
-          props.notify('✅ Оплата прошла успешно!')
+          props.notify('Оплата прошла успешно!')
           props.onRefresh()
         } else if (res.status === 'underpaid') {
-          props.notify('⚠️ Недоплата — подожди Парвиза')
+          props.notify('Недоплата — подожди Парвиза')
         }
       } else {
         setPayResult('rejected')
@@ -505,7 +505,7 @@ export default function Shop(props: ShopProps) {
         <div className="crow-right">
           <span className="crow-price">{fmt(effPrice(p))} с.</span>
           {p.discount > 0 && <span className="p-old" style={{ display: 'block', marginLeft: 0 }}>{fmt(p.price)} с.</span>}
-          <button className="crow-add" disabled={p.stock === 0} onClick={() => { props.onAddToCart(p.id, 1); notify(`🛒 ${p.brand} — в корзине`) }}>
+          <button className="crow-add" disabled={p.stock === 0} onClick={() => { props.onAddToCart(p.id, 1); notify(`${p.brand} — в корзине`) }}>
             {p.stock === 0 ? '—' : '＋ В корзину'}
           </button>
         </div>
@@ -522,18 +522,18 @@ export default function Shop(props: ShopProps) {
           <Logo name={props.shopName} />
           <div className="head-actions">
             <button className="city-chip" onClick={() => setAddrOpen(true)}>
-              <span className="city-pin">📍</span>{address?.settlement || 'Душанбе'} <span className="city-caret">▾</span>
+              <span className="city-pin"><Icon e="📍" /></span>{address?.settlement || 'Душанбе'} <span className="city-caret"><Icon e="▾" /></span>
             </button>
-            <button className="icon-btn" onClick={toggleTheme} aria-label="Светлая или тёмная тема">{theme === 'dark' ? '☀️' : '🌙'}</button>
+            <button className="icon-btn" onClick={toggleTheme} aria-label="Светлая или тёмная тема"><Icon e={theme === 'dark' ? '☀️' : '🌙'} /></button>
             <button className="icon-btn" onClick={() => setScreen('profile')} aria-label="Профиль">
-              {buyer ? <span className="icon-initial">{(buyer.fullName || buyer.login || '?').trim().charAt(0).toUpperCase()}</span> : '👤'}
+              {buyer ? <span className="icon-initial">{(buyer.fullName || buyer.login || '?').trim().charAt(0).toUpperCase()}</span> : <Icon e="👤" />}
             </button>
           </div>
         </div>
         <div className="search-box">
-          <span>🔍</span>
+          <span className="s-ic"><Icon e="🔍" /></span>
           <input placeholder="Поиск: телефон, кроссовки, куртка, кофе…" value={search} onChange={(e) => setSearch(e.target.value)} />
-          {search && <span style={{ cursor: 'pointer' }} onClick={() => setSearch('')}>✕</span>}
+          {search && <span className="s-clear" onClick={() => setSearch('')}><Icon e="✕" /></span>}
         </div>
       </div>
 
@@ -560,7 +560,7 @@ export default function Shop(props: ShopProps) {
 
         {screen === 'store' && !activeStore && (
           <div className="empty-state">
-            <div className="big">🏪</div>
+            <div className="big"><Icon e="🏪" /></div>
             <h3>Магазин не найден</h3>
             <p>Возможно, продавец убрал его с платформы.</p>
             <button className="btn-primary" style={{ flex: 'none', padding: '12px 26px', marginTop: 16 }} onClick={() => setScreen('home')}>На главную</button>
@@ -590,7 +590,7 @@ export default function Shop(props: ShopProps) {
               <div className="hero-sea" key={slide}>
                 <h1>{HERO_SLIDES[slide].title(address?.settlement)}</h1>
                 <p>{HERO_SLIDES[slide].text}</p>
-                <button className="code-sea" onClick={() => { applyPromo('SALE10'); setScreen('cart') }}>SALE10 −10% 🎁</button>
+                <button className="code-sea" onClick={() => { applyPromo('SALE10'); setScreen('cart') }}><Icon e="🎁" /> SALE10 −10%</button>
               </div>
               <div className="dots-sea">
                 {HERO_SLIDES.map((_, i) => (
@@ -601,21 +601,21 @@ export default function Shop(props: ShopProps) {
               <div className="cat-row">
                 {visibleCategories.map((c) => (
                   <button key={c.slug} className={`cat-chip ${cat === c.slug ? 'on' : ''}`} onClick={() => setCat(c.slug)}>
-                    <span className="cat-ic">{c.icon}</span>
+                    <span className="cat-ic"><Icon e={c.icon} /></span>
                     <span>{c.name}</span>
                   </button>
                 ))}
               </div>
 
               <div className="four-sea">
-                <div><span className="bi">🚚</span><span>Доставка<br />по всему РТ</span></div>
-                <div><span className="bi">💵</span><span>Оплата<br />при получении</span></div>
-                <div><span className="bi">🎁</span><span>Промокод<br />SALE10 −10%</span></div>
-                <div><span className="bi">↩️</span><span>Возврат<br />7 дней</span></div>
+                <div><span className="bi"><Icon e="🚚" /></span><span>Доставка<br />по всему РТ</span></div>
+                <div><span className="bi"><Icon e="💵" /></span><span>Оплата<br />при получении</span></div>
+                <div><span className="bi"><Icon e="🎁" /></span><span>Промокод<br />SALE10 −10%</span></div>
+                <div><span className="bi"><Icon e="↩️" /></span><span>Возврат<br />7 дней</span></div>
               </div>
 
               <div className="section-head" style={{ paddingBottom: 3 }}>
-                <h2><span className="fire">🔥</span> Акции дня</h2>
+                <h2><span className="fire"><Icon e="🔥" /></span> Акции дня</h2>
                 <span style={{ fontSize: 11, fontWeight: 800, color: '#e11d48' }}>скидки до −25%</span>
               </div>
               <div className="deal-row">
@@ -632,7 +632,7 @@ export default function Shop(props: ShopProps) {
                           <span className="d-price">{fmt(effPrice(p))} с.</span>
                           <span className="d-old">{fmt(p.price)} с.</span>
                         </div>
-                        <button className="deal-add" disabled={p.stock === 0} title="В корзину" onClick={() => { props.onAddToCart(p.id, 1); notify(`🛒 ${p.brand} — в корзине`) }}>+</button>
+                        <button className="deal-add" disabled={p.stock === 0} title="В корзину" onClick={() => { props.onAddToCart(p.id, 1); notify(`${p.brand} — в корзине`) }}>+</button>
                       </div>
                     </div>
                   </div>
@@ -652,13 +652,13 @@ export default function Shop(props: ShopProps) {
               {filtered.length === 0 ? (
                 activeProducts.length === 0 ? (
                   <div className="empty-state">
-                    <div className="big">🏪</div>
+                    <div className="big"><Icon e="🏪" /></div>
                     <h3>Магазины подключаются</h3>
                     <p>Товары появятся, как только продавцы их добавят.<br />Продавец может открыть магазин за пару минут.</p>
                   </div>
                 ) : (
                   <div className="empty-state">
-                    <div className="big">🔍</div>
+                    <div className="big"><Icon e="🔍" /></div>
                     <h3>Ничего не нашлось</h3>
                     <p>Попробуй другой запрос или категорию.</p>
                   </div>
@@ -673,7 +673,7 @@ export default function Shop(props: ShopProps) {
                         <div className="p-imgwrap">
                           <img src={p.image} alt={p.name} loading="lazy" onClick={() => openProduct(p.id)} style={{ cursor: 'pointer' }} />
                           {p.discount > 0 && <span className="badge-sale">−{p.discount}%</span>}
-                          <button className="fav-btn" onClick={() => props.onToggleFav(p.id)}>{favs.includes(p.id) ? '❤️' : '🤍'}</button>
+                          <button className={`fav-btn ${favs.includes(p.id) ? 'on' : ''}`} onClick={() => props.onToggleFav(p.id)} aria-label="В избранное"><Icon e="❤️" /></button>
                           <span className={`badge-stock ${p.stock === 0 ? 'out' : p.stock <= 5 ? 'low' : ''}`}>
                             {p.stock === 0 ? 'Нет в наличии' : p.stock <= 5 ? `Осталось ${p.stock} шт` : 'В наличии'}
                           </span>
@@ -683,7 +683,7 @@ export default function Shop(props: ShopProps) {
                           <div className="p-name" onClick={() => openProduct(p.id)}>{p.name}</div>
                           {storeOf(p) && (
                             <button className="p-store" onClick={() => openStore(storeOf(p)!.id)}>
-                              {storeOf(p)!.emoji || '🏪'} {storeOf(p)!.name}
+                              <Icon e={storeOf(p)!.emoji || '🏪'} /> {storeOf(p)!.name}
                             </button>
                           )}
                           <div className="p-rate">★ {p.rating} <span>· {p.reviews} отзывов</span></div>
@@ -697,7 +697,7 @@ export default function Shop(props: ShopProps) {
                               disabled={p.stock === 0}
                               title="В корзину"
                               aria-label="В корзину"
-                              onClick={() => { props.onAddToCart(p.id, 1); notify(`🛒 ${p.brand} — в корзине`) }}
+                              onClick={() => { props.onAddToCart(p.id, 1); notify(`${p.brand} — в корзине`) }}
                             >
                               {p.stock === 0 ? '—' : inCart > 0 ? `×${inCart}` : '+'}
                             </button>
@@ -714,9 +714,9 @@ export default function Shop(props: ShopProps) {
           {screen === 'detail' && selected && (
             <>
               <div className="back-row">
-                <button onClick={() => setScreen('home')}>←</button>
+                <button onClick={() => setScreen('home')}><Icon e="←" /></button>
                 <h3>{selected.name}</h3>
-                <button onClick={() => props.onToggleFav(selected.id)}>{favs.includes(selected.id) ? '❤️' : '🤍'}</button>
+                <button className={`fav-btn ${favs.includes(selected.id) ? 'on' : ''}`} onClick={() => props.onToggleFav(selected.id)} aria-label="В избранное"><Icon e="❤️" /></button>
               </div>
               <div className="gallery-main">
                 <img src={selected.images[galleryIdx] || selected.image} alt={selected.name} />
@@ -746,14 +746,14 @@ export default function Shop(props: ShopProps) {
 
                 {storeOf(selected) && (
                   <div className="mini-card">
-                    <h4>{storeOf(selected)!.type === 'shop' ? '🏪 Продавец' : '🛎️ Исполнитель услуги'}</h4>
+                    <h4><Icon e={storeOf(selected)!.type === 'shop' ? '🏪' : '🛎️'} /> {storeOf(selected)!.type === 'shop' ? 'Продавец' : 'Исполнитель услуги'}</h4>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
-                      <span style={{ width: 44, height: 44, flex: 'none', borderRadius: 14, background: `${storeOf(selected)!.color}22`, display: 'grid', placeItems: 'center', fontSize: 23 }}>{storeOf(selected)!.emoji}</span>
+                      <span style={{ width: 44, height: 44, flex: 'none', borderRadius: 14, background: `${storeOf(selected)!.color}22`, display: 'grid', placeItems: 'center' }}><Icon e={storeOf(selected)!.emoji || '🏪'} /></span>
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <b style={{ fontSize: 14, cursor: 'pointer' }} onClick={() => openStore(storeOf(selected)!.id)}>{storeOf(selected)!.name}</b>
                         <span className={`pill ${storeOf(selected)!.type === 'shop' ? 'accepted' : 'delivering'}`} style={{ marginLeft: 7 }}>{storeOf(selected)!.type === 'shop' ? 'Магазин' : 'Услуга'}</span>
                         <div style={{ fontSize: 11.5, color: '#64748b', marginTop: 3 }}>
-                          📍 {storeOf(selected)!.city} · ★ {storeOf(selected)!.rating || 'новый'} · на BozorTJ с {storeOf(selected)!.joined}
+                          <Icon e="📍" /> {storeOf(selected)!.city} · ★ {storeOf(selected)!.rating || 'новый'} · на BozorTJ с {storeOf(selected)!.joined}
                         </div>
                       </div>
                     </div>
@@ -792,7 +792,7 @@ export default function Shop(props: ShopProps) {
                 </div>
 
                 <div className="mini-card">
-                  <h4>🚚 Доставка по Таджикистану</h4>
+                  <h4><Icon e="🚚" /> Доставка по Таджикистану</h4>
                   {zones.slice(0, 3).map((z) => (
                     <div className="spec-row" key={z.id}>
                       <b>{z.city}</b>
@@ -828,13 +828,13 @@ export default function Shop(props: ShopProps) {
           {screen === 'cart' && (
             <>
               <div className="back-row">
-                <button onClick={() => setScreen('home')}>←</button>
+                <button onClick={() => setScreen('home')}><Icon e="←" /></button>
                 <h3>Корзина {cartCount > 0 && `· ${cartCount} товар(а)`}</h3>
                 {cartCount > 0 && <button style={{ width: 'auto', padding: '0 12px', color: '#dc2626', fontSize: 12.5, fontWeight: 700 }} onClick={() => { props.onClearCart(); setAppliedPromo(null); notify('🧹 Корзина очищена') }}>Очистить</button>}
               </div>
               {cartItems.length === 0 ? (
                 <div className="empty-state">
-                  <div className="big">🛒</div>
+                  <div className="big"><Icon e="🛒" /></div>
                   <h3>Корзина пустая</h3>
                   <p>Загляни в каталог — электроника, одежда,<br />продукты и товары для дома.</p>
                   <button className="btn-primary" style={{ flex: 'none', padding: '12px 26px', marginTop: 16 }} onClick={() => setScreen('home')}>Перейти в каталог</button>
@@ -854,13 +854,13 @@ export default function Shop(props: ShopProps) {
                           <button onClick={() => props.onSetCartQty(p.id, Math.min(p.stock, qty + 1))}>+</button>
                         </div>
                       </div>
-                      <button className="remove-link" onClick={() => props.onSetCartQty(p.id, 0)}>✕</button>
+                      <button className="remove-link" onClick={() => props.onSetCartQty(p.id, 0)} aria-label="Убрать"><Icon e="✕" /></button>
                     </div>
                   ))}
 
                   <div className="free-line">
                     {subtotal >= FREE_DELIVERY_FROM
-                      ? '✅ Доставка по Душанбе бесплатна'
+                      ? 'Доставка по Душанбе бесплатна'
                       : `До бесплатной доставки по Душанбе: ${fmt(Math.max(0, FREE_DELIVERY_FROM - subtotal))} с.`}
                     <div className="bar-sea"><i style={{ width: `${Math.min(100, (subtotal / FREE_DELIVERY_FROM) * 100)}%` }} /></div>
                   </div>
@@ -873,8 +873,8 @@ export default function Shop(props: ShopProps) {
                   {promoError && <div style={{ padding: '7px 16px 0', fontSize: 12.5, color: '#dc2626', fontWeight: 700 }}>{promoError}</div>}
                   {appliedPromo && (
                     <div className="promo-ok">
-                      🎁 Промокод {appliedPromo.code} — скидка {appliedPromo.percent}% ({fmt(promoDiscount)} с.)
-                      <button style={{ float: 'right', border: 0, background: 'none', fontWeight: 900 }} onClick={() => { setAppliedPromo(null); setPromoInput('') }}>✕</button>
+                      <Icon e="🎁" /> Промокод {appliedPromo.code} — скидка {appliedPromo.percent}% ({fmt(promoDiscount)} с.)
+                      <button style={{ float: 'right', border: 0, background: 'none', fontWeight: 900 }} onClick={() => { setAppliedPromo(null); setPromoInput('') }} aria-label="Убрать промокод"><Icon e="✕" /></button>
                     </div>
                   )}
 
@@ -895,17 +895,17 @@ export default function Shop(props: ShopProps) {
           {screen === 'checkout' && (
             <>
               <div className="back-row">
-                <button onClick={() => setScreen('cart')}>←</button>
+                <button onClick={() => setScreen('cart')}><Icon e="←" /></button>
                 <h3>Оформление заказа</h3>
               </div>
               <div style={{ height: 12 }} />
               {branchChoices.length > 1 && chosenBranch && (
                 <button type="button" className="branch-pick-row" onClick={() => setBranchSheetOpen(true)}>
-                  <span className="bp-ic">🏬</span>
+                  <span className="bp-ic"><Icon e="🏬" /></span>
                   <span className="bp-text">
                     <b>Заказ из: {chosenBranch.name}</b>
                     <small>
-                      📍 {chosenBranch.address}
+                      <Icon e="📍" /> {chosenBranch.address}
                       {chosenBranch.available < chosenBranch.total ? ' · не всё есть, можно выбрать другой филиал' : ' · всё есть в наличии'}
                     </small>
                   </span>
@@ -938,14 +938,14 @@ export default function Shop(props: ShopProps) {
 
               <div style={{ padding: '6px 14px 8px', fontSize: 13, fontWeight: 800 }}>Способ оплаты</div>
               <button type="button" className={`pay-opt ${fPayment === 'cash' ? 'on' : ''}`} onClick={() => setFPayment('cash')}>
-                <span className="pi">💵</span>
+                <span className="pi"><Icon e="💵" /></span>
                 <span>
                   <b>Оплата при получении</b>
                   <p>Наличными курьеру или переводом после проверки товара.</p>
                 </span>
               </button>
               <button type="button" className={`pay-opt ${fPayment === 'online_pending' ? 'on' : ''}`} onClick={() => setFPayment('online_pending')}>
-                <span className="pi">💳</span>
+                <span className="pi"><Icon e="💳" /></span>
                 <span>
                   <b>Онлайн-оплата (чек банка)</b>
                   <p>Переведи на карту и пришли чек — система проверит и активирует заказ.</p>
@@ -957,7 +957,7 @@ export default function Shop(props: ShopProps) {
                 {promoDiscount > 0 && <div className="sum-row"><span>Промокод {appliedPromo?.code}</span><span className="green">−{fmt(promoDiscount)} с.</span></div>}
                 <div className="sum-row">
                   <span>Доставка в г. {fCity}</span>
-                  {deliveryCost === 0 ? <span className="free">Бесплатно 🎉</span> : <b>{fmt(deliveryCost)} с.</b>}
+                  {deliveryCost === 0 ? <span className="free">Бесплатно</span> : <b>{fmt(deliveryCost)} с.</b>}
                 </div>
                 {zone?.freeFrom != null && deliveryCost > 0 && (
                   <div className="sum-row"><span style={{ fontSize: 11.5, color: '#94a3b8' }}>Бесплатно от {fmt(zone.freeFrom)} с. — не хватает {fmt(zone.freeFrom - (subtotal - promoDiscount))} с.</span><span /></div>
@@ -975,13 +975,13 @@ export default function Shop(props: ShopProps) {
 
           {screen === 'success' && (
             <div className="success-wrap">
-              <div className="ok-c">✓</div>
+              <div className="ok-c"><Icon e="✓" /></div>
               <h2>Заказ принят!</h2>
               <p>Спасибо за покупку. Менеджер скоро позвонит<br />и подтвердит заказ.<br />Статус можно смотреть в разделе «Заказы».</p>
               <div className="ord-num">Заказ № {lastOrderNumber}</div>
               {paymentCode && (
                 <div className="note-box" style={{ margin: '14px 0 0', background: '#ecfdf5', borderColor: '#a7f3d0', color: '#065f46' }}>
-                  🔑 <b>Код оплаты:</b> <code>{paymentCode}</code> — привози его в чек или покажи менеджеру.
+                  <Icon e="🔑" /> <b>Код оплаты:</b> <code>{paymentCode}</code> — привози его в чек или покажи менеджеру.
                 </div>
               )}
               <div style={{ display: 'flex', gap: 9, marginTop: 22 }}>
@@ -994,12 +994,12 @@ export default function Shop(props: ShopProps) {
           {screen === 'pay' && (
             <>
               <div className="back-row">
-                <button onClick={() => setScreen('success')}>←</button>
+                <button onClick={() => setScreen('success')}><Icon e="←" /></button>
                 <h3>Оплата заказа № {lastOrderNumber}</h3>
               </div>
               <div style={{ padding: '0 16px' }}>
                 <div className="note-box">
-                  💳 <b>Заказ {fmt(payTotal)} с.</b> Переведите сумму на карту магазина (детали ниже),<br />
+                  <Icon e="💳" /> <b>Заказ {fmt(payTotal)} с.</b> Переведите сумму на карту магазина (детали ниже),<br />
                   загрузите чек перевода — система сама проверит чек, сумму, карту и статус,<br />
                   и активирует заказ, если всё совпадёт.
                 </div>
@@ -1012,9 +1012,9 @@ export default function Shop(props: ShopProps) {
                   <div className="field" style={{ marginTop: 12 }}>
                     <label>Реквизиты продавца</label>
                     <div style={{ background: '#f8fafc', borderRadius: 10, padding: 12, fontSize: 13, lineHeight: 1.7 }}>
-                      🏪 {payStoreInfo.name}<br />
-                      📍 {payStoreInfo.address || '—'}<br />
-                      📞 {payStoreInfo.phone}
+                      <Icon e="🏪" /> {payStoreInfo.name}<br />
+                      <Icon e="📍" /> {payStoreInfo.address || '—'}<br />
+                      <Icon e="📞" /> {payStoreInfo.phone}
                     </div>
                   </div>
                 )}
@@ -1041,25 +1041,25 @@ export default function Shop(props: ShopProps) {
                   />
                 </div>
                 <div className="field" style={{ marginTop: 12 }}>
-                  <label>📷 Загрузить фото чека (необязательно)</label>
+                  <label><Icon e="📷" /> Загрузить фото чека (необязательно)</label>
                   <input ref={fileRef} type="file" accept="image/*" capture="environment" style={{ fontSize: 12 }} onChange={(e) => onPayFile(e.target.files?.[0] ?? null)} />
                 </div>
 
                 {payResult === 'paid' && (
-                  <div className="note-box" style={{ background: '#ecfdf5', borderColor: '#a7f3d0', color: '#065f46' }}>✅ Оплата подтверждена! Заказ активирован.</div>
+                  <div className="note-box" style={{ background: '#ecfdf5', borderColor: '#a7f3d0', color: '#065f46' }}><Icon e="✓" /> Оплата подтверждена! Заказ активирован.</div>
                 )}
                 {payResult === 'underpaid' && (
-                  <div className="note-box" style={{ background: '#fffbeb', borderColor: '#fde68a', color: '#92400e' }}>⚠️ Недоплата. Заказ поставлен в «ожидание» — Парвиз проверит чек.</div>
+                  <div className="note-box" style={{ background: '#fffbeb', borderColor: '#fde68a', color: '#92400e' }}><Icon e="⚠" /> Недоплата. Заказ поставлен в «ожидание» — Парвиз проверит чек.</div>
                 )}
                 {payResult === 'rejected' && (
-                  <div className="note-box" style={{ background: '#fef2f2', borderColor: '#fecaca', color: '#991b1b' }}>❌ Чек не прошёл проверку. Проверьте данные и отправьте чек ещё раз.</div>
+                  <div className="note-box" style={{ background: '#fef2f2', borderColor: '#fecaca', color: '#991b1b' }}><Icon e="✕" /> Чек не прошёл проверку. Проверьте данные и отправьте чек ещё раз.</div>
                 )}
                 {payResult === 'pending' && (
                   <div className="note-box" style={{ background: '#eff6ff', borderColor: '#bfdbfe', color: '#1e40af' }}>⏳ Чек принят в обработку. Парвиз примет решение.</div>
                 )}
 
                 <button className="btn-primary" style={{ width: '100%', marginTop: 16 }} disabled={payBusy || (!payReceiptText && !payFile)} onClick={submitPayment}>
-                  {payBusy ? 'Проверка…' : '✅ Отправить чек и проверить'}
+                  {payBusy ? 'Проверка…' : 'Отправить чек и проверить'}
                 </button>
                 <div style={{ display: 'flex', gap: 9, marginTop: 12 }}>
                   <button className="btn-outline" onClick={() => setScreen('orders')}>Статус заказа</button>
@@ -1072,21 +1072,21 @@ export default function Shop(props: ShopProps) {
           {screen === 'catalog' && (
             <>
               <div className="back-row">
-                <button onClick={() => setScreen('home')}>←</button>
-                <h3>🧱 Каталог BozorTJ</h3>
+                <button onClick={() => setScreen('home')}><Icon e="←" /></button>
+                <h3><Icon e="🧱" /> Каталог BozorTJ</h3>
                 <span className="pill paid">{activeProducts.length} товаров</span>
               </div>
               <div className="search-box" style={{ margin: '11px 13px 0' }}>
-                <span>🔍</span>
+                <span className="s-ic"><Icon e="🔍" /></span>
                 <input placeholder="Поиск по каталогу: телефон, куртка, пицца…" value={search} onChange={(e) => setSearch(e.target.value)} />
-                {search && <span style={{ cursor: 'pointer' }} onClick={() => setSearch('')}>✕</span>}
+                {search && <span className="s-clear" onClick={() => setSearch('')}><Icon e="✕" /></span>}
               </div>
               {storeFilter != null && props.stores.find((s) => s.id === storeFilter) && (
                 <div className="promo-ok" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <span style={{ flex: 1 }}>
-                    🏪 Товары магазина <b>{props.stores.find((s) => s.id === storeFilter)!.name}</b> · {props.stores.find((s) => s.id === storeFilter)!.city}
+                    <Icon e="🏪" /> Товары магазина <b>{props.stores.find((s) => s.id === storeFilter)!.name}</b> · {props.stores.find((s) => s.id === storeFilter)!.city}
                   </span>
-                  <button style={{ border: 0, background: 'none', fontWeight: 900 }} onClick={() => setStoreFilter(null)}>✕</button>
+                  <button style={{ border: 0, background: 'none', fontWeight: 900 }} onClick={() => setStoreFilter(null)} aria-label="Сбросить"><Icon e="✕" /></button>
                 </div>
               )}
               {!search.trim() && !catalogCat && storeFilter == null && (
@@ -1101,7 +1101,7 @@ export default function Shop(props: ShopProps) {
                       </button>
                     ))}
                   </div>
-                  <div className="note-box" style={{ margin: '4px 13px 16px' }}>💡 Категорией «Все товары» смотрится весь каталог. Скидки включаются кнопкой «🔥 Только со скидкой» внутри категории.</div>
+                  <div className="note-box" style={{ margin: '4px 13px 16px' }}><Icon e="💡" /> Категорией «Все товары» смотрится весь каталог. Скидки включаются кнопкой «🔥 Только со скидкой» внутри категории.</div>
                 </>
               )}
               {(search.trim() || catalogCat || storeFilter != null) && (
@@ -1122,17 +1122,17 @@ export default function Shop(props: ShopProps) {
                     </select>
                   </div>
                   <div style={{ display: 'flex', gap: 7, padding: '0 13px 9px', flexWrap: 'wrap' }}>
-                    <button className={`chip-f ${onlyDiscount ? 'on' : ''}`} onClick={() => setOnlyDiscount(!onlyDiscount)}>🔥 Только со скидкой</button>
+                    <button className={`chip-f ${onlyDiscount ? 'on' : ''}`} onClick={() => setOnlyDiscount(!onlyDiscount)}><Icon e="🔥" /> Только со скидкой</button>
                     {catalogCat && !search.trim() && (
-                      <button className="chip-f" onClick={() => setCatalogCat(null)}>← Все категории</button>
+                      <button className="chip-f" onClick={() => setCatalogCat(null)}><Icon e="←" /> Все категории</button>
                     )}
                     {search.trim() && (
-                      <button className="chip-f" onClick={() => setSearch('')}>✕ Сбросить поиск</button>
+                      <button className="chip-f" onClick={() => setSearch('')}><Icon e="✕" /> Сбросить поиск</button>
                     )}
                   </div>
                   {catalogResults.length === 0 ? (
                     <div className="empty-state">
-                      <div className="big">🧺</div>
+                      <div className="big"><Icon e="🧺" /></div>
                       <h3>Здесь пока пусто</h3>
                       <p>В этой категории пока нет товаров с доступом.<br />Попробуй другую категорию или сбрось фильтры.</p>
                       <button className="btn-primary" style={{ flex: 'none', padding: '11px 22px', marginTop: 14 }} onClick={() => { setSearch(''); setCatalogCat(null); setStoreFilter(null); setOnlyDiscount(false) }}>Сбросить фильтры</button>
@@ -1148,7 +1148,7 @@ export default function Shop(props: ShopProps) {
           {screen === 'orders' && (
             <>
               <div className="back-row">
-                <button onClick={() => setScreen('home')}>←</button>
+                <button onClick={() => setScreen('home')}><Icon e="←" /></button>
                 <h3>Мои заказы</h3>
               </div>
               <p style={{ padding: '10px 16px 4px', fontSize: 12, color: '#94a3b8', lineHeight: 1.5 }}>
@@ -1156,7 +1156,7 @@ export default function Shop(props: ShopProps) {
               </p>
               <div style={{ height: 8 }} />
               {orders.length === 0 && (
-                <div className="empty-state"><div className="big">📦</div><h3>Заказов пока нет</h3></div>
+                <div className="empty-state"><div className="big"><Icon e="📦" /></div><h3>Заказов пока нет</h3></div>
               )}
               {[...orders].sort((a, b) => b.number - a.number).map((o) => {
                 const idx = STATUS_FLOW.indexOf(o.status)
@@ -1179,7 +1179,7 @@ export default function Shop(props: ShopProps) {
                         ))}
                       </div>
                     ) : (
-                      <div style={{ marginTop: 8, fontSize: 12, color: '#991b1b', fontWeight: 700 }}>❌ Заказ отменён. Если это ошибка — позвони в магазин.</div>
+                      <div style={{ marginTop: 8, fontSize: 12, color: '#991b1b', fontWeight: 700 }}><Icon e="✕" /> Заказ отменён. Если это ошибка — позвони в магазин.</div>
                     )}
                     <div className="oc-items">
                       {o.items.map((it, i) => (
@@ -1197,7 +1197,7 @@ export default function Shop(props: ShopProps) {
                     </div>
                     {(o as any).paymentCode && (
                       <div style={{ marginTop: 6, fontSize: 11.5, color: '#64748b', display: 'flex', gap: 6 }}>
-                        🔑 Код оплаты: <code style={{ background: '#f1f5f9', padding: '2px 6px', borderRadius: 6 }}>{(o as any).paymentCode}</code>
+                        <Icon e="🔑" /> Код оплаты: <code style={{ background: '#f1f5f9', padding: '2px 6px', borderRadius: 6 }}>{(o as any).paymentCode}</code>
                       </div>
                     )}
                   </div>
@@ -1228,7 +1228,7 @@ export default function Shop(props: ShopProps) {
             setAddress(a)
             saveAddress(a)
             setAddrOpen(false)
-            notify(`📍 Доставка: ${formatAddress(a)}`)
+            notify(`Доставка: ${formatAddress(a)}`)
           }}
         />
       )}
@@ -1241,7 +1241,7 @@ export default function Shop(props: ShopProps) {
           setOrderBranch(id)
           setBranchSheetOpen(false)
           const b = branchChoices.find((c) => c.storeId === id)
-          if (b) notify(`🏬 Заказ из «${b.name}»`)
+          if (b) notify(`Заказ из «${b.name}»`)
         }}
         onClose={() => setBranchSheetOpen(false)}
       />
@@ -1254,7 +1254,7 @@ export default function Shop(props: ShopProps) {
                 <h2>{buyer ? 'Моя учётка' : 'Аккаунт покупателя'}</h2>
                 <p>Гость может покупать без регистрации. Зарегистрируйся — чтобы следить за заказами.</p>
               </div>
-              <button className="x-btn" onClick={() => setAccOpen(false)}>✕</button>
+              <button className="x-btn" onClick={() => setAccOpen(false)} aria-label="Закрыть"><Icon e="✕" /></button>
             </div>
 
             {buyer ? (
@@ -1273,8 +1273,8 @@ export default function Shop(props: ShopProps) {
             ) : (
               <>
                 <div className="chips" style={{ marginBottom: 14 }}>
-                  <button className={`chip-f ${accMode === 'login' ? 'on' : ''}`} onClick={() => { setAccMode('login'); setAccMsg(null) }}>🔑 Войти</button>
-                  <button className={`chip-f ${accMode === 'register' ? 'on' : ''}`} onClick={() => { setAccMode('register'); setAccMsg(null) }}>✨ Регистрация</button>
+                  <button className={`chip-f ${accMode === 'login' ? 'on' : ''}`} onClick={() => { setAccMode('login'); setAccMsg(null) }}><Icon e="🔑" /> Войти</button>
+                  <button className={`chip-f ${accMode === 'register' ? 'on' : ''}`} onClick={() => { setAccMode('register'); setAccMsg(null) }}><Icon e="✨" /> Регистрация</button>
                 </div>
 
                 {accMode === 'register' && (
