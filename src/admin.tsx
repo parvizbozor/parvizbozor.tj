@@ -8,6 +8,7 @@ import { formatAddress, type AddressValue } from './lib/locations'
 import type { BranchInput, StockMove } from './store'
 import * as store from './store'
 import { checkReceipt, providerLabel, receiptAutoCheck } from './lib/receipt'
+import { goToRole } from './lib/role'
 
 const prettyCardNumber = store.prettyCardNumber
 
@@ -1027,6 +1028,27 @@ function SettingsPage(p: {
             Откройте раздел «Мой тариф» и отправьте чек об оплате.
           </div>
         )}
+      </div>
+
+      <div className="panel" style={{ maxWidth: 760 }}>
+        <h3>Вторая программа</h3>
+        <div className="panel-sub">
+          BozorTJ — одно приложение: покупатель и продавец живут вместе. Переключиться можно здесь.
+        </div>
+        <div
+          className="role-switch"
+          role="button"
+          tabIndex={0}
+          onClick={() => goToRole('buyer')}
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') goToRole('buyer') }}
+        >
+          <span className="rs-ic">🛒</span>
+          <span className="rs-txt">
+            <b>Открыть магазин покупателя</b>
+            <small>Каталог, корзина и заказы — глазами вашего клиента</small>
+          </span>
+          <span className="rs-go">›</span>
+        </div>
       </div>
     </>
   )

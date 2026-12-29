@@ -8,6 +8,7 @@ import StorePage from './store-page'
 import { BranchSheet, BranchesBlock, type BranchChoice } from './components/branch-picker'
 import LocationSheet from './components/location-sheet'
 import { deliveryCity, distanceKm as distanceBetween, formatAddress, loadSavedAddress, saveAddress, type AddressValue } from './lib/locations'
+import { goToRole } from './lib/role'
 import { useTheme } from './lib/use-theme'
 
 export interface NewOrderPayload {
@@ -1264,6 +1265,20 @@ export default function Shop(props: ShopProps) {
                   <div><div className="k">Телефон</div><div className="v">{buyer.phone || '—'}</div></div>
                   <div><div className="k">Логин</div><div className="v">{buyer.login || buyer.email}</div></div>
                   <div><div className="k">Роль</div><div className="v">Покупатель</div></div>
+                </div>
+                <div className="role-switch"
+                  role="button"
+                  tabIndex={0}
+                  style={{ marginBottom: 12 }}
+                  onClick={() => goToRole('seller')}
+                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') goToRole('seller') }}
+                >
+                  <span className="rs-ic"><Icon e="🏪" /></span>
+                  <span className="rs-txt">
+                    <b>Я ещё и продавец</b>
+                    <small>Переключиться в панель магазина — товары, склад и заказы</small>
+                  </span>
+                  <span className="rs-go">›</span>
                 </div>
                 <div className="modal-actions">
                   <button className="btn-primary" onClick={() => setAccOpen(false)}>Продолжить покупки</button>

@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { PasswordInput, RecoveryScreen, ResetPasswordPanel } from './auth-ui'
 import './index.css'
 import './sea-theme.css'
+import './program.css'
 import * as store from './store'
 import { LIVE } from './store'
 import Admin from './admin'
@@ -361,23 +362,18 @@ function SellerLogin({ onLogin, onNotify }: { onLogin: (login: string, password:
 
   if (reset) {
     return (
-      <div className="login-wrap">
+      <div className="au">
         <ResetPasswordPanel page="seller" defaultLogin={login} onBack={() => setReset(false)} />
       </div>
     )
   }
 
   return (
-    <div className="login-wrap">
+    <div className="au">
       <form className="login-card" onSubmit={(e) => { e.preventDefault(); submit() }}>
-        <div className="logo" style={{ textAlign: 'center' }}><img className="login-icon" src="./bozortj-icon.png" alt="BozorTJ" /><div style={{ fontSize: 26, fontWeight: 900 }}>🏪 BozorTJ</div><small>Панель магазина · продавец</small></div>
-        <h2>{mode === 'register' ? 'Создать магазин' : 'Вход для магазина'}</h2>
-        <p>Владелец магазина добавляет товары, фото,<br />скидки и принимает заказы своего филиала.</p>
-
-        <div className="chips" style={{ marginBottom: 14 }}>
-          <button type="button" className={`chip-f ${mode === 'login' ? 'on' : ''}`} onClick={() => { setMode('login'); setMsg(null) }}>🔑 Войти</button>
-          <button type="button" className={`chip-f ${mode === 'register' ? 'on' : ''}`} onClick={() => { setMode('register'); setMsg(null) }}>✨ Регистрация</button>
-        </div>
+        <img className="au-logo" src="./bozortj-icon.png" alt="BozorTJ" />
+        <h2>{mode === 'register' ? 'Создать магазин' : 'С возвращением'}</h2>
+        <p>{mode === 'register' ? 'Магазин появится сразу после регистрации.' : 'Войдите в панель магазина BozorTJ.'}</p>
 
         {mode === 'register' && (
           <>
@@ -409,7 +405,7 @@ function SellerLogin({ onLogin, onNotify }: { onLogin: (login: string, password:
                   </button>
                 ))}
               </div>
-              <small style={{ color: '#64748b', fontSize: 11.5, marginTop: 6, display: 'block' }}>
+              <small style={{ opacity: .65, fontSize: 11.5, marginTop: 6, display: 'block' }}>
                 Пробный — 14 дней бесплатно. Платный тариф включится после подтверждения оплаты,
                 а до этого магазин уже работает.
               </small>
@@ -419,7 +415,7 @@ function SellerLogin({ onLogin, onNotify }: { onLogin: (login: string, password:
 
         <div className="field">
           <label>Логин магазина</label>
-          <input value={login} onChange={(e) => setLogin(e.target.value)} placeholder="ваш логин" />
+          <input value={login} onChange={(e) => setLogin(e.target.value)} placeholder="ваш логин" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
         </div>
 
         <div className="field">
@@ -428,25 +424,22 @@ function SellerLogin({ onLogin, onNotify }: { onLogin: (login: string, password:
         </div>
 
         {msg && (
-          <div className="note-box" style={msg.type === 'ok' ? { background: '#ecfdf5', borderColor: '#a7f3d0', color: '#065f46' } : { background: '#fef2f2', borderColor: '#fecaca', color: '#991b1b' }}>
+          <div className="note-box" style={msg.type === 'ok' ? { background: 'rgba(16,185,129,.16)', borderColor: 'rgba(16,185,129,.45)', color: '#b9f7dd' } : undefined}>
             {msg.text}
           </div>
         )}
 
-        {mode === 'login' ? (
-          <div className="login-actions">
-            <button className="btn-primary" type="submit" disabled={busy}>
-              {busy ? 'Подожди…' : 'Войти в панель магазина'}
-            </button>
-            <button className="btn-alt" type="button" onClick={() => { setReset(true); setMsg(null) }}>
-              🔑 Забыли пароль?
-            </button>
-          </div>
-        ) : (
-          <button className="btn-primary" style={{ width: '100%', marginTop: 4 }} type="submit" disabled={busy}>
-            {busy ? 'Подожди…' : 'Создать магазин'}
+        <button className="btn-primary au-go" type="submit" disabled={busy}>
+          {busy ? 'Подождите…' : mode === 'login' ? 'Войти' : 'Создать магазин'}
+        </button>
+
+        <div className="au-links">
+          <button type="button" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setMsg(null) }}>
+            {mode === 'login' ? 'Регистрация' : 'Уже есть магазин'}
           </button>
-        )}
+          <button type="button" onClick={() => { setReset(true); setMsg(null) }}>Забыли пароль?</button>
+          <button type="button" onClick={() => { window.location.href = './index.html' }}>Сменить программу</button>
+        </div>
       </form>
     </div>
   )
@@ -493,13 +486,9 @@ function CreateStoreScreen(p: {
   }
 
   return (
-    <div className="login-wrap">
+    <div className="au">
       <form className="login-card" onSubmit={(e) => { e.preventDefault(); submit() }}>
-        <div className="logo" style={{ textAlign: 'center' }}>
-          <img className="login-icon" src="./bozortj-icon.png" alt="BozorTJ" />
-          <div style={{ fontSize: 26, fontWeight: 900 }}>🏪 BozorTJ</div>
-          <small>Панель магазина · продавец</small>
-        </div>
+        <img className="au-logo" src="./bozortj-icon.png" alt="BozorTJ" />
         <h2>У аккаунта пока нет магазина</h2>
         <p>
           {p.login ? <>Ты вошёл как <b>@{p.login}</b>. </> : null}
@@ -541,7 +530,7 @@ function CreateStoreScreen(p: {
               </button>
             ))}
           </div>
-          <small style={{ color: '#64748b', fontSize: 11.5, marginTop: 6, display: 'block' }}>
+          <small style={{ opacity: .65, fontSize: 11.5, marginTop: 6, display: 'block' }}>
             Пробный — 14 дней бесплатно. Платный тариф включится после подтверждения оплаты,
             а до этого магазин уже работает.
           </small>
@@ -554,7 +543,7 @@ function CreateStoreScreen(p: {
         )}
 
         <div className="login-actions">
-          <button className="btn-primary" type="submit" disabled={busy}>
+          <button className="btn-primary au-go" type="submit" disabled={busy}>
             {busy ? 'Создаю магазин…' : 'Создать магазин'}
           </button>
           <button className="btn-alt" type="button" onClick={p.onLogout}>Выйти</button>
