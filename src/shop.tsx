@@ -284,7 +284,12 @@ export default function Shop(props: ShopProps) {
   const zoneCost = zone ? (zone.freeFrom != null && subtotal - promoDiscount >= zone.freeFrom ? 0 : zone.cost) : 30
   // Продавец может указать свою сумму доставки у товара — тогда она важнее цены по городу.
   const productDelivery = cartItems.reduce((sum, x) => sum + Math.max(0, x.product.deliveryPrice || 0) * x.qty, 0)
-  const deliveryCost = productDelivery > 0 ? productDelivery : zoneCost
+  // Если продавец задал «доставку по умолчанию» — берём её, а не цену города.
+  const storeDelivery = Math.max(
+    0,
+    ...cartItems.map((x) => props.stores.find((st) => st.id === x.product.storeId)?.deliveryPrice || 0),
+  )
+  const deliveryCost = productDelivery > 0 ? productDelivery : storeDelivery > 0 ? storeDelivery : zoneCost
   const total = subtotal - promoDiscount + deliveryCost
 
   const selected = products.find((p) => p.id === selectedId) || null
@@ -608,7 +613,6 @@ export default function Shop(props: ShopProps) {
     if (fPayment === 'cash' && !allowCash && allowOnline) setFPayment('online_pending')
     if (fPayment === 'online_pending' && !allowOnline && allowCash) setFPayment('cash')
   }, [screen, checkoutStorePay, allowCash, allowOnline, fPayment])
-  const [payCopied, setPayCopied] = useState(false)
   useEffect(() => {
     if (screen !== 'pay' || !payStoreInfo) return
     let alive = true
@@ -617,9 +621,11 @@ export default function Shop(props: ShopProps) {
   }, [screen, payStoreInfo?.id])
 
   const copyToClipboard = (text: string) => {
-    const done = () => { setPayCopied(true); setTimeout(() => setPayCopied(false), 1800) }
+    const value = String(text || '').trim()
+    if (!value) return
+    const done = () => props.notify(`📋 Скопировано: ${value}`)
     try {
-      navigator.clipboard?.writeText(text).then(done).catch(done)
+      navigator.clipboard?.writeText(value).then(done).catch(done)
     } catch { done() }
   }
 
@@ -1153,7 +1159,7 @@ export default function Shop(props: ShopProps) {
                 <div className="sum-row"><span>Товары ({cartCount})</span><b>{fmt(subtotal)} с.</b></div>
                 {promoDiscount > 0 && <div className="sum-row"><span>Промокод {appliedPromo?.code}</span><span className="green">−{fmt(promoDiscount)} с.</span></div>}
                 <div className="sum-row">
-                  <span>{productDelivery > 0 ? 'Доставка по товарам' : `Доставка в г. ${fCity}`}</span>
+                  <span>{productDelivery > 0 || storeDelivery > 0 ? 'Доставка магазина' : `Доставка в г. ${fCity}`}</span>
                   {deliveryCost === 0 ? <span className="free">Бесплатно</span> : <b>{fmt(deliveryCost)} с.</b>}
                 </div>
                 {zone?.freeFrom != null && deliveryCost > 0 && (
@@ -1232,13 +1238,16 @@ export default function Shop(props: ShopProps) {
                             <div className="pr-row"><span>Владелец</span><b>{sellerPay.holder}</b></div>
                           )}
                           {sellerPay?.note && <div className="pr-note"><Icon e="💡" /> {sellerPay.note}</div>}
-                          <button
-                            type="button"
-                            className="pr-copy"
-                            onClick={() => copyToClipboard(sellerPay?.card || sellerPay?.payPhone || '')}
-                          >
-                            <Icon e={payCopied ? '✓' : '📋'} /> {payCopied ? 'Номер скопирован' : 'Скопировать номер'}
-                          </button>
+                          {sellerPay?.card && (
+                            <button type="button" className="pr-copy" onClick={() => copyToClipboard(sellerPay.card)}>
+                              <Icon e="📋" /> Скопировать номер карты
+                            </button>
+                          )}
+                          {sellerPay?.payPhone && (
+                            <button type="button" className="pr-copy" onClick={() => copyToClipboard(sellerPay.payPhone)}>
+                              <Icon e="📱" /> Скопировать номер кошелька
+                            </button>
+                          )}
                         </>
                       ) : (
                         <div className="pr-empty">

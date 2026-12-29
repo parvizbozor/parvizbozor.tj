@@ -1004,7 +1004,7 @@ console.log('\n12. Этап 3 — программа продавца: фили�
   check('филиал: показ всех своих филиалов', /p\.chain\.map/.test(adminTs) && /главный/.test(adminTs))
   check('филиал: переключатель «показывать покупателям»', /showBranches: !head\.showBranches/.test(adminTs))
   check('филиал: переключатель «заказы из филиала»', /acceptBranchOrders: !head\.acceptBranchOrders/.test(adminTs))
-  check('склад: таблица товар × филиал', /stock-tbl/.test(adminTs) && /p\.chain\.map\(\(b\)/.test(adminTs))
+  check('склад: карточки товаров по филиалам', /stock-cards/.test(adminTs) && /sc-step/.test(adminTs) && /p\.chain\.map\(\(b\)/.test(adminTs))
   check('склад: быстрые + и −', /onDelta\(x\.id, b\.id, -1\)/.test(adminTs) && /onDelta\(x\.id, b\.id, 1\)/.test(adminTs))
   check('склад: история движений видна', /История склада/.test(adminTs) && /p\.moves\.map/.test(adminTs))
   check('товар: склад обязателен при создании', /без склада товар не продаётся/.test(adminTs))
@@ -1964,13 +1964,37 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('доставка: сумма у товара и по умолчанию у магазина', /add column if not exists delivery_price/.test(mig26) && /seller_set_delivery_price/.test(mig26))
   check('доставка: поле в форме товара подставляет настройку магазина', /Доставка этого товара/.test(admin26) && /storeDefaultDelivery/.test(admin26))
   check('доставка: настройка на странице «Доставка»', /Доставка по умолчанию/.test(admin26) && /onSaveDeliveryPrice/.test(admin26))
-  check('доставка: покупатель видит сумму по товарам', /productDelivery/.test(shop26) && /Доставка по товарам/.test(shop26))
+  check('доставка: покупатель видит сумму магазина/товаров', /storeDelivery/.test(shop26) && /productDelivery/.test(shop26) && /Доставка магазина/.test(shop26))
 
   check('реквизиты: читаемы в тёмной теме', /--pr-ink/.test(css26) && /\.pay-req \.pr-row b \{ font-size: 13px; color: var\(--pr-ink\)/.test(css26))
   check('реквизиты: у банка продавца виден его номер карты', /payBankOptions/.test(shop26) && /sellerPay\?\.card/.test(shop26))
   check('иконки: 🪪 не используется (не рисуется в Windows)', !/🪪/.test(admin26) && !/🪪/.test(parviz26))
   check('фото: коллекция разложена по папкам категорий', /elektronika\/phone\.webp/.test(lib26) && /cveti\/roses\.webp/.test(lib26))
   check('фото: товары демо берут локальные фото', /SEED_LOCAL_PHOTOS/.test(data26) && /\.\/catalog\//.test(data26))
+
+  // ============ 27. Копирование реквизитов, обновление, удаление, склад ============
+  const shop27 = readRel('src/shop.tsx')
+  const mig27 = readRel('supabase/migrations/027_admin_delete_and_delivery.sql')
+  const parviz27 = readRel('src/parviz.tsx')
+  const parvizMain27 = readRel('src/parviz-main.tsx')
+  const seller27 = readRel('src/seller-main.tsx')
+  const admin27 = readRel('src/admin.tsx')
+  const store27 = readRel('src/store.ts')
+  const css27 = readRel('src/index.css')
+
+  check('реквизиты: отдельные кнопки для карты и кошелька', /Скопировать номер карты/.test(shop27) && /Скопировать номер кошелька/.test(shop27))
+  check('доставка: магазин задаёт цену для всех товаров без своей', /update public\.products\s*\n?\s*set delivery_price = v_price/.test(mig27) && /coalesce\(delivery_price, 0\) = 0/.test(mig27))
+  check('доставка: покупатель берёт цену магазина, а не города', /const storeDelivery = Math\.max/.test(shop27) && /storeDelivery > 0 \? storeDelivery : zoneCost/.test(shop27))
+  check('обновить: кнопка в панели магазина', /🔄 Обновить/.test(admin27) && /reloadNow/.test(admin27) && /forceRefresh/.test(store27))
+  check('обновить: кнопка в панели Парвиза', /🔄 Обновить/.test(parviz27) && /reloadNow/.test(parviz27))
+  check('вход Парвиза: сначала восстанавливаем, потом показываем логин', /authChecked/.test(parvizMain27) && /Восстанавливаем вход/.test(parvizMain27))
+  check('вход магазина: без «выкидывания» после обновления', /authChecked/.test(seller27) && /Восстанавливаем вход/.test(seller27))
+  check('удаление: магазин стирается целиком из базы', /admin_delete_store/.test(mig27) && /delete from public\.stores where id = p_id/.test(mig27))
+  check('удаление: покупатель стирается вместе с заказами и аккаунтом', /admin_delete_buyer/.test(mig27) && /delete from auth\.users where id = p_user_id/.test(mig27))
+  check('удаление: кнопки в панели Парвиза', /Удалить магазин/.test(parviz27) && /removeBuyer/.test(parviz27) && /adminDeleteStore/.test(store27))
+  check('покупатели: отдельный раздел со списком', /page === 'buyers'/.test(parviz27) && /admin_buyers/.test(mig27))
+  check('склад: свои товары видны после блокировки/разблокировки', /loadOwnProducts/.test(store27) && /loadOwnProducts\(chain\.map/.test(seller27))
+  check('склад: удобные карточки с итогом и поиском', /stock-cards/.test(css27) && /sc-total/.test(css27) && /stock-search/.test(admin27))
 
 // ============ Итог ============
 

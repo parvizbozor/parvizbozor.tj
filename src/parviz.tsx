@@ -17,7 +17,7 @@ const WALLET_PRESETS = ['Алиф Моби', 'Душанбе Сити (коше�
 const prettyCardNumber = store.prettyCardNumber
 import { NotificationsBell } from './admin'
 
-type ParvizPage = 'dash' | 'stores' | 'payments' | 'seller-payments' | 'catalog' | 'settings'
+type ParvizPage = 'dash' | 'stores' | 'buyers' | 'payments' | 'seller-payments' | 'catalog' | 'settings'
 
 interface ParvizProps {
   stores: Store[]
@@ -45,6 +45,7 @@ const ACCESS_LABELS: Record<AccessStatus, string> = {
 const PAGE_TITLES: Record<ParvizPage, { title: string; sub: string }> = {
   dash: { title: '👑 Админ Парвиз · Обзор платформы', sub: 'BozorTJ: все магазины, услуги, доступы и деньги платформы' },
   stores: { title: '🏪 Магазины и услуги', sub: 'Все магазины, услуги и их филиалы. Отсюда даёшь, продлеваешь и отзываешь доступ' },
+  buyers: { title: '👥 Покупатели', sub: 'Аккаунты покупателей: сколько заказов сделали. Здесь можно удалить покупателя полностью' },
   payments: { title: '💳 Оплаты и подписки', sub: 'Тарифы, которые видит продавец, и срок оплаты каждого магазина и филиала' },
   'seller-payments': { title: '💳 Оплаты продавцов', sub: 'Чеки продавцов за тариф: подтвердить (продлит доступ) или отклонить. Здесь же — ручная выдача доступа' },
   catalog: { title: '🧱 Каталог платформы', sub: 'Категории и подкатегории, которые видит покупатель: добавить, скрыть, переименовать, удалить' },
@@ -164,7 +165,51 @@ export default function Parviz(props: ParvizProps) {
   const [page, setPage] = useState<ParvizPage>('dash')
   const [sideOpen, setSideOpen] = useState(false)
   const [query, setQuery] = useState('')
+  const [refreshing, setRefreshing] = useState(false)
+  const [buyers, setBuyers] = useState<store.AdminBuyer[]>([])
   const { stores, products, orders, categories } = props
+
+  /** «Обновить»: кэш сбрасываем, данные перечитываем — страница не перезагружается. */
+  async function reloadNow() {
+    if (refreshing) return
+    setRefreshing(true)
+    try {
+      await store.forceRefresh()
+      await Promise.resolve(props.onRefresh())
+      await loadBuyers()
+      props.notify('🔄 Данные обновлены')
+    } catch {
+      props.notify('⚠️ Не удалось обновить — проверьте интернет')
+    } finally {
+      setTimeout(() => setRefreshing(false), 500)
+    }
+  }
+
+  const loadBuyers = useCallback(() => store.adminLoadBuyers().then(setBuyers).catch(() => {}), [])
+
+  useEffect(() => { void loadBuyers() }, [loadBuyers])
+
+  async function removeStore(s: Store) {
+    const ok = await askConfirm(`Удалить магазин «${s.name}» навсегда?`, {
+      text: 'Вместе с ним из базы исчезнут товары, остатки, заказы, чеки, подписки и филиалы. Отменить нельзя.',
+      confirmLabel: 'Да, удалить',
+    })
+    if (!ok) return
+    const r = await store.adminDeleteStore(s.id)
+    props.notify(r.ok ? `🗑 Магазин удалён: ${r.products || 0} товаров, ${r.orders || 0} заказов` : `⚠️ ${r.error || 'Не удалось удалить'}`)
+    props.onRefresh()
+  }
+
+  async function removeBuyer(b: store.AdminBuyer) {
+    const ok = await askConfirm(`Удалить покупателя ${b.login || b.email}?`, {
+      text: 'Аккаунт входа, профиль, уведомления и его заказы удалятся из базы навсегда.',
+      confirmLabel: 'Да, удалить',
+    })
+    if (!ok) return
+    const r = await store.adminDeleteBuyer(b.userId)
+    props.notify(r.ok ? `🗑 Покупатель удалён${r.orders ? `, заказов: ${r.orders}` : ''}` : `⚠️ ${r.error || 'Не удалось удалить'}`)
+    await loadBuyers()
+  }
 
   const pending = stores.filter((s) => s.access === 'pending')
   const paused = stores.filter((s) => s.access === 'paused')
@@ -208,6 +253,7 @@ export default function Parviz(props: ParvizProps) {
   const nav: { key: ParvizPage; icon: string; label: string; badge?: number }[] = [
     { key: 'dash', icon: '📊', label: 'Обзор' },
     { key: 'stores', icon: '🏪', label: 'Магазины и услуги', badge: pending.length + paused.length || undefined },
+    { key: 'buyers', icon: '👥', label: 'Покупатели' },
     { key: 'payments', icon: '💳', label: 'Оплаты и подписки' },
     { key: 'seller-payments', icon: '🧾', label: 'Оплаты продавцов' },
     { key: 'catalog', icon: '🧱', label: 'Каталог' },
@@ -253,6 +299,14 @@ export default function Parviz(props: ParvizProps) {
             <span>🔍</span>
             <input placeholder="Поиск магазина или услуги…" value={query} onChange={(e) => setQuery(e.target.value)} />
           </div>
+          <button
+            className={`btn-view-shop refresh-btn ${refreshing ? 'busy' : ''}`}
+            onClick={reloadNow}
+            disabled={refreshing}
+            title="Перечитать магазины, чеки и заказы без перезагрузки страницы"
+          >
+            {refreshing ? '⏳ Обновляем…' : '🔄 Обновить'}
+          </button>
           <ThemeToggle />
           <NotificationsBell />
         </div>
@@ -381,7 +435,43 @@ export default function Parviz(props: ParvizProps) {
             onProlong={prolong}
             onRefresh={props.onRefresh}
             onApprovePaid={approvePaid}
+            onDeleteStore={removeStore}
           />
+        )}
+
+        {page === 'buyers' && (
+          <div className="panel">
+            <h3>👥 Покупатели</h3>
+            <div className="panel-sub">
+              Все, кто входил как покупатель. Удаление стирает аккаунт, профиль, уведомления и заказы — из базы тоже.
+            </div>
+            <table className="tbl">
+              <thead>
+                <tr><th>Покупатель</th><th>Телефон</th><th>Город</th><th>Заказов</th><th>Сумма</th><th>Регистрация</th><th /></tr>
+              </thead>
+              <tbody>
+                {buyers.map((b) => (
+                  <tr key={b.userId}>
+                    <td>
+                      <b>{b.login || b.email || '—'}</b>
+                      <div className="muted" style={{ fontSize: 11 }}>{b.fullName || b.email}</div>
+                    </td>
+                    <td>{b.phone || '—'}</td>
+                    <td className="muted">{b.city || '—'}</td>
+                    <td><b>{b.orders}</b></td>
+                    <td>{fmt(b.total)} с.</td>
+                    <td className="muted">{b.created || '—'}</td>
+                    <td>
+                      <button className="act-btn danger" onClick={() => removeBuyer(b)}>🗑 Удалить</button>
+                    </td>
+                  </tr>
+                ))}
+                {buyers.length === 0 && (
+                  <tr><td colSpan={7} style={{ textAlign: 'center', color: '#64748b', padding: '22px 0' }}>Покупателей пока нет.</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
         )}
 
         {page === 'payments' && (
@@ -428,6 +518,7 @@ function StoresPage(p: {
   onProlong: (s: Store) => void
   onRefresh: () => void
   onApprovePaid: (s: Store) => void
+  onDeleteStore: (s: Store) => void
 }) {
   const [typeF, setTypeF] = useState<'all' | Store['type']>('all')
   const [accessF, setAccessF] = useState<'all' | AccessStatus>('all')
@@ -511,6 +602,7 @@ function StoresPage(p: {
                     ) : (
                       <button className="act-btn go" onClick={() => { p.onUpdateStore(s.id, { access: 'trial', paidUntil: fmtDateAdd(14) }); p.notify(`🔓 ${s.name} разблокирован — пробный доступ 14 дней`) }}>🔓 Разблок.</button>
                     )}
+                    <button className="act-btn danger" onClick={() => p.onDeleteStore(s)}>🗑 Удалить</button>
                   </div>
                 </td>
               </tr>

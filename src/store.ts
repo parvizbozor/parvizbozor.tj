@@ -133,6 +133,36 @@ export async function loadProducts(filter = '', storeId = 0): Promise<Product[]>
   return all.filter((p) => (filter ? p.category === filter : true) && (!storeId || p.storeId === storeId))
 }
 
+/**
+ * Товары своей сети для панели магазина: берём напрямую по каждому магазину,
+ * без фильтра «магазин активен». Иначе после блокировки/разблокировки продавец
+ * видел пустые «Товары» и «Склад», хотя у покупателя товары были.
+ */
+export async function loadOwnProducts(storeIds: number[]): Promise<Product[]> {
+  const ids = storeIds.filter((id) => Number(id) > 0)
+  if (!(LIVE && supabase) || !ids.length) return loadProducts()
+  const lists = await Promise.all(
+    ids.map(async (id) => {
+      try {
+        const r = await rpc<unknown>('get_store_products', { p_store_id: id })
+        return mapRows(r, toProduct)
+      } catch {
+        return [] as Product[]
+      }
+    }),
+  )
+  const seen = new Set<number>()
+  const merged: Product[] = []
+  for (const list of lists) {
+    for (const product of list) {
+      if (seen.has(product.id)) continue
+      seen.add(product.id)
+      merged.push(product)
+    }
+  }
+  return merged.sort((a, b) => b.id - a.id)
+}
+
 export async function loadStoreOrders(storeId: number): Promise<DemoOrder[]> {
   const db = supabase
   if (LIVE && db) {
@@ -1019,6 +1049,15 @@ export async function adminRpc<T extends { ok?: boolean; error?: string }>(
 }
 
 export { waitForSession, hasSession }
+
+/**
+ * «Обновить» в панелях: сбрасываем кэш (память + localStorage) и просим экран перечитать
+ * данные — без перезагрузки страницы.
+ */
+export async function forceRefresh(): Promise<void> {
+  clearCache()
+  try { window.dispatchEvent(new Event('bozortj:cache-updated')) } catch { /* не в браузере */ }
+}
 
 /** Понятный текст вместо «forbidden». */
 export const FORBIDDEN_HINT =
@@ -2000,6 +2039,69 @@ export async function setStoreDeliveryPrice(storeId: number, price: number): Pro
   return { ok: true }
 }
 
+/** Парвиз: список покупателей (для удаления аккаунта). */
+export interface AdminBuyer {
+  userId: string
+  login: string
+  email: string
+  phone: string
+  fullName: string
+  city: string
+  orders: number
+  total: number
+  created: string
+}
+
+export async function adminLoadBuyers(): Promise<AdminBuyer[]> {
+  if (!(LIVE && supabase)) return []
+  const r = await rpc<unknown>('admin_buyers')
+  return mapRows(r, (row) => ({
+    userId: String(row.user_id ?? ''),
+    login: String(row.login ?? ''),
+    email: String(row.email ?? ''),
+    phone: String(row.phone ?? ''),
+    fullName: String(row.full_name ?? ''),
+    city: String(row.city ?? ''),
+    orders: Number(row.orders_count ?? 0),
+    total: Number(row.orders_total ?? 0),
+    created: toDateDMYHuman(row.created_at as string),
+  }))
+}
+
+/** Парвиз: удалить магазин целиком (товары, заказы, чеки, подписки, филиалы). */
+export async function adminDeleteStore(id: number): Promise<{ ok: boolean; error?: string; products?: number; orders?: number }> {
+  if (!(LIVE && supabase)) return { ok: true }
+  const r = await adminRpc<{ ok?: boolean; error?: string; products_deleted?: number; orders_deleted?: number }>('admin_delete_store', { p_id: id })
+  if (!r) return { ok: false, error: 'Сервер не ответил — проверьте интернет.' }
+  if (r.ok === false) {
+    const map: Record<string, string> = {
+      forbidden: FORBIDDEN_HINT,
+      store_not_found: 'Магазин уже удалён — обновите список.',
+    }
+    return { ok: false, error: map[r.error || ''] || 'Не удалось удалить магазин.' }
+  }
+  bustCache('stores', 'products:', 'orders')
+  return { ok: true, products: Number(r.products_deleted ?? 0), orders: Number(r.orders_deleted ?? 0) }
+}
+
+/** Парвиз: удалить покупателя целиком (вход, профиль, уведомления, его заказы). */
+export async function adminDeleteBuyer(userId: string): Promise<{ ok: boolean; error?: string; orders?: number }> {
+  if (!(LIVE && supabase)) return { ok: true }
+  const r = await adminRpc<{ ok?: boolean; error?: string; orders_deleted?: number }>('admin_delete_buyer', { p_user_id: userId })
+  if (!r) return { ok: false, error: 'Сервер не ответил — проверьте интернет.' }
+  if (r.ok === false) {
+    const map: Record<string, string> = {
+      forbidden: FORBIDDEN_HINT,
+      buyer_not_found: 'Аккаунт уже удалён — обновите список.',
+      not_a_buyer: 'Это не покупатель — аккаунт продавца удалять нельзя.',
+      cannot_delete_self: 'Нельзя удалить свой собственный аккаунт.',
+    }
+    return { ok: false, error: map[r.error || ''] || 'Не удалось удалить покупателя.' }
+  }
+  bustCache('orders', 'buyers')
+  return { ok: true, orders: Number(r.orders_deleted ?? 0) }
+}
+
 export async function adminUpdateStore(id: number, patch: Partial<Store>): Promise<void> {
   if (LIVE && supabase) {
     const cur = (await loadStores()).find((s) => s.id === id)
@@ -2014,7 +2116,7 @@ export async function adminUpdateStore(id: number, patch: Partial<Store>): Promi
     if (r.ok === false && r.error) {
       throw new Error(r.error === 'forbidden' ? FORBIDDEN_HINT : 'Не удалось сохранить магазин. Попробуйте ещё раз.')
     }
-    bustCache('stores', 'chain')
+    bustCache('stores', 'chain', 'products:')
   }
 }
 
