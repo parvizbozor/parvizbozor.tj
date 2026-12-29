@@ -1862,7 +1862,10 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('категории: у списка больше нет горизонтальной прокрутки', /\.cat-row \{[^}]*overflow: visible/.test(indexCssN) && !/\.cat-row\{scrollbar-width:none/.test(programCssN))
   check('категории покупателя: плитки как «Все товары»', /className="cat-tiles"/.test(shopSrc23) && /\.cat-tiles \{[^}]*grid-template-columns: repeat\(4, 1fr\)/.test(indexCssN))
 
-  check('главная: товар недели и самый продаваемый', /tp-ribbon/.test(shopSrc23) && /Товар недели/.test(shopSrc23) && /Самый продаваемый/.test(shopSrc23))
+  check('главная: товар недели и хит продаж', /Товар недели/.test(shopSrc23) && /Хит продаж/.test(shopSrc23) && /className="top-prod best"/.test(shopSrc23))
+  check('главная: блоки «Популярное» и магазины стоят сразу под баннером', shopSrc23.indexOf('className="top-duo"') < shopSrc23.indexOf('className="cat-tiles"') && shopSrc23.indexOf('className="store-strip"') < shopSrc23.indexOf('className="cat-tiles"'))
+  check('главная: категории — прозрачные плитки с количеством товаров', /className={`cat-tile-mini/.test(shopSrc23) && /\{countFor\(c\.slug\)\} тов\./.test(shopSrc23) && /\.cat-tile-mini \{[^}]*background: transparent/.test(indexCssN))
+  check('главная: лишней плитки «Все товары» нет', !/cat-tile-sm/.test(shopSrc23) && !/<span className="ct-name">Все товары<\/span>\s*<\/button>\s*\{visibleCategories/.test(shopSrc23))
   check('главная: популярные магазины', /className="store-strip"/.test(shopSrc23) && /Популярные магазины/.test(shopSrc23))
   check('главная: баннер с цифрами и плавным появлением', /\.hero-stats \{/.test(indexCssN) && /@keyframes heroIn/.test(indexCssN))
 
