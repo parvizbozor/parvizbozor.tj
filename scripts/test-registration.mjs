@@ -1557,6 +1557,8 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   const adminTs19 = readFileSync(new URL('../src/admin.tsx', import.meta.url), 'utf8')
   check('покупатель: в настройках есть переход в панель магазина', /goToRole\('seller'\)/.test(shopTs19) && /Я ещё и продавец/.test(shopTs19))
   check('продавец: в настройках есть переход в магазин покупателя', /goToRole\('buyer'\)/.test(adminTs19) && /Открыть магазин покупателя/.test(adminTs19))
+  const profileSrc19 = readFileSync(new URL('../src/buyer-profile.tsx', import.meta.url), 'utf8')
+  check('покупатель: переключатель и в настройках-профиле', /onSwitchToSeller/.test(profileSrc19) && /Я ещё и продавец/.test(profileSrc19))
   const indexCss19 = readFileSync(new URL('../src/index.css', import.meta.url), 'utf8')
   check('переключатель роли оформлен для обеих программ', /\.role-switch \{/.test(indexCss19) && /\.role-switch \.rs-txt b/.test(indexCss19))
   check('продавец: со входа можно вернуться к выбору программы', /window\.location\.href = '\.\/index\.html'/.test(sellerSrc19))

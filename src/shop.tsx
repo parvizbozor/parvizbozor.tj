@@ -582,6 +582,7 @@ export default function Shop(props: ShopProps) {
             onLogin={() => { setAccMode('login'); setAccMsg(null); setAccOpen(true) }}
             onLogout={doLogout}
             onProfileChange={(b) => setBuyer(b)}
+            onSwitchToSeller={() => goToRole('seller')}
             notify={notify}
           />
         )}

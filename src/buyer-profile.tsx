@@ -24,6 +24,8 @@ interface Props {
   onLogin: () => void
   onLogout: () => void
   onProfileChange: (buyer: store.BuyerProfile) => void
+  /** Переключиться в программу продавца (одно приложение на всех). */
+  onSwitchToSeller: () => void
   notify: (msg: string) => void
 }
 
@@ -236,6 +238,15 @@ export default function BuyerProfile(props: Props) {
           <span className="pr-ic">📧</span>
           <span className="pr-text"><b>Почта для входа</b><small>{buyer.email}</small></span>
         </div>
+      </div>
+
+      <div className="profile-block">
+        <div className="profile-block-title">Программы</div>
+        <button className="profile-row" onClick={props.onSwitchToSeller}>
+          <span className="pr-ic">🏪</span>
+          <span className="pr-text"><b>Я ещё и продавец</b><small>Переключиться в панель магазина</small></span>
+          <span className="pr-arrow">›</span>
+        </button>
       </div>
 
       <div style={{ padding: '4px 14px 28px' }}>
