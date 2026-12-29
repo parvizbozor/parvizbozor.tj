@@ -142,9 +142,8 @@ jobs:
             [ -f "$f" ] && tail -c 45000 "$f" >> /tmp/diag/tail.txt
           done
           [ -f /tmp/diag/tail.txt ] || echo "логов gradle нет" > /tmp/diag/tail.txt
-          gh api "repos/$GITHUB_REPOSITORY/issues" \
-            -f title="[временно] лог сборки Android $GITHUB_RUN_ID" \
-            -F body=@/tmp/diag/tail.txt > /dev/null && echo "лог выложен в issue"
+          gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/comments" \
+            -F body=@/tmp/diag/tail.txt > /dev/null && echo "лог выложен комментарием к коммиту"
 
       - name: Verify signature
         run: |
