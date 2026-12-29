@@ -1356,6 +1356,67 @@ console.log('\n16. Этап 7 — дизайн, переключатель те�
   check('мобильный: уважаем «меньше движения»', /prefers-reduced-motion: reduce[\s\S]{0,200}\.admin-side/.test(sea))
 }
 
+// ============ 17. Программа покупателя — точно по макету BozorTJ.html ============
+
+console.log('\n17. Покупатель — дизайн 1:1 по макету владельца')
+{
+  const sea = readFileSync(new URL('../src/shop-sea.css', import.meta.url), 'utf8')
+  const shopD = readFileSync(new URL('../src/shop.tsx', import.meta.url), 'utf8')
+  const shopMainD = readFileSync(new URL('../src/shop-main.tsx', import.meta.url), 'utf8')
+
+  // 17.1 Стили макета подключены только к программе покупателя.
+  check('макет: shop-sea.css подключён у покупателя', /import '\.\/shop-sea\.css'/.test(shopMainD))
+  check('макет: стили не задевают панели', !/\.admin-shell/.test(sea) && !/\.login-card/.test(sea) && !/^\.panel/m.test(sea))
+  check('макет: глубокая вода как в макете', /linear-gradient\(170deg, #04101f, #08345c 55%, #0a5d78\)/.test(sea))
+  check('макет: бирюзовый блик на фоне', /radial-gradient\(circle at 90% 85%, #1fd1c455/.test(sea))
+  check('макет: бирюзовые акценты', /#4fe0ff/.test(sea) && /#37e6c0/.test(sea))
+  check('макет: дневная палитра-пена', /:root\[data-theme="light"\] \.shop-app \{[\s\S]{0,400}#eafaff/.test(sea))
+
+  // 17.2 Шапка: Bozor + TJ, город, профиль.
+  check('макет: логотип BozorTJ в шапке', /\.shop-app \.logo b \{[^}]*#4fe0ff/.test(sea) && /<b>\{m\[2\]\}<\/b>/.test(shopD))
+  check('макет: стеклянная шапка', /\.shop-app \.shop-head \{[\s\S]{0,300}backdrop-filter: blur\(12px\)/.test(sea))
+
+  // 17.3 Hero-карусель на три слайда с автопрокруткой.
+  check('макет: три слайда баннера', /const HERO_SLIDES: \{ title: \(city\?: string\) => string; text: string \}\[\] = \[/.test(shopD))
+  check('макет: слайды из макета', /Скидка 10% по промокоду SALE10/.test(shopD) && /Бесплатная доставка по Душанбе/.test(shopD) && /Всё нужное рядом/.test(shopD))
+  check('макет: автопрокрутка раз в 5 секунд', /setInterval\(\(\) => setSlide\(\(s\) => \(s \+ 1\) % 3\), 5000\)/.test(shopD))
+  check('макет: таймер останавливается вне главной', /if \(screen !== 'home'\) return/.test(shopD) && /clearInterval\(t\)/.test(shopD))
+  check('макет: полоска точек под баннером', /className="dots-sea"/.test(shopD) && /\.dots-sea \{/.test(sea))
+  check('макет: точка активного слайда', /\.dots-sea button\.on \{/.test(sea))
+  check('макет: промокод в баннере', /className="code-sea"/.test(shopD) && /\.code-sea \{/.test(sea))
+  check('макет: hero-градиент', /\.hero-sea \{[\s\S]{0,300}linear-gradient\(130deg, #0877c9, #12c2c9\)/.test(sea))
+
+  // 17.4 Четыре преимущества и карточки товаров.
+  check('макет: четыре преимущества', /className="four-sea"/.test(shopD) && /\.four-sea \{[\s\S]{0,200}grid-template-columns: repeat\(4, 1fr\)/.test(sea))
+  check('макет: карточка товара — стекло', /\.shop-app \.p-card \{[\s\S]{0,300}rgba\(255,255,255,\.20\)/.test(sea) && /\.shop-app \.p-card \{[\s\S]{0,500}inset 0 1px 1px/.test(sea))
+  check('макет: цена и круглая «+» в ряд', /className="price-add-row"/.test(shopD) && /\.price-add-row \{[\s\S]{0,120}display: flex/.test(sea))
+  check('макет: круглая кнопка добавления', /className=\{`add-sea \$\{inCart > 0 \? 'in-cart' : ''\}`\}/.test(shopD))
+  check('макет: «+» превращается в количество', /inCart > 0 \? `×\$\{inCart\}` : '\+'/.test(shopD))
+  check('макет: круглая кнопка с бирюзовым градиентом', /\.add-sea \{[\s\S]{0,400}border-radius: 50%/.test(sea) && /linear-gradient\(160deg, #7ff0ff, #4fe0ff\)/.test(sea) && /linear-gradient\(160deg, #b7ffe6, #37e6c0\)/.test(sea))
+
+  // 17.5 Корзина: полоса до бесплатной доставки, промокод, итог.
+  check('макет: порог бесплатной доставки 1000 с.', /const FREE_DELIVERY_FROM = 1000/.test(shopD))
+  check('макет: подпись «до бесплатной доставки»', /До бесплатной доставки по Душанбе: /.test(shopD))
+  check('макет: полоса прогресса', /className="bar-sea"/.test(shopD) && /\.bar-sea \{[\s\S]{0,200}height: 8px/.test(sea))
+  check('макет: полоса доставки и в дневной теме', /:root\[data-theme="light"\] \.bar-sea \{/.test(sea))
+  check('макет: сумма к бесплатной доставке не отрицательная', /Math\.max\(0, FREE_DELIVERY_FROM - subtotal\)/.test(shopD))
+
+  // 17.6 Нижняя навигация-капсула с ползунком.
+  check('макет: капсула навигации', /\.shop-app \.bottom-nav \{[\s\S]{0,400}border-radius: 30px/.test(sea) && /overflow: hidden/.test(sea))
+  check('макет: ползунок навигации', /<span className="nav-ind"/.test(shopD) && /transition: transform \.55s/.test(sea))
+  check('макет: ползунок едет за вкладкой', /translateX\(\$\{\(navScreen === 'home' \? 0 : navScreen === 'catalog' \? 1 : navScreen === 'cart' \? 2 : 3\) \* 100\}%\)/.test(shopD))
+  check('макет: анимация появления экрана', /@keyframes seaIn/.test(sea) && /\.shop-app \.screen-anim \{[\s\S]{0,120}seaIn/.test(sea))
+  check('макет: уважаем «меньше движения» и у покупателя', /prefers-reduced-motion: reduce[\s\S]{0,300}\.shop-app/.test(sea))
+
+  // 17.7 Море не сереет: правила макета сильнее базовых правил тем.
+  check('макет: ночью фон остаётся морским', /:root\[data-theme\] \.shop-app \.phone-scroll \{ background: transparent/.test(sea))
+  check('макет: ночью шапка и капсула стеклянные', /:root\[data-theme\] \.shop-app \.shop-head \{/.test(sea) && /:root\[data-theme\] \.shop-app \.bottom-nav \{/.test(sea))
+  check('макет: ночью карточка товара — стекло, не серая', /:root\[data-theme\] \.shop-app \.p-card \{[\s\S]{0,200}rgba\(255,255,255,\.20\)/.test(sea))
+  check('макет: ночью логотип Bozor< TJ > бирюзовый', /:root\[data-theme\] \.shop-app \.logo b \{[^}]*#4fe0ff/.test(sea))
+  check('макет: днём шапка — светлая пена', /:root\[data-theme="light"\] \.shop-app \.shop-head \{[\s\S]{0,200}rgba\(255,255,255,\.94\)/.test(sea))
+  check('макет: днём город и профиль читаются', /:root\[data-theme="light"\] \.shop-app \.icon-btn \{[\s\S]{0,200}color: #06283a/.test(sea))
+}
+
 // ============ Итог ============
 
 console.log(`\n${failed === 0 ? '✅' : '❌'} Проверок пройдено: ${passed}, провалено: ${failed}`)

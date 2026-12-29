@@ -54,6 +54,25 @@ type SortKey = 'popular' | 'cheap' | 'expensive' | 'discount'
 
 const SHORT_STATUS = ['Новый', 'Принят', 'Сборка', 'Доставка', 'Готово']
 
+/** Бесплатная доставка по Душанбе — как в макете (от 1 000 с.). */
+const FREE_DELIVERY_FROM = 1000
+
+/** Три слайда баннера главной — тексты из макета BozorTJ.html. */
+const HERO_SLIDES: { title: (city?: string) => string; text: string }[] = [
+  {
+    title: (city) => (city ? `Всё нужное рядом — ${city}` : 'Всё нужное рядом'),
+    text: 'Заказывайте из своего города, не выходя из дома.',
+  },
+  {
+    title: () => 'Скидка 10% по промокоду SALE10',
+    text: 'Введите промокод в корзине и платите меньше.',
+  },
+  {
+    title: () => 'Бесплатная доставка по Душанбе',
+    text: 'При заказе от 1 000 с.',
+  },
+]
+
 function Logo({ name }: { name: string }) {
   const m = name.match(/^(.*?)(TJ|ТЈ)$/i)
   return (
@@ -109,6 +128,8 @@ export default function Shop(props: ShopProps) {
   const [branchesLoading, setBranchesLoading] = useState(false)
   const [orderBranch, setOrderBranch] = useState<number | null>(null)
   const [branchSheetOpen, setBranchSheetOpen] = useState(false)
+  // Баннер-карусель главной (дизайн-макет BozorTJ.html): три слайда, автоповорот.
+  const [slide, setSlide] = useState(0)
   const { theme, toggle: toggleTheme } = useTheme()
 
   // ============ Аккаунт покупателя ============
@@ -174,6 +195,13 @@ export default function Shop(props: ShopProps) {
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: 0 })
+  }, [screen])
+
+  // Баннер листается сам раз в 5 секунд, пока мы на главной.
+  useEffect(() => {
+    if (screen !== 'home') return
+    const t = setInterval(() => setSlide((s) => (s + 1) % 3), 5000)
+    return () => clearInterval(t)
   }, [screen])
 
   // Выбранный адрес подставляется в оформление заказа.
@@ -559,10 +587,15 @@ export default function Shop(props: ShopProps) {
 
         {screen === 'home' && (
           <>
-              <div className="promo-banner">
-                <h3>Всё в одном месте — от телефона до продуктов</h3>
-                <p>Электроника, одежда, дом и спорт с доставкой по всему Таджикистану. Бесплатно от 1 000 с. в Душанбе. Промокод:</p>
-                <span className="promo-code-chip" onClick={() => applyPromo('SALE10')}>SALE10 −10% 🎁</span>
+              <div className="hero-sea" key={slide}>
+                <h1>{HERO_SLIDES[slide].title(address?.settlement)}</h1>
+                <p>{HERO_SLIDES[slide].text}</p>
+                <button className="code-sea" onClick={() => { applyPromo('SALE10'); setScreen('cart') }}>SALE10 −10% 🎁</button>
+              </div>
+              <div className="dots-sea">
+                {HERO_SLIDES.map((_, i) => (
+                  <button key={i} className={i === slide ? 'on' : ''} onClick={() => setSlide(i)} aria-label={`Баннер ${i + 1}`} />
+                ))}
               </div>
 
               <div className="cat-row">
@@ -574,7 +607,7 @@ export default function Shop(props: ShopProps) {
                 ))}
               </div>
 
-              <div className="benefit-row">
+              <div className="four-sea">
                 <div><span className="bi">🚚</span><span>Доставка<br />по всему РТ</span></div>
                 <div><span className="bi">💵</span><span>Оплата<br />при получении</span></div>
                 <div><span className="bi">🎁</span><span>Промокод<br />SALE10 −10%</span></div>
@@ -654,17 +687,21 @@ export default function Shop(props: ShopProps) {
                             </button>
                           )}
                           <div className="p-rate">★ {p.rating} <span>· {p.reviews} отзывов</span></div>
-                          <div className="p-price-row">
-                            <span className="p-price">{fmt(ep)} <small>с.</small></span>
-                            {p.discount > 0 && <span className="p-old">{fmt(p.price)} с.</span>}
+                          <div className="price-add-row">
+                            <div>
+                              <span className="p-price">{fmt(ep)} <small>с.</small></span>
+                              {p.discount > 0 && <span className="p-old" style={{ marginLeft: 6 }}>{fmt(p.price)} с.</span>}
+                            </div>
+                            <button
+                              className={`add-sea ${inCart > 0 ? 'in-cart' : ''}`}
+                              disabled={p.stock === 0}
+                              title="В корзину"
+                              aria-label="В корзину"
+                              onClick={() => { props.onAddToCart(p.id, 1); notify(`🛒 ${p.brand} — в корзине`) }}
+                            >
+                              {p.stock === 0 ? '—' : inCart > 0 ? `×${inCart}` : '+'}
+                            </button>
                           </div>
-                          <button
-                            className={`add-btn ${inCart > 0 ? 'in-cart' : ''}`}
-                            disabled={p.stock === 0}
-                            onClick={() => { props.onAddToCart(p.id, 1); notify(`🛒 ${p.brand} — в корзине`) }}
-                          >
-                            {p.stock === 0 ? 'Нет в наличии' : inCart > 0 ? `В корзине: ${inCart} шт ✓` : 'В корзину'}
-                          </button>
                         </div>
                       </div>
                     )
@@ -821,7 +858,14 @@ export default function Shop(props: ShopProps) {
                     </div>
                   ))}
 
-                  <div style={{ padding: '4px 14px 0', fontSize: 13, fontWeight: 800 }}>Есть промокод?</div>
+                  <div className="free-line">
+                    {subtotal >= FREE_DELIVERY_FROM
+                      ? '✅ Доставка по Душанбе бесплатна'
+                      : `До бесплатной доставки по Душанбе: ${fmt(Math.max(0, FREE_DELIVERY_FROM - subtotal))} с.`}
+                    <div className="bar-sea"><i style={{ width: `${Math.min(100, (subtotal / FREE_DELIVERY_FROM) * 100)}%` }} /></div>
+                  </div>
+
+                  <div style={{ padding: '12px 14px 0', fontSize: 13, fontWeight: 800 }}>Есть промокод?</div>
                   <div className="promo-row" style={{ marginTop: 8 }}>
                     <input placeholder="SALE10" value={promoInput} onChange={(e) => { setPromoInput(e.target.value); setPromoError('') }} onKeyDown={(e) => e.key === 'Enter' && applyPromo()} />
                     <button onClick={() => applyPromo()}>ОК</button>
@@ -1165,6 +1209,7 @@ export default function Shop(props: ShopProps) {
         </div>
 
         <div className="bottom-nav">
+          <span className="nav-ind" style={{ transform: `translateX(${(navScreen === 'home' ? 0 : navScreen === 'catalog' ? 1 : navScreen === 'cart' ? 2 : 3) * 100}%)` }} />
           <button className={navScreen === 'home' ? 'on' : ''} onClick={() => { setScreen('home'); setCat('all'); setSearch('') }}><Icon e='🏠' /><span>Главная</span></button>
           <button className={screen === 'catalog' ? 'on' : ''} onClick={() => { setScreen('catalog'); setCatalogCat(null); setStoreFilter(null); setSearch(''); setOnlyDiscount(false) }}><Icon e='🧱' /><span>Каталог</span></button>
           <button className={screen === 'cart' || screen === 'checkout' ? 'on' : ''} onClick={() => setScreen(cartCount > 0 ? 'cart' : 'cart')}>
