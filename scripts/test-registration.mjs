@@ -1028,6 +1028,90 @@ console.log('\n12. Этап 3 — программа продавца: фили�
   check('стили: тёмная тема для панели продавца', /:root\[data-theme="dark"\] \.panel/.test(css12))
 }
 
+// ============ 13. Этап 4: филиалы на стороне покупателя ============
+
+console.log('\n13. Этап 4 — «есть в филиалах», заказ в филиал, заказы сети')
+{
+  // 13.1 Миграция 018: заказ в филиал, заказы сети, видимость филиалов.
+  const m018 = readFileSync(new URL('../supabase/migrations/018_buyer_branches.sql', import.meta.url), 'utf8')
+  check('018: заказ создаётся в конкретный филиал', /create or replace function public\.create_branch_order/i.test(m018))
+  check('018: сервер проверяет остаток филиала', /not_enough_stock:%:%/.test(m018))
+  check('018: заказ не создаётся, если остатка нет', /raise exception 'not_enough_stock/.test(m018) && /if coalesce\(v_avail, 0\) < v_qty then/.test(m018))
+  check('018: товар должен быть из этой сети', /product_not_from_store/.test(m018) && /p\.store_id = v_head/.test(m018))
+  check('018: закрытый филиал не принимает заказы', /branch_orders_disabled/.test(m018))
+  check('018: остаток списывается у филиала', /set stock = greatest\(0, stock - v_qty\)/.test(m018))
+  check('018: движение склада пишется с номером заказа', /insert into public\.stock_moves/.test(m018) && /'Заказ №' \|\| v_num/.test(m018))
+  check('018: products.stock пересчитывается', /perform public\.recalc_product_stock\(v_pid\)/.test(m018))
+  check('018: продажи товара растут', /set sales = coalesce\(sales, 0\) \+ v_qty/.test(m018))
+  check('018: заказы сети для панели', /create or replace function public\.get_chain_orders/i.test(m018))
+  check('018: филиал видит только свои заказы', /if v_is_branch and not v_super then/.test(m018))
+  check('018: политика «orders read seller» по сети', /create policy orders read seller/.test(m018) && /in_my_chain\(orders\.store_id\)/.test(m018))
+  check('018: in_my_chain — своя сеть и только она', /create or replace function public\.in_my_chain/i.test(m018) && /s\.parent_id = p\.store_id/.test(m018))
+  check('018: филиал виден покупателю только по флагам головного', /h\.show_branches = true/.test(m018) && /h\.accept_branch_orders = true/.test(m018))
+  check('018: головной магазин виден всегда', /s\.parent_id is null/.test(m018))
+  check('018: права на функции выданы', /grant execute on function public\.create_branch_order/.test(m018) && /grant execute on function public\.get_chain_orders/.test(m018))
+
+  // 13.2 Слой данных покупателя.
+  const storeSrc4 = readFileSync(new URL('../src/store.ts', import.meta.url), 'utf8')
+  check('store: филиалы товара через nearest_branches', /loadProductBranches/.test(storeSrc4) && /rpc<Record<string, unknown>\[\]>\('nearest_branches'/.test(storeSrc4))
+  check('store: расстояние приходит из базы', /distanceKm: row\.distance_km === null/.test(storeSrc4))
+  check('store: остатки по филиалам для покупателя', /export async function loadPublicStock/.test(storeSrc4) && /from\('product_stock'\)/.test(storeSrc4))
+  check('store: заказы сети', /export async function loadChainOrders/.test(storeSrc4) && /'get_chain_orders'/.test(storeSrc4))
+  check('store: заказ создаётся через create_branch_order', /rpcResult<DemoOrder>\('create_branch_order'/.test(storeSrc4))
+  check('store: заказ уходит в выбранный филиал', /p_store_id: storeId/.test(storeSrc4) && /payload\.storeId/.test(storeSrc4))
+  check('store: ошибка «нет остатка» объясняется по-человечески', /not_enough_stock:/.test(storeSrc4) && /осталось \$\{left\} шт/.test(storeSrc4))
+  check('store: «филиал не принимает заказы» объясняется', /branch_orders_disabled/.test(storeSrc4) && /не принимает заказы/.test(storeSrc4))
+  check('store: в заказе не смешиваются магазины', /product_not_from_store/.test(storeSrc4) && /разных магазинов/.test(storeSrc4))
+  const supabaseSrc = readFileSync(new URL('../src/lib/supabase.ts', import.meta.url), 'utf8')
+  check('supabase: RPC с текстом ошибки', /export async function rpcResult/.test(supabaseSrc) && /error: error\.message/.test(supabaseSrc))
+
+  // 13.3 Карточка товара: «📍 Есть в филиалах».
+  const picker = readFileSync(new URL('../src/components/branch-picker.tsx', import.meta.url), 'utf8')
+  check('карточка товара: блок «Есть в филиалах»', /Есть в филиалах/.test(picker) && /export function BranchesBlock/.test(picker))
+  check('карточка товара: расстояние и остаток', /fmtDistance/.test(picker) && /branch-item-stock/.test(picker))
+  check('карточка товара: кнопка «Заказать отсюда»', /Заказать отсюда/.test(picker) && /onOrderHere\(b\.storeId\)/.test(picker))
+  check('карточка товара: без адреса — просьба указать город', /Укажи свой город/.test(picker))
+  check('карточка товара: расстояние по-человечески', /km \* 1000 \/ 50\) \* 50/.test(picker) && /км/.test(picker) && / м`/.test(picker))
+  check('оформление: выбор филиала (шторка)', /export function BranchSheet/.test(picker) && /Откуда заказать/.test(picker))
+  check('оформление: видно, где хватает всей корзины', /есть всё из корзины/.test(picker) && /available/.test(picker))
+  check('оформление: филиал без товаров недоступен', /if \(none\)/.test(picker) || /none \? 'none'/.test(picker))
+
+  const shopTs = readFileSync(new URL('../src/shop.tsx', import.meta.url), 'utf8')
+  check('покупатель: сеть магазина (головной + филиалы)', /const chainStoresOf/.test(shopTs) && /s\.parentId === head\.id/.test(shopTs))
+  check('покупатель: филиалы только по флагу продавца', /head\.showBranches/.test(shopTs) && /const showsBranches/.test(shopTs))
+  check('покупатель: блок филиалов в карточке товара', /<BranchesBlock/.test(shopTs) && /showsBranches\(storeOf\(selected\)\)/.test(shopTs))
+  check('покупатель: «Заказать отсюда» ведёт в оформление', /function orderFromBranch/.test(shopTs) && /setScreen\('checkout'\)/.test(shopTs))
+  check('покупатель: заказ пишется в выбранный филиал', /storeId: chosenBranch\?\.storeId/.test(shopTs))
+  check('покупатель: ближайший филиал подставляется сам', /const chosenBranch = branchChoices\.find/.test(shopTs) && /a\.distanceKm \?\? 1e9/.test(shopTs))
+  check('покупатель: филиал закрыт для заказов — не предлагаем', /head\.acceptBranchOrders === false/.test(shopTs) && /b\.acceptBranchOrders !== false/.test(shopTs))
+  check('покупатель: ошибку заказа видно на экране', /setFormError\(res\.error/.test(shopTs))
+  const shopMainSrc = readFileSync(new URL('../src/shop-main.tsx', import.meta.url), 'utf8')
+  check('покупатель: остатки по филиалам загружаются', /loadPublicStock\(\)/.test(shopMainSrc) && /stockByBranch/.test(shopMainSrc))
+
+  // 13.4 Страница магазина: филиалы и фильтр «есть здесь».
+  const pageTs = readFileSync(new URL('../src/store-page.tsx', import.meta.url), 'utf8')
+  check('магазин: список филиалов по флагу', /const branchMode = !!head\.showBranches/.test(pageTs))
+  check('магазин: фильтр «только то, что есть в филиале»', /only-here-chip/.test(pageTs) && /onlyHere/.test(pageTs))
+  check('магазин: остаток именно этого филиала', /const stockHere = /.test(pageTs) && /stockByBranch\?\.\[p\.id\]\?\.\[store\.id\]/.test(pageTs))
+  check('магазин: счётчик товаров филиала по складу', /props\.stockByBranch\?\.\[p\.id\]\?\.\[b\.id\]/.test(pageTs))
+
+  // 13.5 Панель магазина: заказы сети.
+  const sellerSrc = readFileSync(new URL('../src/seller-main.tsx', import.meta.url), 'utf8')
+  check('продавец: заказы всей сети', /store\.loadChainOrders\(current\.id\)/.test(sellerSrc))
+  const adminSrc = readFileSync(new URL('../src/admin.tsx', import.meta.url), 'utf8')
+  check('продавец: в заказах видна колонка «Филиал»', /<th>Филиал<\/th>/.test(adminSrc) && /p\.stores\.find\(\(s\) => s\.id === o\.store_id\)/.test(adminSrc))
+  check('продавец: в карточке заказа указан филиал', /branchName/.test(adminSrc) && /🏬 \$\{p\.branchName\}/.test(adminSrc))
+  check('продавец: список заказов больше не режется по товарам', /const sellerOrders = useMemo<DemoOrder\[\]>\(\(\) => \[\.\.\.orders\]/.test(adminSrc))
+
+  // 13.6 Оформление.
+  const css13 = readFileSync(new URL('../src/index.css', import.meta.url), 'utf8')
+  check('стили: блок филиалов в карточке товара', /\.store-branch-block/.test(css13) && /\.branch-item \{/.test(css13))
+  check('стили: кнопка «Заказать отсюда»', /\.branch-order-btn/.test(css13))
+  check('стили: шторка выбора филиала', /\.branch-choice\b/.test(css13) && /\.branch-choices/.test(css13))
+  check('стили: фильтр «есть здесь»', /\.only-here-chip/.test(css13))
+  check('стили: тёмная тема для филиалов', (css13.match(/:root\[data-theme="dark"\] \.branch/g) || []).length >= 3)
+}
+
 // ============ Итог ============
 
 console.log(`\n${failed === 0 ? '✅' : '❌'} Проверок пройдено: ${passed}, провалено: ${failed}`)

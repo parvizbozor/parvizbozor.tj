@@ -4,7 +4,7 @@
 //  - DEMO: localStorage — полная эмулирация backend в браузере.
 // Программы получают одинаковый API и работают в любом режиме.
 
-import { supabase, rpc, select, invokeFunction, isOnline, PASSWORD_RECOVERY_LINK, AUTH_LINK_ERROR } from './lib/supabase'
+import { supabase, rpc, rpcResult, select, invokeFunction, isOnline, PASSWORD_RECOVERY_LINK, AUTH_LINK_ERROR } from './lib/supabase'
 import { authErrorMessage, displayLogin, loginToEmail, normalizeLogin, normalizePhone } from './lib/login'
 import { mapRows, toCategory, toDateTimeHuman, toOrder, toPlan, toProduct, toPromo, toStore, toZone } from './lib/mappers'
 import type { Category, DemoOrder, Promo, Product, Store, Zone } from './data'
@@ -479,6 +479,79 @@ export async function loadStockMoves(limit = 40): Promise<StockMove[]> {
   })
 }
 
+// ============ Этап 4: филиалы на стороне покупателя ============
+
+/** Филиал с остатком товара и расстоянием — для блока «📍 Есть в филиалах». */
+export interface BranchOption {
+  storeId: number
+  name: string
+  address: string
+  phone: string
+  stock: number
+  /** Километры от адреса покупателя; null — координаты филиала не указаны. */
+  distanceKm: number | null
+  /** Это головной магазин («главный филиал»), а не филиал. */
+  isHead: boolean
+}
+
+/**
+ * Где есть товар: `nearest_branches()`. Головной магазин виден всегда,
+ * филиал — только если продавец включил «показывать филиалы покупателям»
+ * и «принимать заказы из филиала».
+ */
+export async function loadProductBranches(
+  productId: number,
+  lat: number | null,
+  lon: number | null,
+): Promise<BranchOption[]> {
+  if (!(LIVE && supabase)) return []
+  const rows = await rpc<Record<string, unknown>[]>('nearest_branches', {
+    p_product_id: productId,
+    p_lat: lat,
+    p_lon: lon,
+    p_limit: 8,
+  })
+  return mapRows(rows, (row) => ({
+    storeId: Number(row.store_id ?? 0),
+    name: String(row.store_name ?? ''),
+    address: String(row.address ?? ''),
+    phone: String(row.phone ?? ''),
+    stock: Number(row.stock ?? 0),
+    distanceKm: row.distance_km === null || row.distance_km === undefined ? null : Number(row.distance_km),
+    isHead: false,
+  })).filter((b) => b.storeId > 0)
+}
+
+/** Остаток товаров по магазинам: { productId: { storeId: stock } } — для покупателя. */
+export async function loadPublicStock(storeIds?: number[]): Promise<Record<number, Record<number, number>>> {
+  const map: Record<number, Record<number, number>> = {}
+  if (!(LIVE && supabase)) return map
+  let query = supabase.from('product_stock').select('product_id, store_id, stock')
+  if (storeIds && storeIds.length) query = query.in('store_id', storeIds)
+  const { data, error } = await query
+  if (error) {
+    console.warn('select error', 'product_stock', error)
+    return map
+  }
+  for (const row of (data ?? []) as Record<string, unknown>[]) {
+    const productId = Number(row.product_id)
+    const storeId = Number(row.store_id)
+    if (!productId || !storeId) continue
+    map[productId] = map[productId] || {}
+    map[productId][storeId] = Number(row.stock ?? 0)
+  }
+  return map
+}
+
+/** Заказы всей моей сети: головной магазин видит и свои, и заказы филиалов. */
+export async function loadChainOrders(storeId: number): Promise<DemoOrder[]> {
+  if (LIVE && supabase) {
+    const r = await rpc<unknown>('get_chain_orders', { p_store_id: storeId })
+    return mapRows(r, toOrder)
+  }
+  return load<DemoOrder[]>('orders', SEED_ORDERS)
+}
+
 /** «Показывать филиалы покупателям» и «принимать заказы из филиала». */
 export async function setStoreFlags(storeId: number, flags: { showBranches?: boolean; acceptBranchOrders?: boolean }): Promise<{ ok: boolean; error?: string }> {
   if (!(LIVE && supabase)) return { ok: true }
@@ -781,21 +854,45 @@ export interface NewOrderPayload {
   paymentMethod: 'cash' | 'online_pending'
   comment?: string
   email?: string
+  /** Филиал (или головной магазин), куда приходит заказ. */
+  storeId?: number
+}
+
+/**
+ * Понятный покупателю текст ошибки заказа.
+ * Сервер отвечает короткими кодами: not_enough_stock:<товар>:<осталось>.
+ */
+export function orderErrorMessage(raw: string): string {
+  if (!raw) return ''
+  if (raw.includes('not_enough_stock:')) {
+    const parts = raw.split('not_enough_stock:')[1].split(':')
+    const name = (parts[0] || '').trim()
+    const left = Number(parts[1] ?? 0)
+    return left > 0
+      ? `В выбранном филиале осталось ${left} шт «${name}» — уменьши количество или выбери другой филиал.`
+      : `«${name}» в этом филиале закончился — выбери другой филиал.`
+  }
+  if (raw.includes('branch_orders_disabled')) return 'Этот филиал сейчас не принимает заказы — выбери другой.'
+  if (raw.includes('product_not_from_store')) return 'В заказе товары разных магазинов. Оформи их отдельными заказами.'
+  if (raw.includes('store_not_found')) return 'Магазин не найден. Обнови страницу и попробуй снова.'
+  if (raw.includes('no_items') || raw.includes('bad_item')) return 'Корзина пустая — добавь товар.'
+  return ''
 }
 
 export async function createOrder(payload: NewOrderPayload): Promise<{ ok: boolean; number: number; paymentCode?: string; error?: string }> {
   if (LIVE && supabase) {
-    // выбираем store_id из первого товара
-    const first = payload.items[0]
-    const storeId = first?.productId ? load<Product[]>('products', SEED_PRODUCTS).find((p) => p.id === first.productId)?.storeId || 1 : 1
-    const r = await rpc<DemoOrder>('create_order', {
+    // Заказ уходит в конкретный филиал. Филиал выбирает покупатель;
+    // если не выбрал — заказ получает головной магазин товара.
+    const storeId = payload.storeId || 1
+    const { data, error } = await rpcResult<DemoOrder>('create_branch_order', {
       p_store_id: storeId,
       p_customer: payload.customer, p_phone: payload.phone, p_city: payload.city, p_address: payload.address,
       p_items: payload.items, p_subtotal: payload.subtotal, p_delivery: payload.delivery, p_discount: payload.discount,
       p_promo: payload.promo || '', p_total: payload.total, p_payment_method: payload.paymentMethod,
       p_buyer_email: payload.email || '', p_comment: payload.comment || '',
     })
-    if (r) return { ok: true, number: r.number, paymentCode: (r as any).payment_code }
+    if (data) return { ok: true, number: data.number, paymentCode: (data as any).payment_code }
+    return { ok: false, number: 0, error: orderErrorMessage(error) || 'Не удалось создать заказ. Попробуй ещё раз.' }
   }
   // демо-режим
   const orders = load<DemoOrder[]>('orders', SEED_ORDERS)
@@ -804,7 +901,7 @@ export async function createOrder(payload: NewOrderPayload): Promise<{ ok: boole
   const order: DemoOrder = {
     id: Date.now(),
     number,
-    store_id: payload.items[0] ? load<Product[]>('products', SEED_PRODUCTS).find((p) => p.id === payload.items[0].productId)?.storeId || 1 : 1,
+    store_id: payload.storeId || (payload.items[0] ? load<Product[]>('products', SEED_PRODUCTS).find((p) => p.id === payload.items[0].productId)?.storeId || 1 : 1),
     customer: payload.customer,
     phone: payload.phone,
     city: payload.city,

@@ -91,18 +91,9 @@ export default function Admin(props: AdminProps) {
     () => products.filter((p) => p.storeId === selectedStore?.id),
     [products, selectedStore?.id],
   )
-  const sellerOrders = useMemo<DemoOrder[]>(() => {
-    const list: DemoOrder[] = []
-    for (const o of orders) {
-      const items = o.items.filter((it) => products.find((p) => p.id === it.productId)?.storeId === selectedStore?.id)
-      if (!items.length) continue
-      const subtotal = items.reduce((sum, it) => sum + it.price * it.qty, 0)
-      const discount = o.subtotal > 0 ? Math.round((o.discount * subtotal) / o.subtotal) : 0
-      const delivery = items.length === o.items.length ? o.delivery : 0
-      list.push({ ...o, items, subtotal, discount, delivery, total: subtotal - discount + delivery })
-    }
-    return list
-  }, [orders, products, selectedStore?.id])
+  // Заказы своей сети (этап 4): головной магазин видит и заказы филиалов,
+  // поэтому список берём как есть — его уже отфильтровал сервер (get_chain_orders).
+  const sellerOrders = useMemo<DemoOrder[]>(() => [...orders].sort((a, b) => b.number - a.number), [orders])
 
   const newCount = sellerOrders.filter((o) => o.status === 'new').length
   const revenue = sellerOrders.filter((o) => o.status !== 'cancelled').reduce((s, o) => s + o.total, 0)
@@ -310,6 +301,7 @@ export default function Admin(props: AdminProps) {
         {page === 'orders' && (
           <OrdersPage
             orders={sellerOrders}
+            stores={chainOf(props)}
             query={globalQuery}
             onOpen={(id) => setSelectedOrderId(id)}
           />
@@ -354,6 +346,7 @@ export default function Admin(props: AdminProps) {
       {selectedOrder && (
         <OrderDetailModal
           order={selectedOrder}
+          branchName={chainOf(props).find((s) => s.id === selectedOrder.store_id)?.name || ''}
           notify={props.notify}
           onClose={() => setSelectedOrderId(null)}
           onUpdate={(patch) => props.onUpdateOrder(selectedOrder.id, patch)}
@@ -643,7 +636,7 @@ function ProductFormModal(p: {
 
 /* ---------------- Заказы ---------------- */
 
-function OrdersPage(p: { orders: DemoOrder[]; query: string; onOpen: (id: number) => void }) {
+function OrdersPage(p: { orders: DemoOrder[]; stores: Store[]; query: string; onOpen: (id: number) => void }) {
   const [status, setStatus] = useState<'all' | StatusKey>('all')
   const counts = useMemo(() => {
     const m: Record<string, number> = { all: p.orders.length }
@@ -667,11 +660,12 @@ function OrdersPage(p: { orders: DemoOrder[]; query: string; onOpen: (id: number
       </div>
       <div style={{ overflowX: 'auto' }}>
         <table className="tbl">
-          <thead><tr><th>Заказ</th><th>Покупатель</th><th>Город</th><th>Товары</th><th>Сумма</th><th>Оплата</th><th>Статус</th><th /></tr></thead>
+          <thead><tr><th>Заказ</th><th>Филиал</th><th>Покупатель</th><th>Город</th><th>Товары</th><th>Сумма</th><th>Оплата</th><th>Статус</th><th /></tr></thead>
           <tbody>
             {filtered.sort((a, b) => b.number - a.number).map((o) => (
               <tr key={o.id} className="clickable" onClick={() => p.onOpen(o.id)}>
                 <td><b style={{ color: o.status === 'new' ? '#2563eb' : undefined }}>№ {o.number}</b><div className="muted">{o.date}</div></td>
+                <td className="muted">{(p.stores.find((s) => s.id === o.store_id)?.name) || '—'}</td>
                 <td>{o.customer}<div className="muted">{o.phone}</div></td>
                 <td className="muted">{o.city}</td>
                 <td className="muted" style={{ maxWidth: 220 }}>{o.items.map((i) => `${i.name.split(' ').slice(0, 3).join(' ')} ×${i.qty}`).join(', ')}</td>
@@ -684,7 +678,7 @@ function OrdersPage(p: { orders: DemoOrder[]; query: string; onOpen: (id: number
                 <td><button className="icon-act">›</button></td>
               </tr>
             ))}
-            {filtered.length === 0 && <tr><td colSpan={8} style={{ textAlign: 'center', color: '#64748b', padding: '26px 0' }}>Заказов нет в этой категории.</td></tr>}
+            {filtered.length === 0 && <tr><td colSpan={9} style={{ textAlign: 'center', color: '#64748b', padding: '26px 0' }}>Заказов нет в этой категории.</td></tr>}
           </tbody>
         </table>
       </div>
@@ -692,7 +686,7 @@ function OrdersPage(p: { orders: DemoOrder[]; query: string; onOpen: (id: number
   )
 }
 
-function OrderDetailModal(p: { order: DemoOrder; notify: (m: string) => void; onClose: () => void; onUpdate: (patch: Partial<DemoOrder>) => void }) {
+function OrderDetailModal(p: { order: DemoOrder; branchName?: string; notify: (m: string) => void; onClose: () => void; onUpdate: (patch: Partial<DemoOrder>) => void }) {
   const o = p.order
   const curIdx = STATUS_FLOW.indexOf(o.status)
   return (
@@ -701,7 +695,9 @@ function OrderDetailModal(p: { order: DemoOrder; notify: (m: string) => void; on
         <div className="modal-head">
           <div>
             <h2>Заказ № {o.number} <span className={`pill ${o.status}`} style={{ verticalAlign: 'middle', marginLeft: 6 }}>{STATUS_LABELS[o.status]}</span></h2>
-            <p>{o.date} · покупатель увидит этот статус в своём приложении</p>
+            <p>
+              {p.branchName ? `🏬 ${p.branchName} · ` : ''}{o.date} · покупатель увидит этот статус в своём приложении
+            </p>
           </div>
           <button className="x-btn" onClick={p.onClose}>✕</button>
         </div>

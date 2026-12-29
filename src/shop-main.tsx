@@ -24,6 +24,7 @@ export default function ShopApp() {
   const [zones, setZones] = useState<Zone[]>([])
   const [cart, setCart] = useState<Record<number, number>>({})
   const [favs, setFavs] = useState<number[]>([])
+  const [stockByBranch, setStockByBranch] = useState<Record<number, Record<number, number>>>({})
   const [toast, setToast] = useState('')
   const [loading, setLoading] = useState(true)
 
@@ -40,6 +41,8 @@ export default function ShopApp() {
     setProducts(pr)
     const os = await store.loadStoreOrders(st[0]?.id ?? 1)
     setOrders(os)
+    // Остатки по филиалам (этап 4): «есть в филиале рядом» и «откуда заказать».
+    setStockByBranch(await store.loadPublicStock())
     setLoading(false)
   }, [])
 
@@ -80,6 +83,7 @@ export default function ShopApp() {
       notify(`✅ Заказ №${res.number} создан! Код оплаты: ${res.paymentCode}`)
       const os = await store.loadStoreOrders(stores[0]?.id ?? 1)
       setOrders(os)
+      setStockByBranch(await store.loadPublicStock())
     } else {
       notify('❌ Не удалось создать заказ')
     }
@@ -129,6 +133,7 @@ export default function ShopApp() {
         categories={categories}
         promos={promos}
         orders={orders}
+        stockByBranch={stockByBranch}
         cart={cart}
         favs={favs}
         onAddToCart={addToCart}
