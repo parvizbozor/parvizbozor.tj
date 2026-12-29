@@ -928,6 +928,11 @@ console.log('\n11. Этап 2 — каркас экрана, тема, проф�
   check('015: RPC правит только свою строку', /where user_id = v_uid/.test(migration15) && /security definer/i.test(migration15))
   check('015: логин уникален без учёта регистра', /profiles_login_unique[\s\S]{0,80}lower\(login\)/.test(migration15))
 
+  const migration16 = readFileSync(new URL('../supabase/migrations/016_profiles_safe_update.sql', import.meta.url), 'utf8')
+  check('016: у пользователя отобрано право менять роль', /revoke update on public\.profiles from authenticated/i.test(migration16))
+  check('016: разрешены только безопасные колонки', /grant update \(full_name, display_name, phone, city, contact_email\)/i.test(migration16))
+  check('016: роль и магазин не в списке разрешённых', !/grant update \([^)]*role/.test(migration16) && !/grant update \([^)]*store_id/.test(migration16))
+
   const changeLogin = readFileSync(new URL('../supabase/functions/change-login/index.ts', import.meta.url), 'utf8')
   check('change-login: проверяет токен пользователя', /auth\/v1\/user/.test(changeLogin) && /not_authenticated/.test(changeLogin))
   check('change-login: меняет email через Admin API', /auth\/v1\/admin\/users/.test(changeLogin))
