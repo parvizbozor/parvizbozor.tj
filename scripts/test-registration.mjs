@@ -2012,7 +2012,7 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   const fn28 = readRel('supabase/functions/verify-payment-receipt/index.ts')
 
   check('чек: «не прошёл проверку» больше не пугает покупателя', !/Чек не прошёл проверку/.test(shop28) && !/payResult === 'rejected'/.test(shop28))
-  check('чек: фото сжимается до отправки', /export async function receiptImageBase64/.test(store28) && /maxBytes: 180 \* 1024/.test(store28))
+  check('чек: фото сжимается до отправки', /export async function receiptImageBase64/.test(store28) && /maxBytes: 220 \* 1024/.test(store28))
   check('чек: фото уходит в хранилище для продавца', /uploadOrderReceipt/.test(store28) && /uploadOrderReceipt\(payStoreInfo/.test(shop28))
   check('чек: запасной путь мимо функции', /submit_payment_receipt_v2/.test(store28) && /if \(r && r\.ok\) return \{ \.\.\.r/.test(store28))
   check('чек: в базе сумма не распозналась — берём сумму заказа', /v_amount := coalesce\(nullif\(p_amount, 0\), v_expected\)/.test(mig28))
@@ -2112,7 +2112,7 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('чек: старое фото тоже отбивается (сверка файлов)', /bytesHash/.test(fn32) && /file\.arrayBuffer\(\)/.test(fn32))
   check(
     'чек: вердикт функции не обходится запасным путём',
-    /r\.error === 'receipt_already_used'/.test(store32) && /usedFor: \(r as \{ used_for_order/.test(store32),
+    /r\.error === 'receipt_already_used'/.test(store32) && /const extra = r as \{ used_for_order/.test(store32),
   )
 }
 
@@ -2191,6 +2191,37 @@ console.log('\n19. Дизайн продавца и админки, одно п�
       /receipt_at: parsed\.receipt_paid_at/.test(store35))
   check('разбор чека живёт в одном месте для сервера и браузера',
     /export function parseTransactionId/.test(core35) && /export function parseReceiptPaidAt/.test(core35))
+}
+
+// 36. Повтор чека: свой и чужой, проверки до OCR, только фото (без «текста перевода»).
+{
+  const shop36 = readRel('src/shop.tsx')
+  const store36 = readRel('src/store.ts')
+  const lock36 = readRel('src/components/access-lock.tsx')
+  const fn36 = readRel('supabase/functions/verify-payment-receipt/index.ts')
+  const mig36 = readRel('supabase/migrations/036_receipt_strikes_and_early_checks.sql')
+
+  check('оплата: блок «Текст или фото чека» убран', !/Текст или фото чека/.test(shop36) && !/Скопируй текст чека банка перевода/.test(shop36))
+  check('оплата: осталось только фото чека из банка', /Фото чека из банка/.test(shop36) && /Прикрепите фото чека из банка/.test(shop36))
+  check('оплата: текстовое поле убрано и у продавца при оплате тарифа', !/напишите текст перевода/.test(lock36) && /Прикрепите фото чека из банка/.test(lock36))
+  check('оплата: кнопка отправки смотрит только на фото', /disabled=\{payBusy \|\| payDone \|\| payResult === 'paid' \|\| \(!payFile && !payPhoto\)\}/.test(shop36))
+
+  check('повтор: свой чек — отдельный ответ, а не «у продавца»', /duplicate_own_receipt/.test(fn36) && /Вы уже использовали этот чек для заказа №/.test(shop36))
+  check('повтор: чужой чек — предупреждение со счётчиком 1 из 3', /fraud_other_user/.test(fn36) && /попытка 1 из 3|strikeCount/.test(shop36))
+  check('повтор: сервер решает по телефону покупателя', /order_phone_by_number/.test(fn36) && /order_phone_by_number/.test(mig36) && /record_receipt_strike/.test(mig36))
+  check('повтор: счётчик нарушений хранится в базе', /create table if not exists public\.receipt_fraud_strikes/.test(mig36) && /insert into public\.receipt_fraud_strikes/.test(mig36))
+
+  check('лимит OCR: заказ проверяем до распознавания', /const order = await findOrder/.test(fn36) && /payment_status === 'paid'/.test(fn36))
+  check('лимит OCR: повторный файл отбиваем без OCR', fn36.indexOf('findUsedReceipt(supabaseUrl, serviceKey, order.id') < fn36.indexOf('const ocr = await ocrReceipt'))
+  check('лимит OCR: после оплаты черновик очищается целиком', /setPayPhoto\(null\)[\s\S]{0,120}setPayHash\(''\)/.test(shop36))
+
+  check('все ответы базы понимаются покупателем', /receipt_already_used/.test(store36) && /duplicate_own_receipt/.test(store36) && /fraud_other_user/.test(store36))
+}
+
+// 37. Чек уходит на распознавание в JPEG (OCR.space не читает webp).
+{
+  const store37 = readRel('src/store.ts')
+  check('чек: для OCR готовим JPEG, а не webp', /preferWebp: false/.test(store37) && /OCR\.space не читает webp/.test(store37))
 }
 
 // ============ Итог ============

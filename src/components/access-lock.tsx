@@ -27,7 +27,6 @@ export default function AccessLockScreen(p: {
   const [cards, setCards] = useState<store.PaymentCard[]>([])
   const [payments, setPayments] = useState<store.SellerPayment[]>([])
   const [planCode, setPlanCode] = useState(p.headStore.plan || 'base')
-  const [receiptText, setReceiptText] = useState('')
   const [note, setNote] = useState('')
   const [receiptUrl, setReceiptUrl] = useState('')
   const [uploading, setUploading] = useState(false)
@@ -81,8 +80,8 @@ export default function AccessLockScreen(p: {
 
   async function send() {
     if (!plan) return
-    if (!receiptUrl && !receiptText.trim()) {
-      p.notify('⚠️ Прикрепите фото чека или напишите текст перевода')
+    if (!receiptUrl) {
+      p.notify('⚠️ Прикрепите фото чека из банка')
       return
     }
     setBusy(true)
@@ -90,7 +89,7 @@ export default function AccessLockScreen(p: {
       storeId: p.headStore.id,
       planCode: plan.code,
       receiptUrl: receiptUrl.trim(),
-      receiptText: receiptText.trim(),
+      receiptText: '',
       note: note.trim(),
     })
     setBusy(false)
@@ -99,7 +98,6 @@ export default function AccessLockScreen(p: {
       return
     }
     setSent(true)
-    setReceiptText('')
     setReceiptUrl('')
     p.notify('🧾 Чек отправлен — как только оплату подтвердят, программа откроется сама')
     reload()
@@ -206,12 +204,6 @@ export default function AccessLockScreen(p: {
               <input type="file" accept="image/*" hidden disabled={uploading} onChange={(e) => onFile(e.target.files)} />
               <b>{uploading ? 'Загружаем…' : receiptUrl ? '✓ Чек прикреплён — можно отправлять' : '📷 Прикрепить фото чека'}</b>
             </label>
-            <textarea
-              placeholder="Или напишите текст перевода: сумма, дата, номер карты отправителя"
-              value={receiptText}
-              onChange={(e) => setReceiptText(e.target.value)}
-              rows={3}
-            />
             <input placeholder="Комментарий (необязательно)" value={note} onChange={(e) => setNote(e.target.value)} />
             <button className="lock-send" disabled={busy} onClick={send}>
               {busy ? 'Отправляем…' : 'Отправить чек на проверку'}

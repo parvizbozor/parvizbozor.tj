@@ -142,7 +142,6 @@ export default function Shop(props: ShopProps) {
   /** id строки заказа в базе — именно он нужен оплате (номер заказа ≠ id). */
   const [lastOrderId, setLastOrderId] = useState<number | null>(null)
   const [payMethod, setPayMethod] = useState<'dcity' | 'amonat' | 'alif' | 'eskhata'>('dcity')
-  const [payReceiptText, setPayReceiptText] = useState('')
   const [payAmount, setPayAmount] = useState('')
   const [payBusy, setPayBusy] = useState(false)
   type PayResultStatus = 'pending' | 'paid' | 'underpaid' | 'error' | 'mismatch'
@@ -490,7 +489,6 @@ export default function Shop(props: ShopProps) {
       setAppliedPromo(null)
       setPromoInput('')
       setPayResult(null)
-      setPayReceiptText('')
       // Сумма заказа уже подставлена: если чек не распознается, оплата всё равно засчитается.
       setPayAmount(String(total))
       setPayPhoto(null)
@@ -513,8 +511,8 @@ export default function Shop(props: ShopProps) {
       props.notify('⚠️ Заказ не найден — откройте «Статус заказа» и попробуйте снова')
       return
     }
-    if (!payReceiptText.trim() && !payFile && !payPhoto) {
-      props.notify('⚠️ Пришлите текст перевода или фото чека')
+    if (!payFile && !payPhoto) {
+      props.notify('⚠️ Прикрепите фото чека из банка')
       return
     }
     setPayBusy(true)
@@ -525,7 +523,7 @@ export default function Shop(props: ShopProps) {
 
       const res = await store.submitPayment(
         payOrderId,
-        payReceiptText,
+        '',
         payAmount ? Number(payAmount) : undefined,
         payMethod,
         payFile,
@@ -534,7 +532,18 @@ export default function Shop(props: ShopProps) {
       )
       setPayBusy(false)
       if (res.ok) setPayError('')
-      else if (res.error === 'receipt_already_used') {
+      else if (res.error === 'duplicate_own_receipt') {
+        setPayError(
+          `⚠️ Вы уже использовали этот чек для заказа №${res.prevOrder || res.usedFor || '—'}${
+            res.prevUsedAt ? ` (${res.prevUsedAt})` : ''
+          }. Один чек = одна оплата — пришлите чек именно за этот заказ.`,
+        )
+      } else if (res.error === 'fraud_other_user') {
+        setPayError(
+          `🚨 Этот чек уже отправил другой покупатель. Повторная отправка чужого чека — попытка ${res.strikeCount || 1} из 3, ` +
+            'после третьей номер блокируется. Пришлите чек именно за свой заказ.',
+        )
+      } else if (res.error === 'receipt_already_used') {
         setPayError(
           res.usedFor
             ? `Этот чек уже использован для заказа №${res.usedFor}. Один чек = одна оплата — пришлите чек именно за этот заказ.`
@@ -549,6 +558,8 @@ export default function Shop(props: ShopProps) {
           setPayPhoto(null)
           setPayFile('')
           setPayFileName('')
+          setPayHash('')
+          setPayAmount('')
           props.notify(res.alreadyPaid ? '✅ Этот заказ уже оплачен' : '✅ Оплата принята — заказ оплачен')
           props.onRefresh()
           // Экран оплаты больше не нужен: покупатель сразу видит статус заказа.
@@ -584,7 +595,7 @@ export default function Shop(props: ShopProps) {
     setPayFile(base64)
     setPayHash(base64 ? await store.receiptImageHash(base64) : '')
     if (base64) props.notify('🖼 Фото чека добавлено')
-    else props.notify('⚠️ Фото не прочиталось — пришлите текст перевода')
+    else props.notify('⚠️ Фото не прочиталось — выберите фото чека ещё раз')
   }
 
   // Магазин для оплаты: сначала по заказу (корзина после оформления уже пустая),
@@ -1346,15 +1357,6 @@ export default function Shop(props: ShopProps) {
                   <input type="number" min={0} placeholder={String(payTotal)} value={payAmount} onChange={(e) => setPayAmount(e.target.value)} />
                 </div>
                 <div className="field" style={{ marginTop: 12 }}>
-                  <label>Текст или фото чека</label>
-                  <textarea
-                    placeholder="Скопируй текст чека банка перевода…"
-                    style={{ minHeight: 74 }}
-                    value={payReceiptText}
-                    onChange={(e) => setPayReceiptText(e.target.value)}
-                  />
-                </div>
-                <div className="field" style={{ marginTop: 12 }}>
                   <label><Icon e="📷" /> Фото чека из банка</label>
                   <input ref={fileRef} type="file" accept="image/*" capture="environment" style={{ fontSize: 12 }} onChange={(e) => onPayFile(e.target.files?.[0] ?? null)} />
                   {payFileName && (
@@ -1389,7 +1391,7 @@ export default function Shop(props: ShopProps) {
                 <button
                   className="btn-primary"
                   style={{ width: '100%', marginTop: 16 }}
-                  disabled={payBusy || payDone || payResult === 'paid' || (!payReceiptText.trim() && !payFile && !payPhoto)}
+                  disabled={payBusy || payDone || payResult === 'paid' || (!payFile && !payPhoto)}
                   onClick={submitPayment}
                 >
                   {payDone || payResult === 'paid' ? '✅ Оплачено' : payBusy ? 'Отправляем чек…' : 'Отправить чек продавцу'}
