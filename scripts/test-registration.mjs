@@ -8,6 +8,13 @@
 import { readFileSync } from 'node:fs'
 import { createRegisterHandler, normalizeLogin as serverNormalize } from '../supabase/functions/register-user/core.ts'
 import { createAdminUsersHandler, loginEmail } from '../supabase/functions/admin-users/core.ts'
+import {
+  createPasswordResetHandler,
+  isRealEmail,
+  maskEmail,
+  normalizeResetLogin,
+  resetPagePath,
+} from '../supabase/functions/password-reset/core.ts'
 import { normalizeLogin as clientNormalize, loginToEmail, displayLogin, authErrorMessage } from '../src/lib/login.ts'
 
 const SUPABASE_URL = 'https://fake.supabase.co'
@@ -218,6 +225,73 @@ function post(handler, path, body, headers = {}) {
     }),
   )
 }
+
+
+// ============ Фальшивый Supabase для «Забыли пароль?» ============
+
+function createFakeResetSupabase(options = {}) {
+  const state = {
+    profiles: options.profiles || [],
+    requests: [],
+    recoverStatus: options.recoverStatus || 200,
+    calls: [],
+  }
+
+  const fetchImpl = async (url, init = {}) => {
+    const parsed = new URL(url)
+    const method = (init.method || 'GET').toUpperCase()
+    let body = null
+    if (init.body) {
+      try {
+        body = JSON.parse(init.body)
+      } catch {
+        body = null
+      }
+    }
+    state.calls.push({ path: parsed.pathname + parsed.search, method, body, headers: init.headers || {} })
+
+    if (parsed.pathname === '/rest/v1/profiles' && method === 'GET') {
+      const loginFilter = parsed.searchParams.get('login')
+      const orFilter = parsed.searchParams.get('or')
+      let row = null
+      if (loginFilter) {
+        const login = decodeURIComponent(loginFilter.replace(/^eq\./, ''))
+        row = state.profiles.find((p) => p.login === login) || null
+      }
+      if (!row && orFilter) {
+        const decoded = decodeURIComponent(orFilter)
+        const email = (decoded.match(/contact_email\.ilike\.([^,)]+)/) || [])[1] || ''
+        row = state.profiles.find((p) => String(p.contact_email || '').toLowerCase() === email.toLowerCase()) || null
+      }
+      return jsonResponse(200, row ? [row] : [])
+    }
+
+    if (parsed.pathname === '/rest/v1/password_reset_requests' && method === 'GET') {
+      const since = parsed.searchParams.get('created_at')
+      const rows = state.requests.filter((r) => !since || r.created_at >= since.replace('gte.', ''))
+      return jsonResponse(200, rows.map((r, i) => ({ id: i + 1, ...r })))
+    }
+
+    if (parsed.pathname === '/rest/v1/password_reset_requests' && method === 'POST') {
+      state.requests.push({ ...(body || {}), created_at: new Date().toISOString() })
+      return jsonResponse(201, null)
+    }
+
+    if (parsed.pathname === '/auth/v1/recover') {
+      return jsonResponse(state.recoverStatus, state.recoverStatus === 429 ? { message: 'email rate limit exceeded' } : {})
+    }
+
+    return jsonResponse(404, { message: 'not found' })
+  }
+
+  return { state, fetchImpl }
+}
+
+const RESET_PROFILES = [
+  { user_id: 'u-parviz', login: 'parviz', role: 'super_admin', email: 'parvizbozor.tj@gmail.com', contact_email: null },
+  { user_id: 'u-shop', login: '030303', role: 'seller', email: '030303@bozortj.local', contact_email: null },
+  { user_id: 'u-shop-mail', login: 'magazin_faraz', role: 'seller', email: 'magazin_faraz@bozortj.local', contact_email: 'faraz.shop@gmail.com' },
+]
 
 // ============ 1. Логин ↔ email (клиент и сервер должны совпадать) ============
 
@@ -465,6 +539,126 @@ console.log('\n8. Миграции 001 / 008 / 009')
   check('009: register_by_login пишет GoTrue-совместимую строку', /aud/.test(compat) && /instance_id/.test(compat) && /crypt\(p_password, gen_salt\('bf', 10\)\)/i.test(compat))
   check('009: register_by_login создаёт auth.identities', /insert into auth\.identities/i.test(compat))
   check('009: register_by_login доступен anon (опубликованный клиент)', /grant execute on function public\.register_by_login\(text, text, text, text, text, text, text\) to anon, authenticated/i.test(compat))
+}
+
+
+// ============ 9. «Забыли пароль?» в окне входа (как в SmartMaktab) ============
+
+console.log('\n9. Кнопка «Забыли пароль?» — письмо или заявка владельцу')
+{
+  check('почта: синтетический адрес магазина не считается настоящей почтой', isRealEmail('030303@bozortj.local') === false)
+  check('почта: gmail считается настоящей', isRealEmail('ParvizBozor.tj@gmail.com') === true)
+  check('почта: пусто — не почта', isRealEmail('') === false)
+  check('маска почты не раскрывает адрес', maskEmail('parvizbozor.tj@gmail.com') === 'p***j@gmail.com', maskEmail('parvizbozor.tj@gmail.com'))
+  check('логин по телефону → 9 цифр', normalizeResetLogin('+992 90 123-45-67').handle === '901234567')
+  check('страница для redirect_to из белого списка', resetPagePath('seller.html') === 'seller.html' && resetPagePath('https://evil.example') === 'parviz.html')
+
+  // 9.1 Аккаунт без настоящей почты → заявка владельцу.
+  {
+    const fake = createFakeResetSupabase({ profiles: RESET_PROFILES })
+    const handler = createPasswordResetHandler({ env, fetchImpl: fake.fetchImpl })
+    const res = await post(handler, '/functions/v1/password-reset', { action: 'request', login: '030303', page: 'seller.html' })
+    const body = await res.json()
+    check('магазин без почты → 200', res.status === 200, `получили ${res.status}`)
+    check('магазин без почты → канал «владелец»', body.channel === 'owner', JSON.stringify(body))
+    check('заявка записана в базу', fake.state.requests.length === 1 && fake.state.requests[0].login === '030303')
+    check('письмо не отправлялось', !fake.state.calls.some((c) => c.path.startsWith('/auth/v1/recover')))
+    check('нет утечки почты в ответе', !JSON.stringify(body).includes('@'))
+  }
+
+  // 9.2 Есть настоящая почта → письмо со ссылкой.
+  {
+    const fake = createFakeResetSupabase({ profiles: RESET_PROFILES })
+    const handler = createPasswordResetHandler({ env, fetchImpl: fake.fetchImpl })
+    const res = await post(handler, '/functions/v1/password-reset', { action: 'request', login: 'magazin_faraz', page: 'seller.html' })
+    const body = await res.json()
+    check('аккаунт с почтой → канал «письмо»', body.channel === 'email', JSON.stringify(body))
+    check('в ответе маскированная почта', body.email_masked === 'f***p@gmail.com', body.email_masked)
+    const recover = fake.state.calls.find((c) => c.path.startsWith('/auth/v1/recover'))
+    check('письмо ушло через /auth/v1/recover', !!recover)
+    check('адрес получателя — настоящая почта', recover?.body?.email === 'faraz.shop@gmail.com', JSON.stringify(recover?.body))
+    check('ссылка вернёт на страницу магазина', decodeURIComponent(recover?.path || '').includes('/seller.html'))
+  }
+
+  // 9.3 Владелец: настоящая почта лежит в Auth → тоже письмо.
+  {
+    const fake = createFakeResetSupabase({ profiles: RESET_PROFILES })
+    const handler = createPasswordResetHandler({ env, fetchImpl: fake.fetchImpl })
+    const res = await post(handler, '/functions/v1/password-reset', { action: 'request', login: 'parviz', page: 'parviz.html' })
+    const body = await res.json()
+    check('владелец получает письмо на gmail', body.channel === 'email' && body.email_masked === 'p***j@gmail.com', JSON.stringify(body))
+    check('логин с почты тоже ищется', (await (async () => {
+      const res2 = await post(handler, '/functions/v1/password-reset', { action: 'request', login: 'faraz.shop@gmail.com', page: 'seller.html' })
+      return (await res2.json()).channel
+    })()) === 'email')
+  }
+
+  // 9.4 Лимит почты Supabase (2 в час) → заявка владельцу, человек не в тупике.
+  {
+    const fake = createFakeResetSupabase({ profiles: RESET_PROFILES, recoverStatus: 429 })
+    const handler = createPasswordResetHandler({ env, fetchImpl: fake.fetchImpl })
+    const res = await post(handler, '/functions/v1/password-reset', { action: 'request', login: 'magazin_faraz' })
+    const body = await res.json()
+    check('лимит почты → заявка владельцу', body.channel === 'owner' && body.reason === 'mail_rate_limited', JSON.stringify(body))
+    check('причина лимита сохранена в заявке', fake.state.requests[0]?.note === 'mail_rate_limited')
+  }
+
+  // 9.5 Ошибки: пустой логин, неизвестный аккаунт, спам заявками.
+  {
+    const fake = createFakeResetSupabase({ profiles: RESET_PROFILES })
+    const handler = createPasswordResetHandler({ env, fetchImpl: fake.fetchImpl })
+    const empty = await post(handler, '/functions/v1/password-reset', { action: 'request', login: '   ' })
+    check('пустой логин → 400 login_required', empty.status === 400 && (await empty.json()).error === 'login_required')
+    const unknown = await post(handler, '/functions/v1/password-reset', { action: 'request', login: 'net_takogo' })
+    check('неизвестный логин → 404 login_not_found', unknown.status === 404)
+    const wrongAction = await post(handler, '/functions/v1/password-reset', { action: 'hack' })
+    check('чужие действия не поддерживаются', wrongAction.status === 400)
+    const health = await handler(new Request(`${SUPABASE_URL}/functions/v1/password-reset`, { method: 'GET' }))
+    check('GET — health-check сервиса', (await health.json()).service === 'password-reset')
+
+    for (let i = 0; i < 3; i += 1) {
+      await post(handler, '/functions/v1/password-reset', { action: 'request', login: '030303' })
+    }
+    const spam = await post(handler, '/functions/v1/password-reset', { action: 'request', login: '030303' })
+    check('спам заявками режется (429)', spam.status === 429, `получили ${spam.status}`)
+  }
+
+  // 9.6 Код и миграция на месте.
+  {
+    const resetCore = readFileSync(new URL('../supabase/functions/password-reset/core.ts', import.meta.url), 'utf8')
+    check('password-reset шлёт официальный recover Supabase', /auth\/v1\/recover/.test(resetCore))
+    check('password-reset пишет заявку владельцу', /password_reset_requests/.test(resetCore))
+    check('password-reset не требует JWT (кнопку жмёт гость)', readFileSync(new URL('../supabase/functions/password-reset/index.ts', import.meta.url), 'utf8').includes('createPasswordResetHandler'))
+
+    const migration = readFileSync(new URL('../supabase/migrations/010_password_reset.sql', import.meta.url), 'utf8')
+    check('миграция 010: колонка contact_email', /add column if not exists contact_email/i.test(migration))
+    check('миграция 010: таблица заявок + RLS', /create table if not exists public\.password_reset_requests/i.test(migration) && /enable row level security/i.test(migration))
+    check('миграция 010: заявки видит только super_admin', /role = 'super_admin'/i.test(migration))
+    check('миграция 010: повторный запуск безопасен', (migration.match(/if not exists/gi) || []).length >= 4)
+
+    const authUi = readFileSync(new URL('../src/auth-ui.tsx', import.meta.url), 'utf8')
+    check('окно входа: панель «Забыли пароль?»', /ResetPasswordPanel/.test(authUi) && /Забыли пароль/.test(authUi))
+    check('окно входа: экран «Новый пароль» по ссылке', /RecoveryScreen/.test(authUi))
+    check('окно входа: глазик у пароля (как в SmartMaktab)', /pass-eye/.test(authUi))
+    check('окно входа: предупреждение про кириллицу', /hasCirillic/.test(authUi))
+
+    const storeSrc = readFileSync(new URL('../src/store.ts', import.meta.url), 'utf8')
+    check('клиент: requestPasswordReset зовёт password-reset', /requestPasswordReset/.test(storeSrc) && /invoke\('password-reset'/.test(storeSrc))
+    check('клиент: владелец видит заявки', /adminPendingResetRequests/.test(storeSrc))
+    check('клиент: владелец привязывает почту', /adminSetContactEmail/.test(storeSrc))
+
+    const parvizSrc = readFileSync(new URL('../src/parviz.tsx', import.meta.url), 'utf8')
+    check('окно входа Парвиза: кнопка «Забыли пароль?»', /Забыли пароль\?/.test(parvizSrc) && /ResetPasswordPanel page="parviz"/.test(parvizSrc))
+    check('панель: блок заявок на сброс', /adminPendingResetRequests/.test(parvizSrc) && /Заявки «Забыли пароль\?»/.test(parvizSrc))
+
+    const sellerSrc = readFileSync(new URL('../src/seller-main.tsx', import.meta.url), 'utf8')
+    check('окно входа магазина: кнопка «Забыли пароль?»', /ResetPasswordPanel page="seller"/.test(sellerSrc))
+    check('магазин: экран «Новый пароль» по ссылке из письма', /RecoveryScreen/.test(sellerSrc))
+
+    const adminCore2 = readFileSync(new URL('../supabase/functions/admin-users/core.ts', import.meta.url), 'utf8')
+    check('admin-users: заявки и привязка почты', /pending_requests/.test(adminCore2) && /set_contact_email/.test(adminCore2))
+    check('admin-users: выдача пароля закрывает заявку', /resolveResetRequests/.test(adminCore2))
+  }
 }
 
 // ============ Итог ============
