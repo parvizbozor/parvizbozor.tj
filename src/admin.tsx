@@ -1998,7 +1998,7 @@ function PlanPage(p: { store: Store; headStore: Store; notify: (m: string) => vo
   async function sendReceipt() {
     if (!payPlan) return
     if (!receipt.url && !receipt.text.trim()) {
-      p.notify('⚠️ Прикрепи фото чека или напиши текст перевода')
+      p.notify('⚠️ Прикрепи фото чека')
       return
     }
     setBusy(true)

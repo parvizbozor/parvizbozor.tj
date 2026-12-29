@@ -1442,7 +1442,9 @@ export async function createOrder(payload: NewOrderPayload): Promise<{ ok: boole
 /** Фото чека → сжатый base64 (dataURL без префикса), чтобы не отправлять мегабайты. */
 export async function receiptImageBase64(file: File | Blob): Promise<string> {
   try {
-    const blob = await compressImage(file, { maxSide: 1400, maxBytes: 180 * 1024, quality: 0.82 })
+    // Для распознавания нужен JPEG: OCR.space не читает webp, из-за этого чек уходил
+    // продавцу «на проверку» без единой цифры. Для сервера отдаём именно JPEG.
+    const blob = await compressImage(file, { maxSide: 1400, maxBytes: 220 * 1024, quality: 0.86, preferWebp: false })
     return await new Promise<string>((resolve) => {
       const reader = new FileReader()
       reader.onload = () => resolve(String(reader.result || '').split(',')[1] || '')
@@ -1503,6 +1505,11 @@ export async function submitPayment(
   usedFor?: number
   alreadyPaid?: boolean
   duplicate?: boolean
+  /** Чек уже применяли в другом заказе этого же покупателя. */
+  prevOrder?: number
+  prevUsedAt?: string
+  /** Сколько раз этот номер пытался прислать чужой чек. */
+  strikeCount?: number
 }> {
   if (LIVE && supabase) {
     // 1) Основной путь: функция с распознаванием чека (если есть ключ OCR).
@@ -1531,8 +1538,24 @@ export async function submitPayment(
 
     // Функция уже вынесла точный вердикт — запасной путь тут не нужен,
     // иначе он обошёл бы защиту «один чек = одна оплата».
-    if (r && r.ok === false && (r.error === 'receipt_already_used' || r.error === 'receipt_required' || r.error === 'order_not_found')) {
-      return { ok: false, error: r.error, usedFor: (r as { used_for_order?: number }).used_for_order }
+    if (
+      r &&
+      r.ok === false &&
+      (r.error === 'receipt_already_used' ||
+        r.error === 'duplicate_own_receipt' ||
+        r.error === 'fraud_other_user' ||
+        r.error === 'receipt_required' ||
+        r.error === 'order_not_found')
+    ) {
+      const extra = r as { used_for_order?: number; prev_order?: number; prev_used_at?: string; strike_count?: number }
+      return {
+        ok: false,
+        error: r.error,
+        usedFor: extra.used_for_order ?? extra.prev_order,
+        prevOrder: extra.prev_order,
+        prevUsedAt: extra.prev_used_at ? String(extra.prev_used_at).slice(0, 10) : '',
+        strikeCount: extra.strike_count,
+      }
     }
 
     // 2) Запасной путь: напрямую в базу. Работает даже если функция недоступна —
@@ -1570,11 +1593,22 @@ export async function submitPayment(
       note?: string
       recipient_mismatch?: boolean
       used_for_order?: number
+      prev_order?: number
+      prev_used_at?: string
+      strike_count?: number
       already_paid?: boolean
       duplicate?: boolean
     } | null
     if (!res) return { ok: false, error: 'network_error' }
-    if (res.ok === false) return { ok: false, error: res.error || 'receipt_required', usedFor: res.used_for_order }
+    if (res.ok === false)
+      return {
+        ok: false,
+        error: res.error || 'receipt_required',
+        usedFor: res.used_for_order ?? res.prev_order,
+        prevOrder: res.prev_order,
+        prevUsedAt: res.prev_used_at ? String(res.prev_used_at).slice(0, 10) : '',
+        strikeCount: res.strike_count,
+      }
     return {
       ok: true,
       status: res.status,
@@ -1596,9 +1630,12 @@ export function paymentErrorText(code: string, orderNumber?: number | null): str
   if (code === 'order_not_found') {
     return `Заказ ${n} не найден в базе — оформите заказ заново, деньги останутся у вас.`
   }
-  if (code === 'receipt_required') return 'Приложите фото чека или вставьте текст перевода — без чека оплату не принять.'
-  if (code === 'receipt_already_used') {
-    return 'Этот чек уже использован для другой оплаты. Один чек = одна оплата — пришлите чек за этот заказ.'
+  if (code === 'receipt_required') return 'Приложите фото чека из банка — без чека оплату не принять.'
+  if (code === 'receipt_already_used' || code === 'duplicate_own_receipt') {
+    return 'Этот чек уже использован. Один чек = одна оплата — пришлите чек именно за этот заказ.'
+  }
+  if (code === 'fraud_other_user') {
+    return 'Этот чек уже отправил другой покупатель. Пришлите чек за свой заказ — иначе номер будет заблокирован.'
   }
   if (code === 'network_error') return 'Нет связи с сервером. Проверьте интернет и нажмите «Отправить чек» ещё раз — оплата не потеряется.'
   return 'Не удалось отправить чек — проверьте интернет и нажмите ещё раз. Оплата не потеряется.'
@@ -1951,7 +1988,7 @@ export async function submitSellerPayment(input: {
   })
   if (r?.ok) return { ok: true, id: r.id }
   const map: Record<string, string> = {
-    receipt_required: 'Прикрепи фото чека или напиши текст перевода.',
+    receipt_required: 'Прикрепи фото чека из банка.',
     duplicate_receipt: 'Такой чек уже отправлен — ждём ответа Парвиза.',
     plan_not_found: 'Такого тарифа нет — обновите страницу.',
     forbidden: 'Нет доступа к этому магазину.',

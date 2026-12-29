@@ -227,12 +227,91 @@ async function ocrReceipt(ocrKey: string, imageBase64: string): Promise<{ text: 
   return { text: '', ran: false }
 }
 
+/** Общий REST-вызов RPC. */
+async function restRpc(supabaseUrl: string, key: string, fn: string, body: unknown): Promise<unknown> {
+  try {
+    const res = await fetch(`${supabaseUrl}/rest/v1/rpc/${fn}`, {
+      method: 'POST',
+      headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    if (!res.ok) return null
+    return await res.json().catch(() => null)
+  } catch {
+    return null
+  }
+}
+
+interface OrderRow {
+  id: number
+  number: number
+  payment_status: string
+  phone: string
+}
+
+/** Заказ по id или номеру — нужно ДО распознавания, чтобы не тратить лимит OCR. */
+async function findOrder(supabaseUrl: string, key: string, value: number): Promise<OrderRow | null> {
+  try {
+    const url =
+      `${supabaseUrl}/rest/v1/orders?select=id,number,payment_status,phone` +
+      `&or=(id.eq.${value},number.eq.${value})&limit=1`
+    const res = await fetch(url, { headers: { apikey: key, Authorization: `Bearer ${key}` } })
+    if (!res.ok) return null
+    const rows = await res.json().catch(() => [])
+    const row = Array.isArray(rows) ? rows[0] : null
+    return row ? { id: Number(row.id), number: Number(row.number), payment_status: String(row.payment_status || ''), phone: String(row.phone || '') } : null
+  } catch {
+    return null
+  }
+}
+
+const digitsOf = (value: unknown) => String(value ?? '').replace(/\D/g, '')
+
+/**
+ * Чек уже применяли — объясняем по-разному, как в SmartMaktab:
+ * свой повтор (тот же телефон) — без наказания, чужой чек — предупреждение 1/3…3/3.
+ */
+async function classifyUsedReceipt(
+  supabaseUrl: string,
+  key: string,
+  order: OrderRow,
+  usedNumber: number,
+  usedAt: string,
+): Promise<Record<string, unknown>> {
+  if (usedNumber && usedNumber === order.number) {
+    return { ok: true, status: 'pending', duplicate: true, order_id: order.id, number: order.number }
+  }
+  const usedPhone = digitsOf(await restRpc(supabaseUrl, key, 'order_phone_by_number', { p_number: usedNumber }))
+  const myPhone = digitsOf(order.phone)
+  if (usedPhone && myPhone && usedPhone === myPhone) {
+    return { ok: false, error: 'duplicate_own_receipt', prev_order: usedNumber, used_for_order: usedNumber, prev_used_at: usedAt }
+  }
+  const strikes = await restRpc(supabaseUrl, key, 'record_receipt_strike', {
+    p_phone: myPhone,
+    p_order_id: order.id,
+    p_reason: 'fraud_other_user',
+  })
+  return {
+    ok: false,
+    error: 'fraud_other_user',
+    strike_count: Number(strikes || 1),
+    used_for_order: usedNumber,
+    prev_used_at: usedAt,
+  }
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
   if (req.method !== 'POST')
     return new Response(JSON.stringify({ ok: false, error: 'method_not_allowed' }), {
       status: 200,
       headers: corsHeaders,
+    })
+
+  const reply = (payload: Record<string, unknown>) =>
+    new Response(JSON.stringify(payload), {
+      status: 200,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     })
 
   try {
@@ -251,30 +330,32 @@ Deno.serve(async (req: Request) => {
     const clientAmount = Number(body.amount_declared) > 0 ? Number(body.amount_declared) : null
     let ocrText = String(body.receipt_text || body.ocr_text || '').trim()
 
-    if (!orderId)
-      return new Response(JSON.stringify({ ok: false, error: 'order_not_found' }), {
-        status: 200,
-        headers: corsHeaders,
-      })
+    const reply = (payload: Record<string, unknown>) =>
+      new Response(JSON.stringify(payload), { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+
+    if (!orderId) return reply({ ok: false, error: 'order_not_found' })
+
+    // 1) Заказ проверяем ДО распознавания: нет заказа или уже оплачен — OCR не нужен.
+    const order = await findOrder(supabaseUrl, serviceKey, orderId)
+    if (!order) return reply({ ok: false, error: 'order_not_found' })
+    if (order.payment_status === 'paid') {
+      return reply({ ok: true, status: 'paid', already_paid: true, order_id: order.id, number: order.number })
+    }
 
     // Отпечаток фото считаем здесь, а не в браузере: клиенту доверять нельзя.
     const photoHash = imageBase64 ? await imageHash(imageBase64) : ''
     const receiptHash = photoHash || String(body.receipt_hash || '').trim()
 
+    // 2) Тот же файл уже присылали? Отвечаем сразу — лимит OCR не тратится.
+    if (receiptHash) {
+      const used = await findUsedReceipt(supabaseUrl, serviceKey, order.id, receiptHash)
+      if (used) return reply(await classifyUsedReceipt(supabaseUrl, serviceKey, order, used.number, ''))
+    }
+
+    // 3) Только теперь распознаём новый чек.
     const ocr = await ocrReceipt(ocrKey, imageBase64)
     if (ocr.text) ocrText = ocr.text
     const ocrRan = ocr.ran
-
-    // Тот же чек уже применяли (даже если старая запись была без отпечатка)?
-    if (receiptHash) {
-      const used = await findUsedReceipt(supabaseUrl, serviceKey, orderId, receiptHash)
-      if (used) {
-        return new Response(JSON.stringify({ ok: false, error: 'receipt_already_used', used_for_order: used.number }), {
-          status: 200,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-        })
-      }
-    }
 
     const provider = detectProvider(ocrText, String(body.provider_code || 'dcity').toLowerCase())
     const parsedAmount = parseAmount(ocrText)
@@ -313,6 +394,18 @@ Deno.serve(async (req: Request) => {
     if (!rpcRes.ok || !data) {
       console.warn('rpc failed', rpcRes.status, JSON.stringify(data)?.slice(0, 300))
       return new Response(JSON.stringify({ ok: false, error: 'rpc_unavailable' }), { status: 200, headers: corsHeaders })
+    }
+
+    // Чек уже применён: объясняем покупателю по-разному (свой повтор / чужой чек).
+    if (data.ok === false && data.error === 'receipt_already_used') {
+      const classified = await classifyUsedReceipt(
+        supabaseUrl,
+        serviceKey,
+        order,
+        Number(data.used_for_order || 0),
+        String(data.used_at || ''),
+      )
+      return reply(classified)
     }
 
     return new Response(
