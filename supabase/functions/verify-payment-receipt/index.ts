@@ -67,6 +67,8 @@ Deno.serve(async (req: Request) => {
     const orderId = Number(body.order_id || body.orderId || 0)
     const receiptUrl = String(body.receipt_url || '').trim()
     const imageBase64 = String(body.image_base64 || '').trim()
+    // Отпечаток фото из браузера: один чек = одна оплата.
+    const receiptHash = String(body.receipt_hash || '').trim()
     const clientAmount = Number(body.amount_declared) > 0 ? Number(body.amount_declared) : null
     let ocrText = String(body.receipt_text || body.ocr_text || '').trim()
 
@@ -119,6 +121,7 @@ Deno.serve(async (req: Request) => {
         p_status_confirmed: confirmed,
         p_payload: payload,
         p_recipient_account: recipient,
+        p_receipt_hash: receiptHash,
       }),
     })
     const data = await rpcRes.json().catch(() => null)

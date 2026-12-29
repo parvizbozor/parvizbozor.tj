@@ -2079,6 +2079,23 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   )
 }
 
+// 31. Один чек = одна оплата и автозакрытие экрана оплаты.
+{
+  const store31 = readRel('src/store.ts')
+  const shop31 = readRel('src/shop.tsx')
+  const mig31 = readRel('supabase/migrations/031_one_receipt_one_payment.sql')
+  const fn31 = readRel('supabase/functions/verify-payment-receipt/index.ts')
+
+  check('чек: отпечаток фото считается в браузере', /export async function receiptImageHash/.test(store31) && /crypto\.subtle\.digest\('SHA-256'/.test(store31))
+  check('чек: отпечаток уходит в базу', /p_receipt_hash: receiptHash/.test(store31) && /p_receipt_hash: receiptHash/.test(fn31))
+  check('чек: база не даст применить чек дважды', /payment_submissions_receipt_key_uniq/.test(mig31) && /receipt_already_used/.test(mig31) && /receipt_key/.test(mig31))
+  check('чек: повтор на оплаченный заказ не создаёт запись', /already_paid/.test(mig31) && /v_order\.payment_status = 'paid'/.test(mig31))
+  check('чек: покупателю показан номер заказа, где чек уже использован', /used_for_order/.test(mig31) && /уже использован для заказа/.test(shop31))
+  check('чек: после оплаты экран закрывается сам', /setPayDone\(true\)/.test(shop31) && /setScreen\('orders'\)/.test(shop31) && /window\.setTimeout/.test(shop31))
+  check('чек: повторно нажать нельзя', /if \(payBusy \|\| payDone\) return/.test(shop31) && /payResult === 'paid'/.test(shop31))
+  check('чек: почта чека сбрасывается при новом заказе', /setPayHash\(''\)/.test(shop31) && /setPayDone\(false\)/.test(shop31))
+}
+
 // ============ Итог ============
 
 console.log(`\n${failed === 0 ? '✅' : '❌'} Проверок пройдено: ${passed}, провалено: ${failed}`)
