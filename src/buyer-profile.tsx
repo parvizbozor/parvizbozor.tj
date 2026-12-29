@@ -8,6 +8,7 @@
 //   • переключить светлую/тёмную тему;
 //   • выйти из аккаунта.
 import { useEffect, useMemo, useState } from 'react'
+import { LanguageSwitch, useLang } from './components/lang'
 import * as store from './store'
 import { formatAddress, type AddressValue } from './lib/locations'
 
@@ -33,6 +34,7 @@ interface Props {
 
 export default function BuyerProfile(props: Props) {
   const { buyer, notify } = props
+  const lang = useLang()
   const [fullName, setFullName] = useState(buyer?.fullName || '')
   const [phone, setPhone] = useState(buyer?.phone || '')
   const [city, setCity] = useState(buyer?.city || '')
@@ -193,6 +195,15 @@ export default function BuyerProfile(props: Props) {
         <button className="btn-primary" style={{ width: '100%' }} disabled={savingProfile || !profileDirty} onClick={saveProfile}>
           {savingProfile ? 'Сохраняем…' : profileDirty ? 'Сохранить изменения' : 'Всё сохранено'}
         </button>
+      </div>
+
+      <div className="profile-block">
+        <div className="profile-block-title">Язык / Забон</div>
+        <div className="profile-row" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <span className="pr-ic">🌐</span>
+          <span className="pr-text"><b>{lang === 'tg' ? 'Тоҷикӣ' : 'Русский'}</b><small>РУ / ТҶ</small></span>
+          <LanguageSwitch />
+        </div>
       </div>
 
       <div className="profile-block">

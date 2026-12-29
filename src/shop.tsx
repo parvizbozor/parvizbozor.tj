@@ -4,7 +4,6 @@ import type { Category, DemoOrder, Product, Promo, Store, Zone } from './data'
 import { STATUS_FLOW, STATUS_LABELS, effPrice, fmt } from './data'
 import * as store from './store'
 import { t } from './lib/i18n'
-import { LanguageSwitch } from './components/lang'
 import BuyerProfile from './buyer-profile'
 import StorePage from './store-page'
 import PhotoStrip from './components/photo-strip'
@@ -1268,7 +1267,7 @@ export default function Shop(props: ShopProps) {
             <>
               <div className="back-row">
                 <button onClick={() => setScreen('success')}><Icon e="←" /></button>
-                <h3 style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>{t('pay.title')} № {lastOrderNumber}<LanguageSwitch /></h3>
+                <h3>{t('pay.title')} № {lastOrderNumber}</h3>
               </div>
               <div style={{ padding: '0 16px' }}>
                 <div className="note-box">

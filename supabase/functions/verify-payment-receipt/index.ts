@@ -333,11 +333,40 @@ Deno.serve(async (req: Request) => {
     const reply = (payload: Record<string, unknown>) =>
       new Response(JSON.stringify(payload), { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
 
-    if (!orderId) return reply({ ok: false, error: 'order_not_found' })
-
     // Отпечаток фото считаем здесь, а не в браузере: клиенту доверять нельзя.
     const photoHash = imageBase64 ? await imageHash(imageBase64) : ''
     const receiptHash = photoHash || String(body.receipt_hash || '').trim()
+
+    /**
+     * Главное правило: сначала выясняем, не применяли ли уже этот чек.
+     * Пока чек не проверен, покупателю нельзя говорить «заказа нет» —
+     * иначе на повторный чек он видит непонятное «оформите заказ заново».
+     */
+    const usedAnywhere = async (text: string) =>
+      (await restRpc(supabaseUrl, serviceKey, 'receipt_used_anywhere', {
+        p_tx: parseOperationNumber(text),
+        p_hash: receiptHash,
+        p_ocr_text: text && text.length >= 120 ? text : null,
+      })) as { found?: boolean; order_number?: number; kind?: string; used_at?: string } | null
+
+    const alreadyUsedReply = (
+      used: { order_number?: number | string | null; kind?: string; used_at?: string },
+    ) =>
+      reply({
+        ok: false,
+        error: 'receipt_already_used',
+        used_for_order: used.order_number ?? null,
+        used_kind: used.kind || 'order',
+        used_at: used.used_at || '',
+      })
+
+    if (!orderId) {
+      const ocrMissing = await ocrReceipt(ocrKey, imageBase64)
+      const missingText = ocrMissing.text || ocrText
+      const used = await usedAnywhere(missingText)
+      if (used && used.found) return alreadyUsedReply(used)
+      return reply({ ok: false, error: 'order_not_found', receipt_checked: true })
+    }
 
     // 1) Заказ проверяем ДО распознавания: нет заказа или уже оплачен — OCR не нужен.
     const order = await findOrder(supabaseUrl, serviceKey, orderId)
@@ -346,20 +375,9 @@ Deno.serve(async (req: Request) => {
       // а не «заказ не найден»: покупатель должен понять, что чек уже использован.
       const ocrMissing = await ocrReceipt(ocrKey, imageBase64)
       const missingText = ocrMissing.text || ocrText
-      const used = (await restRpc(supabaseUrl, serviceKey, 'receipt_used_anywhere', {
-        p_tx: parseOperationNumber(missingText),
-        p_hash: receiptHash,
-      })) as { found?: boolean; order_number?: number; kind?: string; used_at?: string } | null
-      if (used && used.found) {
-        return reply({
-          ok: false,
-          error: 'receipt_already_used',
-          used_for_order: used.order_number ?? null,
-          used_kind: used.kind || 'order',
-          used_at: used.used_at || '',
-        })
-      }
-      return reply({ ok: false, error: 'order_not_found' })
+      const used = await usedAnywhere(missingText)
+      if (used && used.found) return alreadyUsedReply(used)
+      return reply({ ok: false, error: 'order_not_found', receipt_checked: true })
     }
     if (order.payment_status === 'paid') {
       return reply({ ok: true, status: 'paid', already_paid: true, order_id: order.id, number: order.number })
@@ -383,6 +401,24 @@ Deno.serve(async (req: Request) => {
     const recipient = parseRecipient(ocrText)
     const operationNumber = parseOperationNumber(ocrText)
     const receiptAt = parseReceiptAt(ocrText)
+
+    // Чек уже применяли в другом заказе или как оплата тарифа? Тогда не принимаем.
+    const usedNow = await usedAnywhere(ocrText)
+    if (usedNow && usedNow.found) {
+      const usedNumber = Number(usedNow.order_number || 0)
+      if (usedNow.kind === 'plan' || !usedNumber) {
+        return alreadyUsedReply(usedNow)
+      }
+      const classified = await classifyUsedReceipt(
+        supabaseUrl,
+        serviceKey,
+        order,
+        usedNumber,
+        String(usedNow.used_at || ''),
+      )
+      // Свой повтор по тому же заказу — «ждём продавца», чужой — предупреждение/страйк.
+      return reply(classified)
+    }
 
     const payload = {
       source: ocrRan ? 'ocr_space' : imageBase64 ? 'photo' : ocrText ? 'receipt' : 'client',

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { t } from '../lib/i18n'
-import { LanguageSwitch } from './lang'
 import * as store from '../store'
 import type { Store } from '../data'
 import { Icon } from '../icons'
@@ -163,7 +162,7 @@ export default function AccessLockScreen(p: {
 
         {!pending && (
           <div className="lock-pay">
-            <h3 style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>{t('lock.title')}<LanguageSwitch /></h3>
+            <h3>{t('lock.title')}</h3>
             {cards.length ? (
               <div className="lock-cards">
                 {cards.map((c) => (
