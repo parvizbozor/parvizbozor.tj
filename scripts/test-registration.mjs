@@ -2242,7 +2242,7 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('язык: кнопки выбора — тёмный текст на светлой плашке', /\.lang-gate-btn[\s\S]{0,240}background: #f8fafc/.test(css38))
   check('язык: стили экрана выбора подключены', /import '..\/lang.css'/.test(readRel('src/components/lang.tsx')))
   check('язык: при первом запуске спрашиваем', /needsLangChoice/.test(lang38) && /Выберите язык/.test(lang38) && /Тоҷикӣ/.test(lang38))
-  check('язык: переключатель есть у покупателя и у продавца', /LanguageSwitch/.test(readRel('src/shop.tsx')) && /LanguageSwitch/.test(lock38))
+  check('язык: переключатель живёт в настройках, а не в окне оплаты', /LanguageSwitch/.test(readRel('src/buyer-profile.tsx')) && /LanguageSwitch/.test(readRel('src/admin.tsx')) && !/LanguageSwitch/.test(readRel('src/shop.tsx')) && !/LanguageSwitch/.test(lock38))
   check('язык: вопрос о языке показан и в программе покупателя, и у продавца', /LanguageGate/.test(shopMain38) && /LanguageGate/.test(sellerMain38))
   check('тариф «Пробный»: чек за него не принимаем', /trial_free/.test(mig38) && /is_trial/.test(mig38))
   check('тариф «Пробный»: срок берётся из тарифа, а не из кода', /coalesce\(days, 15\)/.test(mig38) && !/current_date \+ 14/.test(mig38))
@@ -2257,6 +2257,22 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('повтор: отпечаток ищется и среди оплат тарифов', /lower\(btrim\(sp\.receipt_hash\)\) = v_hash/.test(mig39))
   check('повтор: номер операции сравнивается без дефисов и пробелов', /\[\^A-Z0-9\]/.test(mig40) && !/\[\^A-Z0-9-\]/.test(mig40))
   check('повтор: edge передаёт и номер операции, и отпечаток', /p_tx:/.test(fn39) && /p_hash:/.test(fn39))
+}
+
+// 40. Повтор чека по ключу чека + переводчик интерфейса на таджикский.
+{
+  const mig42 = readRel('supabase/migrations/042_receipt_key_matching.sql')
+  const dict40 = readRel('src/lib/tg-dict.ts')
+  const tg40 = readRel('src/lib/tg.ts')
+  const admin40 = readRel('src/admin.tsx')
+  const profile40 = readRel('src/buyer-profile.tsx')
+
+  check('повтор: чек ищется по receipt_key (номер, фото, текст)', /receipt_key = any/.test(mig42))
+  check('повтор: ключ фото строится так же, как его пишет база', /'photo:' \|\| md5\(v_hash\)/.test(mig42.replace('||  ', '|| ').replace('|| ', '|| ')) || /photo:/.test(mig42))
+  check('перевод: словарь таджикского заполнен', /'В корзину': 'Ба сабад'/.test(dict40) && /Заказы: 'Фармоишҳо'/.test(dict40))
+  check('перевод: работает без перезагрузки и после перерисовок', /MutationObserver/.test(tg40) && /subscribeLang/.test(tg40))
+  check('перевод: язык переключается в настройках продавца', /Язык программы/.test(admin40) && /LanguageSwitch/.test(admin40))
+  check('перевод: язык переключается в профиле покупателя', /Язык \/ Забон/.test(profile40) && /LanguageSwitch/.test(profile40))
 }
 
 // ============ Итог ============

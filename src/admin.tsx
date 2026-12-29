@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { LanguageSwitch, useLang } from './components/lang'
 import { Icon } from './icons'
 import ThemeToggle from './components/theme-toggle'
 import DesktopDownload from './components/desktop-download'
@@ -1375,6 +1376,7 @@ function SettingsPage(p: {
   notify: (m: string) => void
   onSave: (name: string, phone: string, address: string, hours: string) => Promise<{ ok: boolean; error?: string } | void> | void
 }) {
+  const lang = useLang()
   const [name, setName] = useState(p.store.name)
   const [phone, setPhone] = useState(p.store.phone)
   const [address, setAddress] = useState(p.store.address)
@@ -1417,6 +1419,13 @@ function SettingsPage(p: {
         <div className="panel-sub">
           Название, телефон и адрес покупатель видит на карточках товаров и в магазине BozorTJ.
           Сохраняется в базе — после перезагрузки страницы данные остаются.
+        </div>
+        <div className="lang-row" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '10px 12px', marginBottom: 12, border: '1px solid #e2e8f0', borderRadius: 12, background: '#f8fafc' }}>
+          <div>
+            <b style={{ display: 'block', fontSize: 13, color: '#0f172a' }}>Язык программы / Забони барнома</b>
+            <small style={{ color: '#64748b' }}>{lang === 'tg' ? 'Тоҷикӣ' : 'Русский'}</small>
+          </div>
+          <LanguageSwitch />
         </div>
         <div className="form-grid">
           <div className="field">

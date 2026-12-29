@@ -3,6 +3,7 @@
 
 import { useEffect, useState, type ReactNode } from 'react'
 import '../lang.css'
+import { startTranslator } from '../lib/tg'
 import {
   LANG_OPTIONS,
   detectLang,
@@ -13,6 +14,9 @@ import {
   t,
   type Lang,
 } from '../lib/i18n'
+
+// Переводчик интерфейса включаем сразу: он сам смотрит на выбранный язык.
+startTranslator()
 
 export function useLang(): Lang {
   const [lang, setLocal] = useState<Lang>(getLang)

@@ -1,0 +1,145 @@
+// Автоперевод интерфейса на таджикский.
+//
+// Зачем так: экранов много, и переписывать каждую строку в каждом компоненте —
+// долго и опасно (легко сломать программу). Здесь словарь "русская строка → таджикская",
+// а сам переводчик проходит по тексту на экране и подменяет только те строки,
+// которые есть в словаре. Нет перевода — остаётся русский текст, ничего не ломается.
+//
+// Работает и для placeholder/title/aria-label, и добирает новые элементы после
+// перерисовок (MutationObserver).
+
+import { getLang, subscribeLang } from './i18n'
+import { RU_TG } from './tg-dict'
+
+const ATTRS = ['placeholder', 'title', 'aria-label', 'alt']
+const norm = (value: string) => value.replace(/\s+/g, ' ').trim()
+
+/** Строки с числами/именами — их нельзя держать в словаре, ловим правилами. */
+const PATTERNS: Array<[RegExp, string]> = [
+  [/^Заказ № ?(\d+)$/, 'Фармоиши № $1'],
+  [/^Заказ № ?(\d+) отменён$/, 'Фармоиши № $1 бекор шуд'],
+  [/^Товаров: ?(\d+)$/, 'Молҳо: $1'],
+  [/^Итого: ?(.+)$/, 'Ҳамагӣ: $1'],
+  [/^Доставка: ?(.+)$/, 'Расонидан: $1'],
+  [/^Скидка: ?(.+)$/, 'Тахфиф: $1'],
+  [/^К оплате: ?(.+)$/, 'Барои пардохт: $1'],
+  [/^Операция № ?(.+)$/, 'Амалиёти № $1'],
+]
+
+export function translateLine(input: string): string | null {
+  const key = norm(input)
+  if (!key) return null
+  const direct = RU_TG[key]
+  if (direct) return direct
+  for (const [re, repl] of PATTERNS) {
+    if (re.test(key)) return key.replace(re, repl)
+  }
+  return null
+}
+
+const known = new Set<Text>()
+const originals = new WeakMap<Text, string>()
+const attrKnown = new Set<Element>()
+const attrOriginals = new WeakMap<Element, Record<string, string>>()
+
+function withSameSpacing(original: string, translated: string): string {
+  const lead = original.match(/^\s*/)?.[0] ?? ''
+  const tail = original.match(/\s*$/)?.[0] ?? ''
+  return `${lead}${translated}${tail}`
+}
+
+function translateTextNode(node: Text) {
+  const current = node.nodeValue ?? ''
+  if (!norm(current)) return
+  if (!originals.has(node)) originals.set(node, current)
+  const source = originals.get(node) as string
+  const out = translateLine(source)
+  if (out == null) return
+  const next = withSameSpacing(source, out)
+  if (node.nodeValue !== next) node.nodeValue = next
+  known.add(node)
+}
+
+function translateAttrs(el: Element) {
+  let saved = attrOriginals.get(el)
+  if (!saved) {
+    saved = {}
+    attrOriginals.set(el, saved)
+  }
+  for (const name of ATTRS) {
+    const value = el.getAttribute(name)
+    if (!value || !norm(value)) continue
+    if (!(name in saved)) saved[name] = value
+    const out = translateLine(saved[name])
+    if (out != null && value !== out) {
+      el.setAttribute(name, out)
+      attrKnown.add(el)
+    }
+  }
+}
+
+function walk(root: Node) {
+  if (root.nodeType === Node.TEXT_NODE) {
+    translateTextNode(root as Text)
+    return
+  }
+  if (root.nodeType !== Node.ELEMENT_NODE) return
+  translateAttrs(root as Element)
+  const doc = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT)
+  let node = doc.nextNode()
+  while (node) {
+    if (node.nodeType === Node.TEXT_NODE) translateTextNode(node as Text)
+    else translateAttrs(node as Element)
+    node = doc.nextNode()
+  }
+}
+
+function restore() {
+  for (const node of known) {
+    const original = originals.get(node)
+    if (original != null) node.nodeValue = original
+  }
+  known.clear()
+  for (const el of attrKnown) {
+    const saved = attrOriginals.get(el)
+    if (!saved) continue
+    for (const [name, value] of Object.entries(saved)) el.setAttribute(name, value)
+  }
+  attrKnown.clear()
+}
+
+let started = false
+let scheduled = false
+
+export function startTranslator() {
+  if (started || typeof document === 'undefined') return
+  started = true
+
+  const run = () => {
+    if (getLang() === 'tg') walk(document.body)
+    else restore()
+  }
+
+  const schedule = () => {
+    if (scheduled) return
+    scheduled = true
+    const act = () => {
+      scheduled = false
+      run()
+    }
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(act)
+    else setTimeout(act, 30)
+  }
+
+  const observer = new MutationObserver(schedule)
+  observer.observe(document.body, {
+    childList: true,
+    subtree: true,
+    characterData: true,
+    attributes: true,
+    attributeFilter: ATTRS,
+  })
+
+  subscribeLang(schedule)
+  run()
+}
