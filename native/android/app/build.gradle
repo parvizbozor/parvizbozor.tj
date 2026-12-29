@@ -25,7 +25,7 @@ if (!file(env.BOZOR_ANDROID_STORE_FILE).isFile()) throw new GradleException('Mis
 android {
     namespace 'tj.bozortj.app'
     compileSdk 36
-    buildToolsVersion '36.0'
+    buildToolsVersion '36.0.0'
     defaultConfig {
         applicationId 'tj.bozortj.app'
         minSdk 24

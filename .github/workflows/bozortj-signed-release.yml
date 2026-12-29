@@ -77,11 +77,21 @@ jobs:
         with:
           gradle-version: '8.13'
 
-      - name: Install Android SDK and command-line tools
-        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
-        with:
-          packages: 'platforms;android-36 build-tools;36.0'
-          accept-android-sdk-licenses: 'true'
+      # На образах GitHub Actions Android SDK уже стоит — доставляем только
+      # то, что нужно: платформу API 36 и build-tools 36.0.0 (apksigner).
+      - name: Android SDK 36
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -z "$SDK" ] || [ ! -d "$SDK" ]; then echo "Android SDK не найден в образе"; exit 1; fi
+          SDKM="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKM" ]; then SDKM=$(command -v sdkmanager || true); fi
+          if [ -z "$SDKM" ] || [ ! -x "$SDKM" ]; then echo "sdkmanager не найден"; exit 1; fi
+          yes | "$SDKM" --licenses > /dev/null 2>&1 || true
+          "$SDKM" --install "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+          echo "--- установлено:"
+          ls "$SDK/build-tools" || true
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
 
       - name: Prepare release keystore from secret
         env:
@@ -123,7 +133,9 @@ jobs:
         run: |
           set -euo pipefail
           if [ -f native/android/app/build/outputs/apk/release/app-release.apk ]; then
-            "$ANDROID_HOME/build-tools/36.0/apksigner" verify --print-certs \
+            APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+            if [ ! -x "$APKSIGNER" ]; then APKSIGNER=$(command -v apksigner); fi
+            "$APKSIGNER" verify --print-certs \
               native/android/app/build/outputs/apk/release/app-release.apk
           fi
           if [ -f native/android/app/build/outputs/bundle/release/app-release.aab ]; then

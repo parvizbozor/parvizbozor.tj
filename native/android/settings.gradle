@@ -13,3 +13,6 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "BozorTJ"
+
+// Единственный модуль — само приложение.
+include ':app'
