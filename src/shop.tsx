@@ -291,11 +291,8 @@ export default function Shop(props: ShopProps) {
   const navScreen: Screen = screen === 'detail' ? 'home' : screen === 'checkout' ? 'cart' : screen === 'success' ? 'orders' : screen
 
   return (
-    <div className="shop-stage">
-      <div className="phone">
-        <div className="phone-notch"><i /></div>
-
-        {screen === 'home' && (
+    <div className="shop-app">
+      {screen === 'home' && (
           <div className="shop-head">
             <div className="shop-head-top">
               <Logo name={props.shopName} />
@@ -894,7 +891,6 @@ export default function Shop(props: ShopProps) {
           </button>
           <button className={screen === 'orders' || screen === 'success' || screen === 'pay' ? 'on' : ''} onClick={() => setScreen('orders')}>📦<span>Заказы</span></button>
         </div>
-      </div>
     </div>
   )
 }

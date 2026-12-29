@@ -44,24 +44,31 @@ img { user-select: none; }
 @keyframes toastIn { from { opacity: 0; transform: translate(-50%, -8px);} to { opacity: 1; transform: translate(-50%, 0);} }
 @keyframes fadeUp { from { opacity: 0; transform: translateY(10px);} to { opacity: 1; transform: translateY(0);} }
 
-/* ================= МАГАЗИН (телефон) ================= */
-.shop-stage {
-  min-height: calc(100vh - 55px); padding: 26px 12px 38px; position: relative; overflow: hidden;
+/* ================= Общая шапка программы ================= */
+.app-topbar {
+  height: 52px; flex: none; display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; padding: 0 18px; background: rgba(15,23,42,.92); backdrop-filter: blur(12px);
+  color: #e2e8f0; border-bottom: 1px solid rgba(255,255,255,.08); position: sticky; top: 0; z-index: 100;
+}
+.app-topbar-brand { font-weight: 900; font-size: 15px; color: #fff; text-decoration: none; letter-spacing: -.3px; }
+.app-topbar-status { font-size: 11.5px; color: #94a3b8; font-weight: 600; }
+
+/* ================= МАГАЗИН (полный экран) ================= */
+.shop-app {
+  min-height: 100vh; position: relative; overflow: hidden;
   background:
     radial-gradient(560px 380px at 8% 6%, rgba(37,99,235,.28), transparent 65%),
     radial-gradient(620px 420px at 92% 18%, rgba(124,58,237,.26), transparent 65%),
     radial-gradient(520px 420px at 72% 92%, rgba(6,182,212,.20), transparent 65%),
     radial-gradient(460px 340px at 18% 88%, rgba(244,63,94,.14), transparent 65%),
     linear-gradient(150deg, #dbeafe, #eef2f7 42%, #ede9fe);
-  display: flex; justify-content: center; align-items: flex-start;
+  display: flex; flex-direction: column; align-items: stretch;
 }
-.phone {
-  width: 100%; max-width: 424px; background: #f6f8fc; border-radius: 40px; overflow: hidden;
-  box-shadow: 0 34px 80px rgba(15,23,42,.32), 0 0 0 9px #111827, 0 0 0 11px rgba(255,255,255,.35);
-  position: relative; z-index: 1; display: flex; flex-direction: column; height: 788px; max-height: calc(100vh - 112px); min-height: 560px;
-}
-.phone-notch { height: 26px; background: #111827; display:flex; justify-content:center; align-items:center; flex: none; }
-.phone-notch i { width: 90px; height: 16px; background: #000; border-radius: 999px; display:block; }
+.shop-app .shop-head { padding-left: max(13px, calc((100vw - 1100px) / 2)); padding-right: max(13px, calc((100vw - 1100px) / 2)); }
+.shop-app .phone-scroll { padding-left: max(13px, calc((100vw - 1100px) / 2)); padding-right: max(13px, calc((100vw - 1100px) / 2)); }
+.shop-app .bottom-nav { padding-left: max(8px, calc((100vw - 1100px) / 2)); padding-right: max(8px, calc((100vw - 1100px) / 2)); }
+.shop-app .search-box { max-width: 1100px; margin-left: auto; margin-right: auto; }
+.shop-app .promo-banner, .shop-app .cat-row, .shop-app .benefit-row, .shop-app .section-head, .shop-app .product-grid, .shop-app .crow, .shop-app .p-card { max-width: 1100px; margin-left: auto; margin-right: auto; }
 .phone-scroll { flex: 1; overflow-y: auto; overflow-x: hidden; background:
   radial-gradient(300px 200px at 100% 0%, rgba(37,99,235,.10), transparent 70%),
   radial-gradient(260px 200px at 0% 30%, rgba(124,58,237,.08), transparent 70%), #f6f8fc; }
@@ -424,7 +431,6 @@ table.tbl { width:100%; border-collapse: collapse; font-size: 13px; }
 .inline-num:focus { border-color: var(--violet); outline:none; }
 
 /* ===== v3: каталог, магазины, Админ Парвиз ===== */
-.phone { box-shadow: 0 34px 80px rgba(15,23,42,.32), 0 0 0 9px #111827, 0 0 0 11px rgba(255,255,255,.35), 0 0 70px rgba(124,58,237,.28); }
 .promo-banner::before { content:''; position:absolute; inset:0; pointer-events:none;
   background: linear-gradient(115deg, transparent 32%, rgba(255,255,255,.20) 48%, transparent 63%);
   transform: translateX(-130%); animation: shine 5s ease-in-out infinite; }
@@ -555,8 +561,6 @@ pre {
 }
 
 @media (max-width: 640px) {
-  .phone { border-radius: 0; box-shadow: none; height: auto; min-height: calc(100vh - 55px); max-height: none; }
-  .shop-stage { padding: 0; }
   .admin-side { display:none; }
   .admin-main { padding: 15px 12px 30px; }
   .form-grid { grid-template-columns: 1fr; }

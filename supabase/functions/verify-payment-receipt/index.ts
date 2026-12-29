@@ -71,8 +71,10 @@ Deno.serve(async (req: Request) => {
 
   try {
     const authHeader = (req.headers.get('Authorization') || '').trim();
-    if (!authHeader.startsWith('Bearer '))
-      return new Response(JSON.stringify({ error: 'missing_bearer_token' }), { status: 401, headers: corsHeaders });
+    // Гостевой покупатель может не иметь сессии: оплата пропускается,
+    // так как submit_payment_receipt — security definer (проверка прав внутри).
+    if (authHeader && !authHeader.startsWith('Bearer '))
+      return new Response(JSON.stringify({ error: 'invalid_bearer_token' }), { status: 401, headers: corsHeaders });
 
     const supabaseUrl = (Deno.env.get('SUPABASE_URL') || '').replace(/\/+$/, '');
     const key = Deno.env.get('SUPABASE_ANON_KEY') || Deno.env.get('SUPABASE_PUBLISHABLE_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';

@@ -10,7 +10,7 @@ export const SUPABASE_URL =
   envUrl || 'https://frqsaojckmhfwfxgaxfr.supabase.co'
 
 export const SUPABASE_PUBLISHABLE_KEY =
-  envKey || 'sb_publishable_REPLACE_WITH_YOUR_ANON_KEY'
+  envKey || 'sb_publishable_2-6RM40z2DNYDtqNL8CbQQ_YJfwaJ3N'
 
 // Режим «онлайн»: ключ настроен → приложение работает с сервером.
 // Без настроенного ключа — демо-режим (данные в браузере).
