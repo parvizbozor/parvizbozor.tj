@@ -858,6 +858,12 @@ function OrderDetailModal(p: {
   const o = p.order
   const [minutes, setMinutes] = useState(60)
   const [busy, setBusy] = useState(false)
+  const [receipt, setReceipt] = useState<store.OrderReceipt | null>(null)
+  useEffect(() => {
+    let alive = true
+    store.loadOrderReceipt(o.id).then((r) => { if (alive) setReceipt(r) }).catch(() => {})
+    return () => { alive = false }
+  }, [o.id])
   return (
     <div className="modal-bg" onClick={p.onClose}>
       <div className="modal sm" onClick={(e) => e.stopPropagation()}>
@@ -884,6 +890,23 @@ function OrderDetailModal(p: {
         </div>
 
         {o.comment && <div className="note-box" style={{ marginTop: 12 }}>💬 Комментарий покупателя: «{o.comment}»</div>}
+
+        {receipt && (
+          <div className="note-box" style={{ marginTop: 12, background: '#f8fafc' }}>
+            <div style={{ fontWeight: 700, marginBottom: 6 }}>🧾 Чек от покупателя</div>
+            <div style={{ fontSize: 13, color: '#334155' }}>
+              Сумма: <b>{fmt(receipt.amount)} с.</b> · {receipt.createdAt} · {receipt.status === 'approved' ? 'принят' : receipt.status === 'underpaid' ? 'недоплата' : 'на проверке'}
+            </div>
+            {receipt.url ? (
+              <a href={receipt.url} target="_blank" rel="noreferrer" style={{ display: 'inline-block', marginTop: 8 }}>
+                <img src={receipt.url} alt="чек" style={{ maxWidth: 220, borderRadius: 10, border: '1px solid #e2e8f0' }} />
+                <div style={{ fontSize: 12, marginTop: 4 }}>Открыть фото чека</div>
+              </a>
+            ) : (
+              <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>Покупатель прислал чек текстом — фото нет.</div>
+            )}
+          </div>
+        )}
 
         <h3 style={{ fontSize: 15, margin: '18px 0 8px' }}>Состав заказа</h3>
         <table className="tbl">
