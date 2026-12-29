@@ -36,7 +36,7 @@ interface AdminProps {
   notify: (msg: string) => void
   onViewShop: () => void
   onLogout: () => void
-  onSaveProduct: (p: Product, isNew: boolean, stockByBranch?: Record<number, number>) => void
+  onSaveProduct: (p: Product, isNew: boolean, stockByBranch?: Record<number, number>) => Promise<{ ok: boolean; error?: string } | void> | void
   onDeleteProduct: (id: number) => void
   onToggleProduct: (id: number) => void
   onStockDelta: (id: number, delta: number) => void
@@ -47,7 +47,7 @@ interface AdminProps {
   onUpdateZone: (z: Zone) => void
   onAddZone: (z: Omit<Zone, 'id'>) => void
   onDeleteZone: (id: number) => void
-  onSaveSettings: (name: string, phone: string) => void
+  onSaveSettings: (name: string, phone: string, address: string, hours: string) => Promise<{ ok: boolean; error?: string } | void> | void
   // ---- филиалы и склад (этап 3) ----
   headId: number
   stock: Record<number, Record<number, number>>
@@ -343,10 +343,9 @@ export default function Admin(props: AdminProps) {
         {page === 'settings' && selectedStore && (
           <SettingsPage
             key={selectedStore.id}
-            shopName={selectedStore.name}
-            shopPhone={selectedStore.phone}
+            store={selectedStore}
             notify={props.notify}
-            onSave={(name, phone) => props.onUpdateStore(selectedStore.id, { name, phone })}
+            onSave={(name, phone, address, hours) => props.onSaveSettings(name, phone, address, hours)}
           />
         )}
       </main>
@@ -361,10 +360,11 @@ export default function Admin(props: AdminProps) {
           initialStock={editing ? props.stock[editing.id] || {} : {}}
           onUploadPhoto={props.onUploadPhoto}
           onClose={() => setShowForm(false)}
-          onSave={(p, isNew, stockByBranch) => {
-            props.onSaveProduct({ ...p, storeId: isNew ? selectedStore.id : p.storeId || selectedStore.id }, isNew, stockByBranch)
-            setShowForm(false)
-          }}
+          onSave={(p, isNew, stockByBranch) =>
+            Promise.resolve(
+              props.onSaveProduct({ ...p, storeId: isNew ? selectedStore.id : p.storeId || selectedStore.id }, isNew, stockByBranch),
+            )
+          }
         />
       )}
 
@@ -468,7 +468,7 @@ function ProductFormModal(p: {
   initialStock: Record<number, number>
   onUploadPhoto: (file: File) => Promise<{ ok: boolean; url?: string; error?: string }>
   onClose: () => void
-  onSave: (prod: Product, isNew: boolean, stockByBranch: Record<number, number>) => void
+  onSave: (prod: Product, isNew: boolean, stockByBranch: Record<number, number>) => Promise<{ ok: boolean; error?: string } | void>
 }) {
   const isNew = !p.initial
   // остаток по каждому филиалу (склад обязателен)
@@ -488,6 +488,7 @@ function ProductFormModal(p: {
   )
   const [imgUrl, setImgUrl] = useState('')
   const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
 
   const set = (patch: Partial<Product>) => setD((prev) => ({ ...prev, ...patch }))
 
@@ -514,9 +515,11 @@ function ProductFormModal(p: {
     p.notify('🖼 Фото добавлено')
   }
 
-  function save() {
+  async function save() {
+    setError('')
     if (!d.name.trim()) return setError('Заполни название товара.')
     if (!(d.price > 0)) return setError('Укажи цену больше нуля.')
+    if (!p.chain.length) return setError('У магазина нет ни одного склада — обнови страницу.')
     if (!p.initial && Object.values(stockByBranch).every((v) => !(v > 0))) {
       return setError('Укажи остаток хотя бы в одном филиале — без склада товар не продаётся.')
     }
@@ -526,7 +529,8 @@ function ProductFormModal(p: {
       if (idx > 0) specs[line.slice(0, idx).trim()] = line.slice(idx + 1).trim()
     })
     const totalStock = Object.values(stockByBranch).reduce((sum, v) => sum + Math.max(0, Number(v) || 0), 0)
-    p.onSave(
+    setSaving(true)
+    const res = await p.onSave(
       {
         ...d,
         name: d.name.trim(),
@@ -538,7 +542,13 @@ function ProductFormModal(p: {
       isNew,
       stockByBranch,
     )
+    setSaving(false)
+    if (res && res.ok === false) {
+      setError(res.error || 'Товар не сохранился. Попробуй ещё раз.')
+      return
+    }
     p.notify(isNew ? '✅ Товар добавлен — он уже в магазине!' : '✅ Товар обновлён')
+    p.onClose()
   }
 
   const eff = d.discount > 0 && d.price > 0 ? Math.round(d.price * (1 - d.discount / 100)) : null
@@ -652,7 +662,9 @@ function ProductFormModal(p: {
         {error && <div className="note-box" style={{ background: '#fef2f2', borderColor: '#fecaca', color: '#991b1b' }}>⚠️ {error}</div>}
         <div className="modal-actions">
           <button className="btn-cancel" onClick={p.onClose}>Отмена</button>
-          <button className="btn-primary" onClick={save}>{isNew ? 'Добавить товар' : 'Сохранить изменения'}</button>
+          <button className="btn-primary" disabled={saving} onClick={save}>
+            {saving ? 'Сохраняю…' : isNew ? 'Добавить товар' : 'Сохранить изменения'}
+          </button>
         </div>
       </div>
     </div>
@@ -892,26 +904,65 @@ function DeliveryPage(p: {
 /* ---------------- Настройки ---------------- */
 
 function SettingsPage(p: {
-  shopName: string; shopPhone: string; notify: (m: string) => void
-  onSave: (name: string, phone: string) => void
+  store: Store
+  notify: (m: string) => void
+  onSave: (name: string, phone: string, address: string, hours: string) => Promise<{ ok: boolean; error?: string } | void> | void
 }) {
-  const [name, setName] = useState(p.shopName)
-  const [phone, setPhone] = useState(p.shopPhone)
-  const [address, setAddress] = useState('г. Душанбе, пр. Рудаки, 12')
-  const [hours, setHours] = useState('Пн–Сб 09:00–20:00')
+  const [name, setName] = useState(p.store.name)
+  const [phone, setPhone] = useState(p.store.phone)
+  const [address, setAddress] = useState(p.store.address)
+  const [hours, setHours] = useState(p.store.workHours || 'Пн–Сб 09:00–20:00')
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
+
+  // Сменили магазин в шапке — подставляем его данные.
+  useEffect(() => {
+    setName(p.store.name)
+    setPhone(p.store.phone)
+    setAddress(p.store.address)
+    setHours(p.store.workHours || 'Пн–Сб 09:00–20:00')
+    setMsg(null)
+  }, [p.store.id, p.store.name, p.store.phone, p.store.address, p.store.workHours])
+
+  async function save() {
+    setMsg(null)
+    if (name.trim().length < 2) {
+      setMsg({ type: 'err', text: 'Название магазина — минимум 2 символа.' })
+      return
+    }
+    setBusy(true)
+    const r = await p.onSave(name.trim(), phone.trim(), address.trim(), hours.trim())
+    setBusy(false)
+    if (r && r.ok === false) {
+      setMsg({ type: 'err', text: r.error || 'Не удалось сохранить настройки.' })
+      return
+    }
+    setMsg({ type: 'ok', text: 'Сохранено — эти данные уже видят покупатели в магазине.' })
+    p.notify('✅ Настройки сохранены')
+  }
+
+  const fmtDate = (v: string) => (!v || v === '—' ? '—' : v)
+
   return (
     <>
-      <div className="panel" style={{ maxWidth: 720 }}>
-        <h3>Основное</h3>
-        <div className="panel-sub">Название и телефон магазина покупатель увидит на карточках его товаров в BozorTJ</div>
+      <div className="panel" style={{ maxWidth: 760 }}>
+        <h3>Магазин</h3>
+        <div className="panel-sub">
+          Название, телефон и адрес покупатель видит на карточках товаров и в магазине BozorTJ.
+          Сохраняется в базе — после перезагрузки страницы данные остаются.
+        </div>
         <div className="form-grid">
           <div className="field">
             <label>Название магазина</label>
-            <input value={name} onChange={(e) => setName(e.target.value)} />
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Электроника Фараз" />
           </div>
           <div className="field">
             <label>Телефон магазина</label>
-            <input value={phone} onChange={(e) => setPhone(e.target.value)} />
+            <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+992 90 000 00 00" />
+          </div>
+          <div className="field">
+            <label>Город</label>
+            <input value={p.store.city || '—'} disabled style={{ background: '#f8fafc', color: '#64748b' }} />
           </div>
           <div className="field">
             <label>Валюта</label>
@@ -919,36 +970,63 @@ function SettingsPage(p: {
           </div>
           <div className="field">
             <label>Адрес магазина</label>
-            <input value={address} onChange={(e) => setAddress(e.target.value)} />
+            <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="пр. Рудаки, 12" />
           </div>
           <div className="field">
             <label>Время работы</label>
-            <input value={hours} onChange={(e) => setHours(e.target.value)} />
+            <input value={hours} onChange={(e) => setHours(e.target.value)} placeholder="Пн–Сб 09:00–20:00" />
           </div>
         </div>
-        <button className="btn-primary" style={{ flex: 'none', padding: '13px 30px', marginTop: 6 }} onClick={() => { p.onSave(name.trim() || p.shopName, phone); p.notify('✅ Настройки сохранены — посмотри магазин!') }}>
-          Сохранить настройки
+
+        {msg && (
+          <div
+            className="note-box"
+            style={
+              msg.type === 'ok'
+                ? { background: '#ecfdf5', borderColor: '#a7f3d0', color: '#065f46' }
+                : { background: '#fef2f2', borderColor: '#fecaca', color: '#991b1b' }
+            }
+          >
+            {msg.text}
+          </div>
+        )}
+
+        <button className="btn-primary" style={{ flex: 'none', padding: '13px 30px', marginTop: 6 }} disabled={busy} onClick={save}>
+          {busy ? 'Сохраняю…' : 'Сохранить настройки'}
         </button>
       </div>
 
-      <div className="panel" style={{ maxWidth: 720 }}>
-        <h3>🧩 Что подключим после дизайна</h3>
-        <div className="panel-sub">Сейчас это только внешний вид, данные живут в браузере</div>
-        {[
-          ['🗄️ База данных (SQL в Supabase)', 'ты сделаешь сам позже — структура таблиц уже описана в плане'],
-          ['💳 Твой способ оплаты', 'расскажешь следующим сообщением — подключим вместо карточки «Скоро»'],
-          ['🔐 Настоящий вход админа', 'логин и пароль будут защищать панель от чужих людей'],
-          ['🔔 Уведомления', 'push покупателю о статусе заказа и сообщение тебе о новом заказе'],
-          ['📱 Файл приложения Android', 'соберём установщик из этого дизайна для Google Play'],
-        ].map(([t, d]) => (
-          <div className="low-item" key={t}>
-            <div>
-              <div style={{ fontWeight: 700 }}>{t}</div>
-              <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>{d}</div>
-            </div>
-            <span className="pill unpaid" style={{ marginLeft: 'auto' }}>потом</span>
+      <div className="panel" style={{ maxWidth: 760 }}>
+        <h3>Статус магазина</h3>
+        <div className="panel-sub">Данные из базы: тариф выдаёт Парвиз, остальное заполняете вы</div>
+        <div className="form-grid">
+          <div className="field">
+            <label>Магазин в базе</label>
+            <input value={`№ ${p.store.id} · ${p.store.name}`} disabled style={{ background: '#f8fafc', color: '#64748b' }} />
           </div>
-        ))}
+          <div className="field">
+            <label>Тариф</label>
+            <input
+              value={`${p.store.plan === 'trial' ? 'Пробный' : p.store.plan} · ${ACCESS_LABELS[p.store.access]}`}
+              disabled
+              style={{ background: '#f8fafc', color: '#64748b' }}
+            />
+          </div>
+          <div className="field">
+            <label>Доступ до</label>
+            <input value={fmtDate(p.store.paidUntil)} disabled style={{ background: '#f8fafc', color: '#64748b' }} />
+          </div>
+          <div className="field">
+            <label>Магазин открыт с</label>
+            <input value={fmtDate(p.store.joined)} disabled style={{ background: '#f8fafc', color: '#64748b' }} />
+          </div>
+        </div>
+        {(p.store.access === 'pending' || p.store.access === 'paused') && (
+          <div className="note-box" style={{ background: '#fffbeb', borderColor: '#fde68a', color: '#92400e' }}>
+            Доступ {p.store.access === 'pending' ? 'ещё не подтверждён' : 'на паузе'} — товары не видны покупателям.
+            Откройте раздел «Мой тариф» и отправьте чек об оплате.
+          </div>
+        )}
       </div>
     </>
   )
@@ -1413,7 +1491,17 @@ function PlanPage(p: { store: Store; headStore: Store; notify: (m: string) => vo
         <div className="plan-current">
           <div>
             <b>{current?.name || head.plan || 'Пробный'}</b>
-            <small>{head.access === 'active' ? 'Доступ активен' : head.access === 'trial' ? 'Пробный период' : head.access === 'paused' ? 'Пауза — оплатите тариф' : 'Требует оплаты'}</small>
+            <small>
+              {head.access === 'active'
+                ? 'Доступ активен'
+                : head.access === 'trial' && head.plan !== 'trial'
+                  ? 'Тариф выбран — ждём оплату, доступ пока пробный'
+                  : head.access === 'trial'
+                    ? 'Пробный период'
+                    : head.access === 'paused'
+                      ? 'Пауза — оплатите тариф'
+                      : 'Требует оплаты'}
+            </small>
           </div>
           <div className="plan-until">
             {head.paidUntil && head.paidUntil !== '—'

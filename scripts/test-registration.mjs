@@ -1458,6 +1458,55 @@ console.log('\n17. Покупатель — дизайн 1:1 по макету �
   check('категории: подъём и нажатие плитки', sea.includes('.shop-app .cat-row .cat-chip:hover { transform: translateY(-2px); }') && sea.includes('.shop-app .cat-row .cat-chip:active { transform: scale(.96); }'))
 }
 
+// ============ 18. Магазин продавца: создаётся сам, тариф при регистрации, настройки ====
+
+console.log('\n18. Магазин продавца — автосоздание, тариф при регистрации, настройки')
+{
+  // 18.1 Миграция 021.
+  const m021 = readFileSync(new URL('../supabase/migrations/021_seller_store_autocreate.sql', import.meta.url), 'utf8')
+  check('021: магазин создаётся сам для вошедшего продавца', /create or replace function public\.seller_ensure_store/.test(m021))
+  check('021: без названия магазин не создаём', /raise exception 'store_name_required'/.test(m021) && /raise exception 'store_name_too_short'/.test(m021))
+  check('021: пробный тариф — 14 дней, платный — 3 дня на чек', /case when v_plan = 'trial' then 14 else 3 end/.test(m021))
+  check('021: выбранный при регистрации тариф сохраняется', /set plan_code = v_plan/.test(m021))
+  check('021: новый магазин сразу с датой окончания доступа', /current_date \+ 14\)\s*\n\s*returning id into v_store_id/.test(m021))
+  check('021: у магазина появилось время работы', /add column if not exists work_hours text/.test(m021))
+  check('021: настройки магазина пишутся в базу', /create or replace function public\.seller_update_store/.test(m021) && /work_hours = case when p_hours is null/.test(m021))
+  check('021: адрес и телефон сохраняются', /address = case when p_address is null then address else btrim\(p_address\) end/.test(m021) && /phone = case when p_phone is null then phone else btrim\(p_phone\) end/.test(m021))
+  check('021: чужой магазин менять нельзя', /if not public\.can_manage_store\(v_store_id\) then/.test(m021))
+  check('021: функции доступны только вошедшим', /grant execute on function public\.seller_ensure_store/.test(m021) && /grant execute on function public\.seller_update_store/.test(m021))
+
+  // 18.2 Клиент: RPC и понятные ошибки.
+  const storeSrc18 = readFileSync(new URL('../src/store.ts', import.meta.url), 'utf8')
+  check('клиент: магазин создаётся через seller_ensure_store', /export async function ensureMyStore/.test(storeSrc18) && /'seller_ensure_store'/.test(storeSrc18))
+  check('клиент: название магазина помним после регистрации', /export function rememberPendingStore/.test(storeSrc18) && /export function readPendingStore/.test(storeSrc18))
+  check('клиент: настройки через seller_update_store', /export async function saveStoreSettings/.test(storeSrc18) && /'seller_update_store'/.test(storeSrc18))
+  check('клиент: ошибки магазина по-русски', /no_store: 'У аккаунта нет магазина/.test(storeSrc18) && /branch_failed: 'Филиал не создался/.test(storeSrc18))
+  check('клиент: сохранение товара отдаёт ошибку наверх', /export interface SaveProductResult/.test(storeSrc18) && /error: storeErrorMessage\(error\)/.test(storeSrc18))
+  check('клиент: регистрация запоминает тариф', /rememberPendingStore\(\{ name: storeName, city, plan \}\)/.test(storeSrc18))
+
+  // 18.3 Панель продавца.
+  const sellerSrc18 = readFileSync(new URL('../src/seller-main.tsx', import.meta.url), 'utf8')
+  check('продавец: вместо пустых разделов — экран «нет магазина»', /function CreateStoreScreen/.test(sellerSrc18) && /if \(loggedIn && !stores\.length\)/.test(sellerSrc18))
+  check('продавец: магазин создаётся прямо из панели', /async function createMyStore/.test(sellerSrc18) && /store\.ensureMyStore\(name, city, plan\)/.test(sellerSrc18))
+  check('продавец: тариф выбирается при регистрации', /registerSeller\(login\.trim\(\), password, fullName\.trim\(\), phone\.trim\(\), storeName\.trim\(\), city, plan\)/.test(sellerSrc18))
+  check('продавец: карточки тарифов на экране регистрации', /PLANS\.map\(\(pl\) => \(/.test(sellerSrc18) && /export const PLANS: Plan\[\] = \[/.test(readFileSync(new URL('../src/data.ts', import.meta.url), 'utf8')))
+  check('продавец: магазин доезжает сам после входа', /store\.readPendingStore\(\)/.test(sellerSrc18) && /autoTried/.test(sellerSrc18))
+  check('продавец: чужие товары больше не подставляются', /setProducts\(allProducts\.filter\(\(p\) => ids\.has\(p\.storeId\)\)\)/.test(sellerSrc18))
+  check('продавец: настройки сохраняются с адресом и часами', /store\.saveStoreSettings\(storeId, \{ name, phone, address, hours \}\)/.test(sellerSrc18))
+  check('продавец: вход владельца платформы тоже понятен', /Это аккаунт владельца платформы/.test(sellerSrc18))
+
+  // 18.4 Панель: настройки и товары.
+  const adminSrc18 = readFileSync(new URL('../src/admin.tsx', import.meta.url), 'utf8')
+  check('настройки: адрес и время работы реально сохраняются', /onSave\(name\.trim\(\), phone\.trim\(\), address\.trim\(\), hours\.trim\(\)\)/.test(adminSrc18))
+  check('настройки: заглушка «данные живут в браузере» убрана', !adminSrc18.includes('данные живут в браузере'))
+  check('настройки: блок «что подключим после дизайна» убран', !adminSrc18.includes('Что подключим после дизайна'))
+  check('настройки: видно статус магазина из базы', /Статус магазина/.test(adminSrc18) && /ACCESS_LABELS\[p\.store\.access\]/.test(adminSrc18))
+  check('товар: ошибка сервера видна в форме', /setError\(res\.error \|\| 'Товар не сохранился/.test(adminSrc18))
+  check('товар: «добавлен» пишем после ответа сервера', /const res = await p\.onSave\(/.test(adminSrc18) && /if \(res && res\.ok === false\)/.test(adminSrc18))
+  check('товар: без склада не сохраняем', /У магазина нет ни одного склада/.test(adminSrc18))
+  check('товар: модалка закрывается после успеха', /p\.notify\(isNew \? '✅ Товар добавлен[\s\S]{0,120}p\.onClose\(\)/.test(adminSrc18))
+}
+
 // ============ Итог ============
 
 console.log(`\n${failed === 0 ? '✅' : '❌'} Проверок пройдено: ${passed}, провалено: ${failed}`)
