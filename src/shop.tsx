@@ -723,57 +723,29 @@ export default function Shop(props: ShopProps) {
                 ))}
               </div>
 
-              <div className="section-head" style={{ paddingBottom: 4 }}>
-                <h2>Категории</h2>
-                <button className="link-more" onClick={() => { setScreen('catalog'); setCatalogCat(null); setStoreFilter(null); setSearch('') }}>Все товары ›</button>
-              </div>
-              <div className="cat-tiles">
-                <button className={`catalog-tile cat-tile-sm ${cat === 'all' ? 'on' : ''}`} onClick={() => setCat('all')}>
-                  <span className="ct-ic"><Icon e="🧺" /></span>
-                  <span className="ct-name">Все товары</span>
-                </button>
-                {visibleCategories.map((c) => (
-                  <button
-                    key={c.slug}
-                    className={`catalog-tile cat-tile-sm ${cat === c.slug ? 'on' : ''}`}
-                    onClick={() => setCat(c.slug)}
-                  >
-                    <span className="ct-ic"><Icon e={c.icon} /></span>
-                    <span className="ct-name">{c.name}</span>
-                  </button>
-                ))}
-              </div>
-
-              <div className="four-sea">
-                <div><span className="bi"><Icon e="🚚" /></span><span>Доставка<br />по всему РТ</span></div>
-                <div><span className="bi"><Icon e="💵" /></span><span>Оплата<br />при получении</span></div>
-                <div><span className="bi"><Icon e="🎁" /></span><span>Промокод<br />SALE10 −10%</span></div>
-                <div><span className="bi"><Icon e="↩️" /></span><span>Возврат<br />7 дней</span></div>
-              </div>
-
               {(weekProduct || bestSeller) && (
                 <>
-                  <div className="section-head" style={{ paddingBottom: 3 }}>
-                    <h2><span className="fire"><Icon e="🏆" /></span> Главное сейчас</h2>
-                    <span style={{ fontSize: 11, fontWeight: 800, color: '#7c3aed' }}>выбор покупателей</span>
+                  <div className="section-head" style={{ paddingBottom: 2 }}>
+                    <h2><span className="fire"><Icon e="🏆" /></span> Популярное</h2>
+                    <span className="head-hint">выбор покупателей</span>
                   </div>
                   <div className="top-duo">
                     {weekProduct && (
                       <button className="top-prod" onClick={() => openProduct(weekProduct.id)}>
-                        <span className="tp-ribbon">Товар недели</span>
                         <span className="tp-img"><img src={weekProduct.image} alt="" loading="lazy" decoding="async" /></span>
                         <span className="tp-body">
+                          <em className="tp-tag">Товар недели</em>
                           <b>{weekProduct.name}</b>
-                          <small>⭐ {weekProduct.rating.toFixed(1)} · {weekProduct.reviews} отзывов</small>
+                          <small>⭐ {weekProduct.rating.toFixed(1)} · {weekProduct.reviews} отз.</small>
                           <span className="tp-price">{fmt(effPrice(weekProduct))} с.</span>
                         </span>
                       </button>
                     )}
                     {bestSeller && (
                       <button className="top-prod best" onClick={() => openProduct(bestSeller.id)}>
-                        <span className="tp-ribbon">Самый продаваемый</span>
                         <span className="tp-img"><img src={bestSeller.image} alt="" loading="lazy" decoding="async" /></span>
                         <span className="tp-body">
+                          <em className="tp-tag">Хит продаж</em>
                           <b>{bestSeller.name}</b>
                           <small>🔥 {bestSeller.sales} продаж</small>
                           <span className="tp-price">{fmt(effPrice(bestSeller))} с.</span>
@@ -786,9 +758,9 @@ export default function Shop(props: ShopProps) {
 
               {topStores.length > 0 && (
                 <>
-                  <div className="section-head" style={{ paddingBottom: 3 }}>
+                  <div className="section-head" style={{ paddingBottom: 2 }}>
                     <h2><span className="fire"><Icon e="🏪" /></span> Популярные магазины</h2>
-                    <span style={{ fontSize: 11, fontWeight: 800, color: '#0ea5e9' }}>проверенные продавцы</span>
+                    <button className="link-more" onClick={() => { setScreen('catalog'); setCatalogCat(null); setStoreFilter(null); setSearch('') }}>все ›</button>
                   </div>
                   <div className="store-strip">
                     {topStores.map((st) => {
@@ -798,8 +770,7 @@ export default function Shop(props: ShopProps) {
                           <span className="sm-logo" style={{ background: `${st.color}26`, color: st.color }}>{st.emoji}</span>
                           <span className="sm-body">
                             <b>{st.name}</b>
-                            <small><Icon e="📍" /> {st.city} · {cnt} тов.</small>
-                            <span className="sm-rate">⭐ {st.rating.toFixed(1)}</span>
+                            <small>⭐ {st.rating.toFixed(1)} · {cnt} тов.</small>
                           </span>
                         </button>
                       )
@@ -807,6 +778,31 @@ export default function Shop(props: ShopProps) {
                   </div>
                 </>
               )}
+
+              <div className="section-head" style={{ paddingBottom: 4 }}>
+                <h2>Категории</h2>
+                <button className="link-more" onClick={() => { setScreen('catalog'); setCatalogCat(null); setStoreFilter(null); setSearch('') }}>Все товары ›</button>
+              </div>
+              <div className="cat-tiles">
+                {visibleCategories.map((c) => (
+                  <button
+                    key={c.slug}
+                    className={`cat-tile-mini ${cat === c.slug ? 'on' : ''}`}
+                    onClick={() => setCat(c.slug)}
+                  >
+                    <span className="ct-ic"><Icon e={c.icon} /></span>
+                    <span className="ct-name">{c.name}</span>
+                    <span className="ct-count">{countFor(c.slug)} тов.</span>
+                  </button>
+                ))}
+              </div>
+
+              <div className="four-sea">
+                <div><span className="bi"><Icon e="🚚" /></span><span>Доставка<br />по всему РТ</span></div>
+                <div><span className="bi"><Icon e="💵" /></span><span>Оплата<br />при получении</span></div>
+                <div><span className="bi"><Icon e="🎁" /></span><span>Промокод<br />SALE10 −10%</span></div>
+                <div><span className="bi"><Icon e="↩️" /></span><span>Возврат<br />7 дней</span></div>
+              </div>
 
               <div className="section-head" style={{ paddingBottom: 3 }}>
                 <h2><span className="fire"><Icon e="🔥" /></span> Акции дня</h2>

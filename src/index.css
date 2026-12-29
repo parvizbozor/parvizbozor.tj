@@ -1097,13 +1097,18 @@ pre {
 .role-switch .rs-go { font-size: 16px; opacity: .65; }
 
 /* ================= Категории плитками (как «Все товары») ================= */
-.cat-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; padding: 0 13px 8px; }
-.cat-tile-sm { padding: 9px 4px 8px; border-radius: 16px; }
-.cat-tile-sm .ct-ic { width: 42px; height: 42px; border-radius: 14px; font-size: 20px; }
-.cat-tile-sm .ct-name { font-size: 10px; line-height: 1.15; }
-.cat-tile-sm.on { border-color: transparent; background: linear-gradient(150deg, #7c3aed, #4f46e5); box-shadow: 0 10px 22px rgba(124,58,237,.32); }
-.cat-tile-sm.on .ct-name { color: #fff; }
-.cat-tile-sm.on .ct-ic { background: rgba(255,255,255,.22); color: #fff; }
+.cat-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px 2px; padding: 0 11px 6px; }
+.cat-tile-mini { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 7px 2px 6px; border: 0; background: transparent; border-radius: 14px; transition: transform .16s, background .16s; }
+.cat-tile-mini:active { transform: scale(.94); background: rgba(124,58,237,.06); }
+.cat-tile-mini .ct-ic { width: 42px; height: 42px; border-radius: 14px; display: grid; place-items: center; font-size: 20px; background: rgba(255,255,255,.72); box-shadow: 0 2px 8px rgba(15,23,42,.07); transition: all .18s; }
+.cat-tile-mini .ct-name { font-size: 10px; font-weight: 800; color: #1e293b; text-align: center; line-height: 1.15; }
+.cat-tile-mini .ct-count { font-size: 9px; font-weight: 700; color: #94a3b8; }
+.cat-tile-mini.on .ct-ic { background: var(--grad); color: #fff; box-shadow: 0 8px 16px rgba(124,58,237,.32); }
+.cat-tile-mini.on .ct-name { color: #4f46e5; }
+.cat-tile-mini:nth-child(3n+1) .ct-ic { background: linear-gradient(140deg, #dbeafe, #bfdbfe); }
+.cat-tile-mini:nth-child(3n+2) .ct-ic { background: linear-gradient(140deg, #ffedd5, #fed7aa); }
+.cat-tile-mini:nth-child(3n) .ct-ic { background: linear-gradient(140deg, #ede9fe, #ddd6fe); }
+.cat-tile-mini.on .ct-ic { background: var(--grad); }
 .link-more { border: 0; background: none; font-size: 11.5px; font-weight: 800; color: #7c3aed; padding: 0; }
 
 /* ================= Избранное ================= */
@@ -1145,35 +1150,35 @@ pre {
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* ================= Главный экран: баннер и подборки ================= */
-.hero-kicker { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; background: rgba(255,255,255,.2); border: 1px solid rgba(255,255,255,.35); color: #fff; font-size: 10.5px; font-weight: 800; letter-spacing: .3px; margin-bottom: 9px; text-transform: uppercase; }
+.hero-kicker { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; background: rgba(255,255,255,.2); border: 1px solid rgba(255,255,255,.35); color: #fff; font-size: 9.5px; font-weight: 800; letter-spacing: .3px; margin-bottom: 7px; text-transform: uppercase; }
 .hero-sea { animation: heroIn .55s cubic-bezier(.22,.9,.24,1) both; }
 @keyframes heroIn { from { opacity: 0; transform: translateY(8px) scale(.985); } to { opacity: 1; transform: none; } }
-.hero-stats { position: relative; z-index: 1; display: flex; gap: 18px; margin-top: 12px; }
+.hero-stats { position: relative; z-index: 1; display: flex; gap: 16px; margin-top: 10px; }
 .hero-stats div { display: flex; flex-direction: column; }
-.hero-stats b { font-size: 17px; font-weight: 900; color: #fff; letter-spacing: -.4px; }
+.hero-stats b { font-size: 15px; font-weight: 900; color: #fff; letter-spacing: -.4px; }
 .hero-stats span { font-size: 10px; font-weight: 700; color: rgba(255,255,255,.82); }
 
-.top-duo { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; padding: 2px 13px 4px; }
-.top-prod { position: relative; display: flex; flex-direction: column; text-align: left; border: 1px solid rgba(255,255,255,.9); border-radius: 20px; padding: 8px; background: var(--glass); backdrop-filter: blur(14px); box-shadow: var(--shadow-sm); transition: transform .2s, box-shadow .2s; animation: fadeUp .35s both; overflow: hidden; }
-.top-prod:hover { transform: translateY(-3px); box-shadow: var(--shadow-md); }
-.top-prod .tp-ribbon { position: absolute; top: 9px; left: 9px; z-index: 2; font-size: 9px; font-weight: 900; text-transform: uppercase; letter-spacing: .3px; padding: 3px 8px; border-radius: 999px; background: linear-gradient(135deg, #7c3aed, #4f46e5); color: #fff; box-shadow: 0 5px 12px rgba(124,58,237,.35); }
-.top-prod.best .tp-ribbon { background: linear-gradient(135deg, #f43f5e, #f59e0b); box-shadow: 0 5px 12px rgba(244,63,94,.35); }
-.top-prod .tp-img { display: block; height: 96px; border-radius: 14px; background: linear-gradient(160deg, #f8fafc, #eef2f9); overflow: hidden; }
+.top-duo { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 1px 13px 4px; }
+.top-prod { position: relative; display: flex; align-items: center; gap: 8px; text-align: left; border: 1px solid rgba(255,255,255,.9); border-radius: 16px; padding: 7px; background: var(--glass); backdrop-filter: blur(14px); box-shadow: var(--shadow-sm); transition: transform .2s, box-shadow .2s; animation: fadeUp .35s both; overflow: hidden; }
+.top-prod:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); }
+.top-prod .tp-img { display: block; width: 54px; height: 54px; flex: none; border-radius: 12px; background: linear-gradient(160deg, #f8fafc, #eef2f9); overflow: hidden; }
 .top-prod .tp-img img { width: 100%; height: 100%; object-fit: contain; }
-.top-prod .tp-body { display: flex; flex-direction: column; gap: 2px; padding: 7px 2px 2px; min-width: 0; }
-.top-prod .tp-body b { font-size: 12px; font-weight: 800; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.top-prod .tp-body small { font-size: 10px; color: #64748b; font-weight: 700; }
-.top-prod .tp-price { font-size: 14px; font-weight: 900; margin-top: 2px; }
+.top-prod .tp-body { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.top-prod .tp-tag { font-style: normal; font-size: 8.5px; font-weight: 900; text-transform: uppercase; letter-spacing: .3px; color: #7c3aed; }
+.top-prod.best .tp-tag { color: #e11d48; }
+.top-prod .tp-body b { font-size: 11px; font-weight: 800; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.top-prod .tp-body small { font-size: 9.5px; color: #64748b; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.top-prod .tp-price { font-size: 12.5px; font-weight: 900; }
+.head-hint { font-size: 10.5px; font-weight: 800; color: #7c3aed; }
 
 .store-strip { display: flex; gap: 8px; padding: 2px 13px 4px; overflow-x: auto; scrollbar-width: none; }
 .store-strip::-webkit-scrollbar { display: none; }
-.store-mini { flex: none; width: 168px; display: flex; gap: 9px; align-items: center; text-align: left; padding: 9px; border-radius: 17px; border: 1px solid rgba(255,255,255,.9); background: var(--glass); backdrop-filter: blur(14px); box-shadow: var(--shadow-sm); transition: transform .2s, box-shadow .2s; }
+.store-mini { flex: none; width: 148px; display: flex; gap: 8px; align-items: center; text-align: left; padding: 7px 8px; border-radius: 14px; border: 1px solid rgba(255,255,255,.9); background: var(--glass); backdrop-filter: blur(14px); box-shadow: var(--shadow-sm); transition: transform .2s, box-shadow .2s; animation: fadeUp .3s both; }
 .store-mini:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); }
-.store-mini .sm-logo { width: 42px; height: 42px; border-radius: 14px; display: grid; place-items: center; font-size: 21px; flex: none; }
+.store-mini .sm-logo { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; font-size: 17px; flex: none; }
 .store-mini .sm-body { display: flex; flex-direction: column; min-width: 0; }
-.store-mini .sm-body b { font-size: 12px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.store-mini .sm-body small { font-size: 10px; color: #64748b; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.store-mini .sm-rate { font-size: 10.5px; font-weight: 800; color: #b45309; }
+.store-mini .sm-body b { font-size: 11px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.store-mini .sm-body small { font-size: 9.5px; color: #64748b; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .side-user .logout-btn { background: none; border: 0; color: #94a3b8; padding: 5px; border-radius: 9px; display: grid; place-items: center; margin-left: auto; transition: all .18s; }
 .side-user .logout-btn:hover { color: #fff; background: rgba(255,255,255,.12); }
 
