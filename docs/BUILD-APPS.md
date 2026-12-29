@@ -1,0 +1,193 @@
+# BozorTJ · сборка приложений: APK, AAB и EXE для Windows
+
+Одна кодовая база — три файла для людей:
+
+| Что | Файл | Куда | Кому |
+|---|---|---|---|
+| Android, установка вручную | `BozorTJ-<версия>.apk` | артефакт сборки / Releases | продавцам для теста, знакомым |
+| Android, Google Play | `BozorTJ-<версия>.aab` | Play Console | всем покупателям |
+| Windows, программа для ПК | `BozorTJ-Setup.exe` | **GitHub Releases** (постоянная ссылка) | продавцам, работающим с компьютера |
+
+Схема взята у **Smart Maktab** (`smartmaktabtj/smartmaktab`): Android подписывается
+ключом из секрета GitHub и сверяется по SHA-256 сертификата, Windows собирается
+Electron + electron-builder и публикуется в Releases универсальным установщиком
+(x64 + 32 бита). Неподписанных Android-сборок нет.
+
+---
+
+## 1. Android: APK и AAB
+
+**Workflow:** `.github/workflows/bozortj-signed-release.yml`
+**Запуск:** GitHub → Actions → «BozorTJ — Android APK/AAB» → *Run workflow*.
+
+Что спрашивают при запуске:
+
+| Поле | Значение |
+|---|---|
+| `format` | `APK`, `AAB` или `BOTH` (по умолчанию оба) |
+| `release_version` | версия `X.Y.Z`, попадает в `versionName` |
+| `android_version_code` | целое, каждый релиз **больше** предыдущего (для Play) |
+| `publish_release` | положить APK в Releases (тег `android-vX.Y.Z`) |
+
+### Секреты и переменные репозитория
+
+Settings → Secrets and variables → Actions:
+
+| Имя | Тип | Значение |
+|---|---|---|
+| `ANDROID_KEYSTORE_BASE64` | secret | keystore `.jks` в base64 (`base64 -w0 bozortj-release.jks`) |
+| `ANDROID_KEYSTORE_PASSWORD` | secret | `bozortj123` |
+| `ANDROID_KEY_ALIAS` | secret | `bozortj` |
+| `ANDROID_KEY_PASSWORD` | secret | `bozortj123` |
+| `ANDROID_CERT_SHA256` | **variable** | `f6b68276e2a4d63a199e2aed709be98eb860d99458ef74e0f102f7cd518b1fde` |
+| `SUPABASE_URL` | secret | `https://frqsaojckmhfwfxgaxfr.supabase.co` |
+| `SUPABASE_PUBLISHABLE_KEY` | secret | `sb_publishable_2-6RM40z2DNYDtqNL8CbQQ_YJfwaJ3N` |
+
+Сам архив с ключом в репозитории **не лежит** — он на Google Drive
+(`native/android/keys/README.md`).
+
+### Что делает workflow
+
+1. Проверяет формат версии и `versionCode`.
+2. Ставит JDK 17, Gradle 8.13, Android SDK 36 (build-tools 36.0).
+3. Достаёт keystore из `ANDROID_KEYSTORE_BASE64`, считает SHA-256 сертификата
+   (`scripts/cert-sha256.py`) и **останавливается**, если он не равен
+   `ANDROID_CERT_SHA256`. Так невозможно случайно выпустить сборку чужим ключом.
+4. `assembleRelease` и/или `bundleRelease` — только подписанный release.
+5. Проверяет подпись: `apksigner verify --print-certs` для APK, `jarsigner -verify`
+   для AAB.
+6. Переименовывает файлы в `BozorTJ-<версия>.apk` / `.aab` и отдаёт артефактом
+   (хранится 14 дней). Если включён `publish_release` — APK ещё и в Releases.
+
+### Google Play
+
+1. Скачать `BozorTJ-<версия>.aab` из артефактов.
+2. Play Console → приложение `tj.bozortj.app` → *Производство* → *Создать выпуск* →
+   загрузить AAB.
+3. Первый раз Play попросит **upload key**: это тот же ключ (`bozortj`), либо
+   включите «Play App Signing» и загрузите сертификат `bozortj-release.cer`.
+
+Требования Play, которые уже выполнены в манифесте: `targetSdk 36`,
+`android:exported` у активити, `usesCleartextTraffic=false`, минимум разрешений
+(только `INTERNET` и `ACCESS_NETWORK_STATE`), нет камеры/микрофона/геолокации.
+
+---
+
+## 2. Windows: EXE в GitHub Releases
+
+**Workflow:** `.github/workflows/bozortj-windows-release.yml`
+**Запуск:** Actions → «BozorTJ — Windows EXE в Releases» → *Run workflow*
+(версия `X.Y.Z`, `publish_release` по умолчанию включён).
+
+### Что получается в релизе `windows-vX.Y.Z`
+
+| Файл | Что это |
+|---|---|
+| `BozorTJ-Setup.exe` | универсальный установщик: сам выбирает x64 или 32 бита |
+| `BozorTJ-x64.exe` | установщик только для 64-битной Windows |
+| `BozorTJ-ia32.exe` | установщик для старой 32-битной Windows |
+| `SHA256SUMS.txt` | контрольные суммы SHA-256 |
+
+Постоянная ссылка (не зависит от версии, GitHub сам ведёт на свежий релиз):
+
+```
+https://github.com/parvizbozor/parvizbozor.tj/releases/latest/download/BozorTJ-Setup.exe
+```
+
+Она уже стоит в программе: **Панель магазина → Настройки → «Программа для
+компьютера»** и на экране выбора программы (`index.html`).
+
+### Что делает workflow
+
+1. Проверяет версию `X.Y.Z`.
+2. `npm ci` в `native/windows` (Electron 22.3.27 + electron-builder 26.18.0).
+3. `npm run dist` — конфиг `unsigned-builder.cjs`: NSIS-установщики для x64 и ia32,
+   подпись выключена (`forceCodeSigning: false`).
+4. Проверяет, что файлы собрались, каждый **не больше 400 МБ** и действительно
+   **не подписан** (`Get-AuthenticodeSignature` → `NotSigned`).
+5. Собирает универсальный установщик через NSIS (`native/windows/universal-installer.nsi`):
+   внутрь кладутся оба установщика, при запуске выбирается нужный по разрядности
+   Windows (проверка `ProgramFilesDir (x86)`).
+6. Пишет `SHA256SUMS.txt` и создаёт релиз `gh release create windows-v<версия>`
+   с флагом `--latest`, чтобы работала постоянная ссылка выше.
+7. Публикация разрешена **только** из публичного репозитория `parvizbozor/parvizbozor.tj`
+   и **только с ветки `main`** — иначе шаг падает (защита от случайной выкладки
+   из чужой ветки).
+
+### Про «Windows защитила ваш компьютер»
+
+Сборка неподписанная: сертификат подписи кода стоит денег и требует юрлица.
+Поэтому при первом запуске SmartScreen показывает предупреждение. Продавцу
+нужно: **«Подробнее» → «Выполнить в любом случае»**. Это написано и в описании
+релиза, и в самой программе, чтобы никто не испугался.
+
+Когда появится сертификат — включается подписанная сборка без изменения кода:
+
+```bash
+cd native/windows
+BOZOR_RELEASE_VERSION=1.0.1 WINDOWS_SIGNING_MODE=pfx \
+WIN_CSC_LINK=<base64 pfx> WIN_CSC_KEY_PASSWORD=<пароль> \
+WINDOWS_SIGN_PUBLISHER="BozorTJ" npm run dist:signed
+```
+
+(`builder.cjs` поддерживает `pfx` и `azure` — Azure Artifact Signing, как в
+Smart Maktab.)
+
+### Локальная проверка Windows-сборки
+
+На своей машине с Windows:
+
+```powershell
+cd native/windows
+npm install
+$env:BOZOR_RELEASE_VERSION = "1.0.0"
+npm run dist
+# результат: native/windows/unsigned-release/BozorTJ-1.0.0-Windows-x64.exe
+```
+
+---
+
+## 3. Как выпускать новую версию (порядок действий)
+
+1. Изменить код, прогнать `npm run test:registration`, `npx tsc --noEmit`, `npm run build`.
+2. Влить в `main` (деплой сайта идёт с `main`).
+3. Actions → **Windows EXE** → версия `1.0.1` (или следующая) → Run.
+   Дождаться `success`: в Releases появится `windows-v1.0.1` с четырьмя файлами.
+4. Actions → **Android APK/AAB** → формат `BOTH`, версия та же, `versionCode` +1 →
+   Run. APK отдать продавцам, AAB — в Play Console.
+5. Проверить, что `https://github.com/parvizbozor/parvizbozor.tj/releases/latest/download/BozorTJ-Setup.exe`
+   скачивается (ссылка в панели магазина ведёт именно туда).
+
+Версии Android и Windows можно держать одинаковыми (так проще объяснять
+продавцам), но нумерация `versionCode` для Play обязана расти.
+
+---
+
+## 4. Что проверять, если что-то не собралось
+
+| Симптом | Причина и что делать |
+|---|---|
+| `Missing ANDROID_KEYSTORE_BASE64 secret` | не заведены секреты — см. таблицу выше |
+| `Certificate SHA256 does not match` | в секрете другой ключ, либо устаревшая переменная `ANDROID_CERT_SHA256` |
+| `Missing SUPABASE_URL` | не заданы `SUPABASE_URL`/`SUPABASE_PUBLISHABLE_KEY` |
+| `gh release create не удался: already_exists` | такая версия уже выпущена — поднимите номер |
+| `Публикация только с ветки main` | workflow запущен из рабочей ветки; влейте изменения в `main` |
+| `Get-AuthenticodeSignature` вернул не `NotSigned` | случайно включена подпись — проверьте `unsigned-builder.cjs` |
+| Универсальный установщик не запускается | скачайте `BozorTJ-x64.exe` или `BozorTJ-ia32.exe` напрямую |
+
+---
+
+## 5. Где это лежит в репозитории
+
+| Путь | Что |
+|---|---|
+| `native/android/app/src/main/java/tj/bozortj/app/MainActivity.java` | WebView-оболочка: сайт, выбор фото, кнопка «назад», офлайн |
+| `native/android/app/build.gradle` | `tj.bozortj.app`, SDK 36, minSdk 24, обязательная подпись |
+| `native/android/app/src/main/AndroidManifest.xml` | разрешения, тема, иконка |
+| `native/android/keys/` | инструкция по ключу, генератор нового ключа |
+| `native/windows/main.cjs` | окно программы, внешние ссылки в браузер, загрузки |
+| `native/windows/unsigned-builder.cjs` | сборка без подписи (используется сейчас) |
+| `native/windows/builder.cjs` | подписанная сборка (когда будет сертификат) |
+| `native/windows/universal-installer.nsi` | универсальный установщик x64 + ia32 |
+| `.github/workflows/bozortj-signed-release.yml` | Android APK/AAB |
+| `.github/workflows/bozortj-windows-release.yml` | Windows EXE → Releases |

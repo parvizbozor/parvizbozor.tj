@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Icon } from './icons'
 import ThemeToggle from './components/theme-toggle'
+import DesktopDownload from './components/desktop-download'
 import type { Category, DemoOrder, Product, Promo, StatusKey, Store, Zone } from './data'
 import { STATUS_FLOW, STATUS_LABELS, effPrice, fmt } from './data'
 import LocationSheet from './components/location-sheet'
@@ -996,6 +997,9 @@ function SettingsPage(p: {
           {busy ? 'Сохраняю…' : 'Сохранить настройки'}
         </button>
       </div>
+
+      {/* Программа для ПК: продавец скачивает EXE прямо из панели. */}
+      <DesktopDownload />
 
       <div className="panel" style={{ maxWidth: 760 }}>
         <h3>Статус магазина</h3>

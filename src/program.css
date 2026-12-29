@@ -1140,3 +1140,29 @@ html:root #root .au .login-card h2{color:#fff!important;-webkit-text-fill-color:
 :root[data-theme="light"] .pick-card.on { background: linear-gradient(135deg, rgba(95, 245, 208, .22), rgba(72, 196, 255, .18)); border-color: rgba(37, 99, 235, .45); }
 :root[data-theme="light"] .pick-ghost { background: rgba(15, 23, 42, .04); border-color: rgba(37, 99, 235, .22); }
 
+
+/* ---- Программа для компьютера (Windows) ----------------------------------
+   Блок в настройках магазина и маленькая ссылка на экране выбора программы.
+   Стили на токенах (:root / :root[data-theme=dark]) — работают в обеих темах. */
+.dl-card{background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow-sm);max-width:760px;padding:18px}
+.dl-head{display:flex;gap:12px;align-items:flex-start}
+.dl-ic{flex:none;width:44px;height:44px;border-radius:13px;display:grid;place-items:center;font-size:21px;background:linear-gradient(135deg,#dbeafe,#ede9fe);color:#1e3a8a}
+:root[data-theme=dark] .dl-ic{background:linear-gradient(135deg,#1e3a8a66,#4c1d9566);color:#bfdbfe}
+.dl-card h3{font-size:15.5px;font-weight:800;color:var(--ink);margin-bottom:4px}
+.dl-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+.dl-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:13px;padding:12px 18px;font-size:14px;font-weight:800;text-decoration:none;border:1.5px solid var(--line);color:var(--ink);background:#ffffff0f;transition:transform .12s ease, filter .12s ease}
+.dl-btn:hover{transform:translateY(-1px)}
+.dl-btn:active{transform:translateY(0)}
+.dl-btn.primary{background:var(--grad);border-color:transparent;color:#fff;box-shadow:0 10px 24px #2563eb3d}
+.dl-btn.primary:hover{filter:brightness(1.06)}
+.dl-note{margin-top:12px;border:1px solid var(--line);border-radius:13px;background:#fffbeb;color:#92400e;font-size:12.5px;line-height:1.55;padding:11px 13px}
+:root[data-theme=dark] .dl-note{background:#ffffff0d;color:var(--gray)}
+.dl-note.ok{background:#ecfdf5;border-color:#a7f3d0;color:#065f46}
+:root[data-theme=dark] .dl-note.ok{background:#34d3991f;border-color:#34d39947;color:#a7f3d0}
+.dl-alt{margin-top:10px;font-size:12px;color:var(--gray)}
+.dl-alt a{color:#2563eb;font-weight:700}
+:root[data-theme=dark] .dl-alt a{color:#7dd3fc}
+.dl-compact{font-size:12.5px;line-height:1.5;color:var(--gray);text-align:center;margin-top:10px}
+.dl-compact a{color:#2563eb;font-weight:700}
+:root[data-theme=dark] .dl-compact a{color:#7dd3fc}
+@media (max-width:520px){.dl-card{padding:15px}.dl-btn{width:100%}.dl-actions{flex-direction:column}}

@@ -1,12 +1,14 @@
 {
   "name": "bozortj",
   "productName": "BozorTJ",
-  "version": "1.0",
-  "description": "BozorTJ",
+  "version": "1.0.0",
+  "description": "BozorTJ — маркетплейс Таджикистана: программа для продавца на Windows",
+  "author": "Parviz Bozor",
   "private": true,
   "main": "main.cjs",
   "scripts": {
-    "dist": "electron-builder --config builder.cjs --win nsis --x64 --ia32 --publish never"
+    "dist": "electron-builder --config unsigned-builder.cjs --win nsis --x64 --ia32 --publish never",
+    "dist:signed": "electron-builder --config builder.cjs --win nsis --x64 --ia32 --publish never"
   },
   "devDependencies": {
     "electron": "22.3.27",

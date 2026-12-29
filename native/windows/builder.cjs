@@ -22,7 +22,7 @@ module.exports = {
   forceCodeSigning: true,
   extraMetadata: { version, bozorCommit: (env.GITHUB_SHA || '').trim() },
   directories: { output: 'release' },
-  files: ['main.cjs', 'preload.cjs', 'icon.png'],
-  win: { target: ['nsis'], icon: 'icon.png', artifactName: 'BozorTJ-${version}-Windows-${arch}.${ext}', ...signature },
-  nsis: { oneClick: false, perMachine: false, allowToChangeInstallationDirectory: true },
+  files: ['main.cjs', 'preload.cjs', 'offline.html', 'icon.png'],
+  win: { target: ['nsis'], icon: 'icon.png', artifactName: 'BozorTJ-${version}-Windows-${arch}.exe', ...signature },
+  nsis: { oneClick: false, perMachine: false, allowToChangeInstallationDirectory: true, createDesktopShortcut: true, createStartMenuShortcut: true, shortcutName: 'BozorTJ', artifactName: 'BozorTJ-${version}-Windows-${arch}.exe' },
 };

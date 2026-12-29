@@ -30,6 +30,9 @@
    - `ANDROID_KEY_PASSWORD` = `bozortj123`
    - **New repository variable**: `ANDROID_CERT_SHA256` = `f6b68276e2a4d63a199e2aed709be98eb860d99458ef74e0f102f7cd518b1fde`
 3. Workflow **«BozorTJ — Android APK/AAB»** расшифрует secret, проверит сертификат по `ANDROID_CERT_SHA256` и подпишет сборку.
+   Форматы: `APK`, `AAB` или `BOTH`; при желании APK можно сразу положить в Releases (тег `android-vX.Y.Z`).
+4. Сборка для Windows (EXE) описана там же, но ключей не требует:
+   `docs/BUILD-APPS.md` и `native/windows/README.md`.
 
 ## ⚠️ Важно (безопасность)
 

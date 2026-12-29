@@ -1,30 +1,44 @@
 name: BozorTJ — Android APK/AAB
 
+# Подписанная сборка Android (как в Smart Maktab): ключ подписи берётся из
+# секрета, сертификат сверяется по SHA-256, unsigned-сборок нет.
+#
+# Что получается:
+#   APK — установка «с телефона» (продавцу, для проверки, для раздачи ссылкой)
+#   AAB — загрузка в Google Play Console
+#
+# Внизу страницы запуска — файл-артефакт (хранится 14 дней). Если включить
+# «publish_release», APK дополнительно попадёт в GitHub Releases (тег android-vX.Y.Z).
+
 on:
   workflow_dispatch:
     inputs:
       format:
-        description: 'Что собрать (APK или AAB)'
+        description: 'Что собрать: APK, AAB или оба'
         type: choice
-        options: [APK, AAB]
+        options: [APK, AAB, BOTH]
         required: true
-        default: APK
+        default: BOTH
       release_version:
         description: 'Версия релиза X.Y.Z'
         type: string
-        default: '1.0'
+        default: '1.0.0'
         required: true
       android_version_code:
         description: 'Android versionCode (каждый релиз — больше предыдущего)'
         type: string
         default: '1'
         required: true
+      publish_release:
+        description: 'Положить APK в GitHub Releases (тег android-vX.Y.Z)'
+        type: boolean
+        default: false
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
-  group: bozortj-release-${{ inputs.format }}
+  group: bozortj-android-${{ inputs.format }}
   cancel-in-progress: false
 
 env:
@@ -43,18 +57,32 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+
+      - name: Проверить версию и versionCode
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$BOZOR_RELEASE_VERSION" | grep -Eq '^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$'; then
+            echo "Версия должна быть X.Y.Z, получено: '$BOZOR_RELEASE_VERSION'"; exit 1
+          fi
+          if ! printf '%s' "$BOZOR_ANDROID_VERSION_CODE" | grep -Eq '^[1-9][0-9]{0,9}$'; then
+            echo "versionCode должен быть целым числом больше нуля"; exit 1
+          fi
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
+
       - name: Install Android SDK and command-line tools
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
           packages: 'platforms;android-36 build-tools;36.0'
           accept-android-sdk-licenses: 'true'
+
       - name: Prepare release keystore from secret
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -71,6 +99,8 @@ jobs:
             echo "Certificate SHA256 does not match ANDROID_CERT_SHA256 variable"
             exit 1
           fi
+          echo "ANDROID_CERT_SHA256=$cert_sha" >> "$GITHUB_ENV"
+
       - name: Build signed package
         env:
           BOZOR_ANDROID_STORE_FILE: ${{ runner.temp }}/keys/release.jks
@@ -80,22 +110,84 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
         run: |
+          set -euo pipefail
           cd native/android
-          if [ "$BOZOR_FORMAT" = "AAB" ]; then
-            gradle --no-daemon :app:bundleRelease
-          else
+          if [ "$BOZOR_FORMAT" = "APK" ] || [ "$BOZOR_FORMAT" = "BOTH" ]; then
             gradle --no-daemon :app:assembleRelease
           fi
+          if [ "$BOZOR_FORMAT" = "AAB" ] || [ "$BOZOR_FORMAT" = "BOTH" ]; then
+            gradle --no-daemon :app:bundleRelease
+          fi
+
       - name: Verify signature
         run: |
-          if [ "$BOZOR_FORMAT" = "AAB" ]; then
-            jarsigner -J-Duser.language=en -verify "native/android/app/build/outputs/bundle/release/app-release.aab"
-          else
-            "$ANDROID_HOME/build-tools/36.0/apksigner" verify --print-certs "native/android/app/build/outputs/apk/release/app-release.apk"
+          set -euo pipefail
+          if [ -f native/android/app/build/outputs/apk/release/app-release.apk ]; then
+            "$ANDROID_HOME/build-tools/36.0/apksigner" verify --print-certs \
+              native/android/app/build/outputs/apk/release/app-release.apk
           fi
+          if [ -f native/android/app/build/outputs/bundle/release/app-release.aab ]; then
+            jarsigner -J-Duser.language=en -verify \
+              native/android/app/build/outputs/bundle/release/app-release.aab
+          fi
+
+      - name: Разложить файлы с понятными именами
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          v="$BOZOR_RELEASE_VERSION"
+          apk="native/android/app/build/outputs/apk/release/app-release.apk"
+          aab="native/android/app/build/outputs/bundle/release/app-release.aab"
+          if [ -f "$apk" ]; then
+            cp "$apk" "dist/BozorTJ-$v.apk"
+            echo "APK: $(du -h "dist/BozorTJ-$v.apk" | cut -f1)"
+          fi
+          if [ -f "$aab" ]; then
+            cp "$aab" "dist/BozorTJ-$v.aab"
+            echo "AAB: $(du -h "dist/BozorTJ-$v.aab" | cut -f1)"
+          fi
+          ls -l dist
+          {
+            echo "### BozorTJ $v (Android)"
+            echo ""
+            echo "| файл | сертификат SHA-256 |"
+            echo "| --- | --- |"
+            echo "| ${BOZOR_FORMAT} | \`$ANDROID_CERT_SHA256\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Публикация APK в GitHub Releases
+        if: ${{ inputs.publish_release }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          v="$BOZOR_RELEASE_VERSION"
+          tag="android-v$v"
+          if [ ! -f "dist/BozorTJ-$v.apk" ]; then
+            echo "Нет APK для публикации — выберите формат APK или BOTH"; exit 1
+          fi
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Релиз $tag уже существует — поднимите версию"; exit 1
+          fi
+          cat > notes.md <<EOF
+          ## BozorTJ для Android — версия $v
+
+          Установка: скачайте \`BozorTJ-$v.apk\` на телефон и откройте файл.
+          Android спросит разрешение «Установка неизвестных приложений» — разрешите для браузера.
+          Сертификат подписи SHA-256: \`$ANDROID_CERT_SHA256\`
+
+          В Google Play загружается файл AAB из артефактов сборки.
+          EOF
+          # --latest=false: постоянная ссылка releases/latest/... остаётся за Windows-сборкой
+          gh release create "$tag" "dist/BozorTJ-$v.apk" \
+            --title "BozorTJ для Android $v" \
+            --notes-file notes.md \
+            --target "$GITHUB_SHA" \
+            --latest=false
+
       - uses: actions/upload-artifact@v4
         with:
           name: BozorTJ-${{ inputs.release_version }}-${{ inputs.format }}-signed
-          path: "native/android/app/build/outputs/"
+          path: dist/*
           if-no-files-found: error
           retention-days: 14
