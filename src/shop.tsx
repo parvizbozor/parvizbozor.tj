@@ -152,6 +152,10 @@ export default function Shop(props: ShopProps) {
   const [payFile, setPayFile] = useState<string>('')
   const [payPhoto, setPayPhoto] = useState<File | null>(null)
   const [payFileName, setPayFileName] = useState('')
+  /** Отпечаток фото: база не даст применить один чек дважды. */
+  const [payHash, setPayHash] = useState('')
+  /** После успешной оплаты экран блокируется — повторно нажать нельзя. */
+  const [payDone, setPayDone] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   const [catalogCat, setCatalogCat] = useState<string | null>(null)
   const [onlyDiscount, setOnlyDiscount] = useState(false)
@@ -492,6 +496,8 @@ export default function Shop(props: ShopProps) {
       setPayPhoto(null)
       setPayFile('')
       setPayFileName('')
+      setPayHash('')
+      setPayDone(false)
       setScreen(fPayment === 'online_pending' ? 'pay' : 'success')
     } catch {
       setFormError('Ошибка создания заказа. Проверь связь с интернетом.')
@@ -501,6 +507,7 @@ export default function Shop(props: ShopProps) {
   }
 
   async function submitPayment() {
+    if (payBusy || payDone) return
     const payOrderId = lastOrderId || lastOrderNumber
     if (!payOrderId) {
       props.notify('⚠️ Заказ не найден — откройте «Статус заказа» и попробуйте снова')
@@ -523,16 +530,33 @@ export default function Shop(props: ShopProps) {
         payMethod,
         payFile,
         receiptUrl,
+        payHash,
       )
       setPayBusy(false)
-      setPayError(res.ok ? '' : store.paymentErrorText(res.error || '', lastOrderNumber))
+      if (res.ok) setPayError('')
+      else if (res.error === 'receipt_already_used') {
+        setPayError(
+          res.usedFor
+            ? `Этот чек уже использован для заказа №${res.usedFor}. Один чек = одна оплата — пришлите чек именно за этот заказ.`
+            : 'Этот чек уже использован. Один чек = одна оплата — пришлите чек за этот заказ.',
+        )
+      } else setPayError(store.paymentErrorText(res.error || '', lastOrderNumber))
       if (res.ok) {
         setPayNote(res.note || '')
         setPayResult(res.mismatch ? 'mismatch' : ((res.status || 'pending') as PayResultStatus))
         if (res.status === 'paid') {
+          setPayDone(true)
           setPayPhoto(null)
-          props.notify('✅ Оплата принята — заказ оплачен')
+          setPayFile('')
+          setPayFileName('')
+          props.notify(res.alreadyPaid ? '✅ Этот заказ уже оплачен' : '✅ Оплата принята — заказ оплачен')
           props.onRefresh()
+          // Экран оплаты больше не нужен: покупатель сразу видит статус заказа.
+          window.setTimeout(() => {
+            setScreen('orders')
+            setPayResult(null)
+            setPayDone(false)
+          }, 1400)
         } else if (res.status === 'underpaid') {
           props.notify('⚠️ На чеке сумма меньше заказа — продавец свяжется')
         } else if (res.mismatch) {
@@ -558,6 +582,7 @@ export default function Shop(props: ShopProps) {
     setPayPhoto(file)
     const base64 = await store.receiptImageBase64(file)
     setPayFile(base64)
+    setPayHash(base64 ? await store.receiptImageHash(base64) : '')
     if (base64) props.notify('🖼 Фото чека добавлено')
     else props.notify('⚠️ Фото не прочиталось — пришлите текст перевода')
   }
@@ -1361,8 +1386,13 @@ export default function Shop(props: ShopProps) {
                   </div>
                 )}
 
-                <button className="btn-primary" style={{ width: '100%', marginTop: 16 }} disabled={payBusy || (!payReceiptText.trim() && !payFile && !payPhoto)} onClick={submitPayment}>
-                  {payBusy ? 'Отправляем чек…' : 'Отправить чек продавцу'}
+                <button
+                  className="btn-primary"
+                  style={{ width: '100%', marginTop: 16 }}
+                  disabled={payBusy || payDone || payResult === 'paid' || (!payReceiptText.trim() && !payFile && !payPhoto)}
+                  onClick={submitPayment}
+                >
+                  {payDone || payResult === 'paid' ? '✅ Оплачено' : payBusy ? 'Отправляем чек…' : 'Отправить чек продавцу'}
                 </button>
                 <div style={{ display: 'flex', gap: 9, marginTop: 12 }}>
                   <button className="btn-outline" onClick={() => setScreen('orders')}>Статус заказа</button>

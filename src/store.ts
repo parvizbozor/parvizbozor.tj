@@ -1453,6 +1453,23 @@ export async function receiptImageBase64(file: File | Blob): Promise<string> {
   }
 }
 
+/**
+ * Отпечаток фото чека (SHA-256). Один чек = одна оплата: база не даст применить
+ * тот же чек второй раз или к другому заказу.
+ */
+export async function receiptImageHash(base64: string): Promise<string> {
+  try {
+    if (!base64 || typeof crypto === 'undefined' || !crypto.subtle) return ''
+    const bin = atob(base64.replace(/^data:[^,]+,/, ''))
+    const bytes = new Uint8Array(bin.length)
+    for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i)
+    const digest = await crypto.subtle.digest('SHA-256', bytes)
+    return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('')
+  } catch {
+    return ''
+  }
+}
+
 /** Фото чека → Storage (продавец увидит, чем платили). Не критично, если не получилось. */
 export async function uploadOrderReceipt(storeId: number, file: File | Blob): Promise<string> {
   const r = await uploadReceiptPhoto(storeId, file, 'order-receipt')
@@ -1473,7 +1490,19 @@ export async function submitPayment(
   provider = 'dcity',
   imageBase64 = '',
   receiptUrl = '',
-): Promise<{ ok: boolean; status?: string; paid?: number; remaining?: number; error?: string; note?: string; mismatch?: boolean }> {
+  receiptHash = '',
+): Promise<{
+  ok: boolean
+  status?: string
+  paid?: number
+  remaining?: number
+  error?: string
+  note?: string
+  mismatch?: boolean
+  usedFor?: number
+  alreadyPaid?: boolean
+  duplicate?: boolean
+}> {
   if (LIVE && supabase) {
     // 1) Основной путь: функция с распознаванием чека (если есть ключ OCR).
     const r = await invokeFunction<{ ok: boolean; status?: string; paid?: number; remaining?: number; error?: string; note?: string; recipient_mismatch?: boolean }>(
@@ -1485,6 +1514,7 @@ export async function submitPayment(
         provider_code: provider,
         image_base64: imageBase64,
         receipt_url: receiptUrl,
+        receipt_hash: receiptHash,
       },
     )
     if (r && r.ok) return { ...r, mismatch: Boolean(r.recipient_mismatch), note: r.note }
@@ -1493,7 +1523,7 @@ export async function submitPayment(
     //    раньше именно из-за этого покупатель видел «Чек не прошёл проверку».
     // Фото не удалось положить в хранилище — всё равно принимаем чек по факту фото.
     const ocrText = receiptText.trim() || (imageBase64 ? 'Фото чека приложено (распознавание недоступно)' : '')
-    if (!receiptUrl && !ocrText) return { ok: false, error: 'receipt_required' }
+    if (!receiptUrl && !ocrText && !receiptHash) return { ok: false, error: 'receipt_required' }
     const { data, error } = await supabase.rpc('submit_payment_receipt_v2', {
       p_order_id: orderId,
       p_amount: amount ?? null,
@@ -1501,16 +1531,37 @@ export async function submitPayment(
       p_ocr_text: ocrText.slice(0, 12000),
       p_receipt_url: receiptUrl,
       p_status_confirmed: false,
-      p_payload: { source: receiptUrl ? 'photo' : 'text' },
+      p_payload: { source: receiptHash ? 'photo' : receiptUrl ? 'photo_url' : 'text' },
+      p_receipt_hash: receiptHash,
     })
     if (error) {
       console.warn('submit_payment_receipt_v2', error)
       return { ok: false, error: 'network_error' }
     }
-    const res = data as { ok?: boolean; status?: string; paid?: number; remaining?: number; error?: string; note?: string; recipient_mismatch?: boolean } | null
+    const res = data as {
+      ok?: boolean
+      status?: string
+      paid?: number
+      remaining?: number
+      error?: string
+      note?: string
+      recipient_mismatch?: boolean
+      used_for_order?: number
+      already_paid?: boolean
+      duplicate?: boolean
+    } | null
     if (!res) return { ok: false, error: 'network_error' }
-    if (res.ok === false) return { ok: false, error: res.error || 'receipt_required' }
-    return { ok: true, status: res.status, paid: res.paid, remaining: res.remaining, note: res.note, mismatch: Boolean(res.recipient_mismatch) }
+    if (res.ok === false) return { ok: false, error: res.error || 'receipt_required', usedFor: res.used_for_order }
+    return {
+      ok: true,
+      status: res.status,
+      paid: res.paid,
+      remaining: res.remaining,
+      note: res.note,
+      mismatch: Boolean(res.recipient_mismatch),
+      alreadyPaid: Boolean(res.already_paid),
+      duplicate: Boolean(res.duplicate),
+    }
   }
   // демо: эмулируем успешную оплату
   return { ok: true, status: 'paid', paid: amount ?? 0, remaining: 0 }
@@ -1523,6 +1574,9 @@ export function paymentErrorText(code: string, orderNumber?: number | null): str
     return `Заказ ${n} не найден в базе — оформите заказ заново, деньги останутся у вас.`
   }
   if (code === 'receipt_required') return 'Приложите фото чека или вставьте текст перевода — без чека оплату не принять.'
+  if (code === 'receipt_already_used') {
+    return 'Этот чек уже использован для другой оплаты. Один чек = одна оплата — пришлите чек за этот заказ.'
+  }
   if (code === 'network_error') return 'Нет связи с сервером. Проверьте интернет и нажмите «Отправить чек» ещё раз — оплата не потеряется.'
   return 'Не удалось отправить чек — проверьте интернет и нажмите ещё раз. Оплата не потеряется.'
 }
