@@ -2096,6 +2096,22 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('чек: почта чека сбрасывается при новом заказе', /setPayHash\(''\)/.test(shop31) && /setPayDone\(false\)/.test(shop31))
 }
 
+// 32. Защита от повторного чека, которая работает и без отпечатка от клиента.
+{
+  const store32 = readRel('src/store.ts')
+  const mig32 = readRel('supabase/migrations/032_receipt_fingerprint_required.sql')
+  const mig33 = readRel('supabase/migrations/033_scan_previous_receipt_photos.sql')
+  const fn32 = readRel('supabase/functions/verify-payment-receipt/index.ts')
+
+  check('чек: отпечаток считает сервер, а не браузер', /export async function imageHash/.test(fn32) && /const photoHash = imageBase64 \? await imageHash/.test(fn32))
+  check('чек: сервер сверяет фото с ранее присланными', /findUsedReceipt/.test(fn32) && /order_receipt_photos/.test(mig33) && /used_for_order/.test(fn32))
+  check('чек: без отпечатка не засчитываем автоматически', /v_has_photo := coalesce\(btrim\(p_receipt_hash\)/.test(mig32) && /v_status := 'pending'/.test(mig32))
+  check('чек: номер операции банка уникален', /receipt_number/.test(mig32) && /receipt_number = v_number/.test(mig32))
+  check('чек: отклонённый чек можно прислать заново', /status <> 'rejected'/.test(mig32))
+  check('чек: заглушки вместо чека больше нет', !/Фото чека приложено \(распознавание недоступно\)/.test(store32))
+  check('чек: старое фото тоже отбивается (сверка файлов)', /bytesHash/.test(fn32) && /file\.arrayBuffer\(\)/.test(fn32))
+}
+
 // ============ Итог ============
 
 console.log(`\n${failed === 0 ? '✅' : '❌'} Проверок пройдено: ${passed}, провалено: ${failed}`)

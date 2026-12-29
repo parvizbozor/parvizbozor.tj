@@ -1,8 +1,12 @@
-// Проверка чека покупателя — «как в SmartMaktab»: чек принимается всегда,
-// неоднозначные случаи уходят продавцу на ручную проверку, а не отклоняются.
+// Проверка чека покупателя — «как в SmartMaktab».
 //
-// Важное: функция НИКОГДА не отвечает статусом 4xx/5xx на «плохой» чек.
-// Раньше из-за этого покупатель видел «Чек не прошёл проверку» с уже оплаченными деньгами.
+// Правила:
+//   * чек никогда не «отклоняется» — максимум уходит продавцу на ручную проверку;
+//   * отпечаток фото считается здесь, на сервере, по байтам картинки:
+//     один чек нельзя применить дважды и нельзя переиспользовать в другом заказе;
+//   * номер операции банка (если распознан) тоже уникален;
+//   * сумма не распозналась — берём сумму заказа.
+
 const corsHeaders: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
@@ -22,34 +26,93 @@ function toNumber(raw: string): number | null {
   return Number.isFinite(n) && n > 0 ? n : null
 }
 
-/** Сумма перевода: «сумма 250 с.», «250 сомони», «итого: 1 490». */
 export function parseAmount(text: string): number | null {
-  const candidates: number[] = []
+  const found: number[] = []
   for (const re of [SUM_RE, TJS_RE]) {
     re.lastIndex = 0
     let m: RegExpExecArray | null
     while ((m = re.exec(text))) {
       const n = toNumber(m[1] || '')
-      if (n) candidates.push(n)
+      if (n) found.push(n)
     }
   }
-  if (!candidates.length) return null
-  // Берём наибольшее: в чеке бывают комиссии и остатки, сумма перевода — самая крупная.
-  return candidates.sort((a, b) => b - a)[0]
+  if (!found.length) return null
+  return found.sort((a, b) => b - a)[0]
 }
 
-/** Счёт получателя из чека: «992206800600», «206800600», «**** 4567». */
 export function parseRecipient(text: string): string {
   const m = text.match(/(?:сч[её]т\s*получател[яь]|получател[ьи]|на\s*сч[её]т|карта|номер\s*карты)[^\d]{0,24}([\d*\s]{6,30})/i)
-  if (!m) return ''
-  return (m[1] || '').replace(/\D/g, '')
+  return m ? (m[1] || '').replace(/\D/g, '') : ''
 }
 
-/** Похоже ли на успешный перевод. Неуверенность трактуем как «успешно» — решает продавец. */
+export function parseOperationNumber(text: string): string {
+  const m = text.match(/(?:номер\s*операции|№\s*операции|код\s*операции|операция\s*№|operation\s*(?:id|number))[^\d]{0,16}(\d{5,20})/i)
+  return m ? m[1] : ''
+}
+
 export function looksSuccessful(text: string): boolean {
   if (!text) return false
   if (SUCCESS_RE.test(text)) return true
   return !FAIL_RE.test(text)
+}
+
+/** SHA-256 от байтов: одинаковое фото даёт одинаковый отпечаток. */
+export async function bytesHash(bytes: ArrayBuffer | Uint8Array): Promise<string> {
+  try {
+    const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)
+    const digest = await crypto.subtle.digest('SHA-256', data)
+    return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('')
+  } catch {
+    return ''
+  }
+}
+
+/** SHA-256 от base64-картинки из браузера. */
+export async function imageHash(base64: string): Promise<string> {
+  try {
+    if (!base64) return ''
+    const raw = base64.replace(/^data:[^,]+,/, '')
+    const bin = atob(raw)
+    const bytes = new Uint8Array(bin.length)
+    for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i)
+    return await bytesHash(bytes)
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * Один чек = одна оплата, даже если у старой записи не было отпечатка:
+ * скачиваем ранее присланные чеки магазина и сравниваем байты.
+ */
+export async function findUsedReceipt(
+  supabaseUrl: string,
+  key: string,
+  orderId: number,
+  hash: string,
+): Promise<{ number: number } | null> {
+  if (!hash) return null
+  try {
+    const res = await fetch(`${supabaseUrl}/rest/v1/rpc/order_receipt_photos`, {
+      method: 'POST',
+      headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_order_id: orderId, p_days: 90 }),
+    })
+    const rows = await res.json().catch(() => [])
+    if (!Array.isArray(rows)) return null
+    for (const row of rows.slice(0, 25)) {
+      const url = String(row?.url || '')
+      if (!url) continue
+      const file = await fetch(url).catch(() => null)
+      if (!file || !file.ok) continue
+      const buf = await file.arrayBuffer()
+      if (!buf || buf.byteLength > 2_000_000) continue
+      if ((await bytesHash(buf)) === hash) return { number: Number(row?.number || 0) }
+    }
+    return null
+  } catch {
+    return null
+  }
 }
 
 Deno.serve(async (req: Request) => {
@@ -67,14 +130,15 @@ Deno.serve(async (req: Request) => {
     const orderId = Number(body.order_id || body.orderId || 0)
     const receiptUrl = String(body.receipt_url || '').trim()
     const imageBase64 = String(body.image_base64 || '').trim()
-    // Отпечаток фото из браузера: один чек = одна оплата.
-    const receiptHash = String(body.receipt_hash || '').trim()
     const clientAmount = Number(body.amount_declared) > 0 ? Number(body.amount_declared) : null
     let ocrText = String(body.receipt_text || body.ocr_text || '').trim()
 
     if (!orderId) return new Response(JSON.stringify({ ok: false, error: 'order_not_found' }), { status: 200, headers: corsHeaders })
 
-    // 1) Распознаём фото, если есть ключ OCR и само фото.
+    // Отпечаток фото считаем здесь, а не в браузере: клиенту доверять нельзя.
+    const photoHash = imageBase64 ? await imageHash(imageBase64) : ''
+    const receiptHash = photoHash || String(body.receipt_hash || '').trim()
+
     if (ocrKey && imageBase64.length > 32) {
       try {
         const payload = imageBase64.includes(',') ? imageBase64 : `data:image/jpeg;base64,${imageBase64}`
@@ -94,21 +158,32 @@ Deno.serve(async (req: Request) => {
       }
     }
 
+    // Тот же чек уже применяли (даже если старая запись была без отпечатка)?
+    if (receiptHash) {
+      const used = await findUsedReceipt(supabaseUrl, serviceKey, orderId, receiptHash)
+      if (used) {
+        return new Response(
+          JSON.stringify({ ok: false, error: 'receipt_already_used', used_for_order: used.number }),
+          { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+        )
+      }
+    }
+
     const parsedAmount = parseAmount(ocrText)
-    // Сумма не распозналась → доверяем покупателю: он платил сумму заказа.
     const amount = parsedAmount ?? clientAmount ?? null
     const confirmed = looksSuccessful(ocrText)
     const recipient = parseRecipient(ocrText)
+    const operationNumber = parseOperationNumber(ocrText)
 
     const payload = {
-      source: ocrText ? 'receipt' : receiptUrl ? 'photo' : 'client',
+      source: imageBase64 ? 'photo' : ocrText ? 'receipt' : 'client',
       ocr_amount: parsedAmount,
       status_confirmed: confirmed,
       recipient_account: recipient,
+      receipt_number: operationNumber,
       ocr_text: ocrText.slice(0, 4000),
     }
 
-    // 2) Пишем чек в базу. Функция submit_payment_receipt_v2 никогда не «отклоняет» чек.
     const rpcRes = await fetch(`${supabaseUrl}/rest/v1/rpc/submit_payment_receipt_v2`, {
       method: 'POST',
       headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, 'Content-Type': 'application/json' },
@@ -127,12 +202,14 @@ Deno.serve(async (req: Request) => {
     const data = await rpcRes.json().catch(() => null)
     if (!rpcRes.ok || !data) {
       console.warn('rpc failed', rpcRes.status, JSON.stringify(data)?.slice(0, 300))
-      // Клиент повторит запись напрямую в базу.
       return new Response(JSON.stringify({ ok: false, error: 'rpc_unavailable' }), { status: 200, headers: corsHeaders })
     }
 
     return new Response(
-      JSON.stringify({ ...data, parsed: { amount, ocr_amount: parsedAmount, status_confirmed: confirmed, recipient, ocr: Boolean(ocrText) } }),
+      JSON.stringify({
+        ...data,
+        parsed: { amount, ocr_amount: parsedAmount, status_confirmed: confirmed, recipient, receipt_hash: receiptHash, ocr: Boolean(ocrText) },
+      }),
       { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
     )
   } catch (err) {

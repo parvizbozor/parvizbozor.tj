@@ -1521,8 +1521,8 @@ export async function submitPayment(
 
     // 2) Запасной путь: напрямую в базу. Работает даже если функция недоступна —
     //    раньше именно из-за этого покупатель видел «Чек не прошёл проверку».
-    // Фото не удалось положить в хранилище — всё равно принимаем чек по факту фото.
-    const ocrText = receiptText.trim() || (imageBase64 ? 'Фото чека приложено (распознавание недоступно)' : '')
+    // Никаких «заглушек» вместо чека: заглушка ломала защиту «один чек = одна оплата».
+    const ocrText = receiptText.trim()
     if (!receiptUrl && !ocrText && !receiptHash) return { ok: false, error: 'receipt_required' }
     const { data, error } = await supabase.rpc('submit_payment_receipt_v2', {
       p_order_id: orderId,
