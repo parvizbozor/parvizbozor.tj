@@ -528,6 +528,8 @@ export interface Store {
   showBranches?: boolean
   /** Разрешить заказы из филиала. */
   acceptBranchOrders?: boolean
+  /** Время работы магазина (настройки продавца). */
+  workHours?: string
 }
 
 export const SEED_STORES: Store[] = [

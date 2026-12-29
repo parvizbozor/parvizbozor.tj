@@ -197,6 +197,7 @@ export function toStore(row: Row, plans: Map<string, number> = new Map()): Store
     settlement: text(row.settlement) || null,
     showBranches: bool(row.show_branches),
     acceptBranchOrders: bool(row.accept_branch_orders),
+    workHours: text(row.work_hours),
   }
 }
 

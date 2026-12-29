@@ -10,6 +10,7 @@ import Admin from './admin'
 import type { BranchInput, Category, DemoOrder, Product, Promo, StockMove, Store, Zone } from './store'
 import { initTheme } from './lib/theme'
 import { citiesOf, loadLocations } from './lib/locations'
+import { PLANS } from './data'
 
 export default function SellerApp() {
   const [loggedIn, setLoggedIn] = useState(false)
@@ -28,6 +29,9 @@ export default function SellerApp() {
   const [stockMoves, setStockMoves] = useState<StockMove[]>([])
   const [toast, setToast] = useState('')
   const [loading, setLoading] = useState(true)
+  /** Кто вошёл: логин, роль и магазин из профиля. */
+  const [profile, setProfile] = useState<{ login: string; role: string; storeId: number | null } | null>(null)
+  const [autoTried, setAutoTried] = useState(false)
 
   const refresh = useCallback(async () => {
     // Автопауза (этап 5): если срок оплаты истёк — магазин закрывается сам.
@@ -44,8 +48,8 @@ export default function SellerApp() {
     setStores(chain)
 
     const ids = new Set(chain.map((s) => s.id))
-    const own = allProducts.filter((p) => ids.has(p.storeId))
-    setProducts(ids.size ? own : allProducts)
+    // Чужие товары продавцу не показываем: нет сети — нет товаров.
+    setProducts(allProducts.filter((p) => ids.has(p.storeId)))
 
     const head = chain.find((s) => !s.parentId) || chain[0]
     if (head) setHeadId(head.id)
@@ -67,10 +71,29 @@ export default function SellerApp() {
     refresh()
   }, [refresh])
 
+  const notify = (msg: string) => setToast(msg)
+
+  // Магазин по данным регистрации: если сервер не успел его создать,
+  // он появится сам при первом входе — с тем же названием и тарифом.
+  useEffect(() => {
+    if (!loggedIn || loading || autoTried || stores.length) return
+    setAutoTried(true)
+    const pending = store.readPendingStore()
+    if (!pending) return
+    store.ensureMyStore(pending.name, pending.city, pending.plan).then((r) => {
+      if (!r.ok) return
+      store.clearPendingStore()
+      notify(`✅ Магазин «${pending.name}» создан — можно добавлять товары`)
+      refresh()
+    })
+  }, [loggedIn, loading, autoTried, stores, refresh, notify])
+
   useEffect(() => {
     if (store.LIVE) {
       store.getMyProfile().then((p) => {
-        if (p?.role === 'seller' || p?.role === 'admin') {
+        if (!p) return
+        setProfile({ login: p.login || '', role: p.role || '', storeId: p.store_id ?? null })
+        if (p.role === 'seller' || p.role === 'admin' || p.role === 'super_admin') {
           setLoggedIn(true)
           if (p.store_id) setStoreId(p.store_id)
         }
@@ -84,13 +107,14 @@ export default function SellerApp() {
     return () => clearTimeout(t)
   }, [toast])
 
-  const notify = (msg: string) => setToast(msg)
-
   function loginSeller(login: string, password: string) {
     store.loginSeller(login, password).then((result) => {
       if (result.ok) {
         setLoggedIn(true)
         if (result.storeId) setStoreId(result.storeId)
+        store.getMyProfile().then((p) => {
+          if (p) setProfile({ login: p.login || '', role: p.role || '', storeId: p.store_id ?? null })
+        })
         refresh()
         notify('👋 Добро пожаловать в панель магазина')
       } else {
@@ -107,11 +131,16 @@ export default function SellerApp() {
 
   function updateStore(id: number, patch: Partial<Store>) {
     setStores((prev) => prev.map((s) => (s.id === id ? { ...s, ...patch } : s)))
-    store.adminUpdateStore(id, patch).catch(() => {})
+    store.adminUpdateStore(id, patch).catch(() => notify('⚠️ Не удалось сохранить изменения магазина'))
   }
 
   async function saveProduct(prod: Product, isNew: boolean, stockByBranch?: Record<number, number>) {
-    const saved = await store.saveProduct(prod, isNew)
+    const res = await store.saveProduct(prod, isNew)
+    if (!res.ok) {
+      notify(`⚠️ ${res.error || 'Товар не сохранился'}`)
+      return res
+    }
+    const saved = res.product
     // Склад обязателен: после сохранения раскладываем остаток по филиалам.
     if (stockByBranch && Object.keys(stockByBranch).length) {
       const fresh = await store.loadProducts('', prod.storeId)
@@ -127,6 +156,7 @@ export default function SellerApp() {
       }
     }
     await refresh()
+    return res
   }
   async function deleteProduct(id: number) { await store.deleteProduct(id); await refresh() }
   async function toggleProduct(id: number) { await store.toggleProduct(id, true); await refresh() }
@@ -164,9 +194,27 @@ export default function SellerApp() {
   async function updateZone(z: Zone) { await store.saveZone(z); await refresh() }
   async function addZone(z: Omit<Zone, 'id'>) { await store.addZone(z); await refresh() }
   async function deleteZone(id: number) { await store.deleteZone(id); await refresh() }
-  async function saveSettings(name: string, phone: string) {
+  async function saveSettings(name: string, phone: string, address: string, hours: string) {
+    const r = await store.saveStoreSettings(storeId, { name, phone, address, hours })
+    if (!r.ok) {
+      notify(`⚠️ ${r.error || 'Настройки не сохранились'}`)
+      return r
+    }
     setShopName(name); setShopPhone(phone)
-    await updateStore(storeId, { name, phone })
+    await refresh()
+    return r
+  }
+
+  /** Создать магазин вошедшему продавцу (экран «магазина ещё нет»). */
+  async function createMyStore(name: string, city: string, plan: string) {
+    const r = await store.ensureMyStore(name, city, plan)
+    if (r.ok) {
+      store.clearPendingStore()
+      setAutoTried(true)
+      notify(`✅ Магазин «${name}» создан — можно добавлять товары`)
+      await refresh()
+    }
+    return r
   }
 
   if (loading) {
@@ -200,6 +248,23 @@ export default function SellerApp() {
           setRecovery(false)
         }}
       />
+    )
+  }
+
+  // Вошёл, но магазина нет (регистрация не дошла до создания или это аккаунт владельца платформы):
+  // вместо пустых разделов показываем понятный экран «создать магазин».
+  if (loggedIn && !stores.length) {
+    return (
+      <>
+        {toast && <div className="toast">{toast}</div>}
+        <CreateStoreScreen
+          login={profile?.login || ''}
+          role={profile?.role || ''}
+          pendingName={store.readPendingStore()?.name || shopName}
+          onCreate={createMyStore}
+          onLogout={logoutSeller}
+        />
+      </>
     )
   }
 
@@ -259,6 +324,7 @@ function SellerLogin({ onLogin, onNotify }: { onLogin: (login: string, password:
   const [phone, setPhone] = useState('')
   const [storeName, setStoreName] = useState('')
   const [city, setCity] = useState('Душанбе')
+  const [plan, setPlan] = useState('trial')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
   const [reset, setReset] = useState(false)
@@ -281,7 +347,7 @@ function SellerLogin({ onLogin, onNotify }: { onLogin: (login: string, password:
         if (!login.trim() || !password.trim() || !fullName.trim() || !phone.trim() || !storeName.trim()) {
           setMsg({ type: 'err', text: 'Заполни все поля: логин, пароль, имя, телефон и название магазина.' }); setBusy(false); return
         }
-        const r = await store.registerSeller(login.trim(), password, fullName.trim(), phone.trim(), storeName.trim(), city)
+        const r = await store.registerSeller(login.trim(), password, fullName.trim(), phone.trim(), storeName.trim(), city, plan)
         if (!r.ok) { setMsg({ type: 'err', text: r.error || 'Регистрация не прошла. Попробуй ещё раз.' }); setBusy(false); return }
         setMsg({ type: 'ok', text: '✅ Магазин зарегистрирован! Открываем панель…' })
         onNotify('✅ Магазин создан')
@@ -327,6 +393,27 @@ function SellerLogin({ onLogin, onNotify }: { onLogin: (login: string, password:
                 </select>
               </div>
             </div>
+            <div className="field">
+              <label>Тариф</label>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                {PLANS.map((pl) => (
+                  <button
+                    type="button"
+                    key={pl.id}
+                    className={`chip-f ${plan === pl.id ? 'on' : ''}`}
+                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, borderRadius: 14, padding: '10px 12px' }}
+                    onClick={() => setPlan(pl.id)}
+                  >
+                    <span>{pl.name}</span>
+                    <b style={{ fontSize: 12 }}>{pl.price ? `${pl.price} с.` : 'бесплатно'}</b>
+                  </button>
+                ))}
+              </div>
+              <small style={{ color: '#64748b', fontSize: 11.5, marginTop: 6, display: 'block' }}>
+                Пробный — 14 дней бесплатно. Платный тариф включится после подтверждения оплаты,
+                а до этого магазин уже работает.
+              </small>
+            </div>
           </>
         )}
 
@@ -360,6 +447,118 @@ function SellerLogin({ onLogin, onNotify }: { onLogin: (login: string, password:
             {busy ? 'Подожди…' : 'Создать магазин'}
           </button>
         )}
+      </form>
+    </div>
+  )
+}
+
+/**
+ * Экран «магазина ещё нет».
+ * Раньше в этом случае панель открывалась пустой: «Мой тариф», «Настройки» и товары
+ * выглядели сломанными. Теперь магазин создаётся здесь же — с названием и тарифом,
+ * которые выбрал продавец, и сразу попадает в список Парвиза.
+ */
+function CreateStoreScreen(p: {
+  login: string
+  role: string
+  pendingName: string
+  onCreate: (name: string, city: string, plan: string) => Promise<{ ok: boolean; error?: string }>
+  onLogout: () => void
+}) {
+  const isOwner = p.role === 'super_admin' || p.role === 'admin'
+  const [name, setName] = useState(p.pendingName && p.pendingName !== 'BozorTJ' ? p.pendingName : '')
+  const [city, setCity] = useState('Душанбе')
+  const [plan, setPlan] = useState('trial')
+  const [cities, setCities] = useState<string[]>(['Душанбе'])
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
+
+  useEffect(() => {
+    loadLocations().then((data) => {
+      const list = citiesOf(data).map((c) => c.name)
+      if (list.length) setCities(list)
+    })
+  }, [])
+
+  async function submit() {
+    setMsg(null)
+    if (name.trim().length < 2) {
+      setMsg({ type: 'err', text: 'Напиши название магазина — минимум 2 символа.' })
+      return
+    }
+    setBusy(true)
+    const r = await p.onCreate(name.trim(), city, plan)
+    setBusy(false)
+    if (!r.ok) setMsg({ type: 'err', text: r.error || 'Не удалось создать магазин. Попробуй ещё раз.' })
+  }
+
+  return (
+    <div className="login-wrap">
+      <form className="login-card" onSubmit={(e) => { e.preventDefault(); submit() }}>
+        <div className="logo" style={{ textAlign: 'center' }}>
+          <img className="login-icon" src="./bozortj-icon.png" alt="BozorTJ" />
+          <div style={{ fontSize: 26, fontWeight: 900 }}>🏪 BozorTJ</div>
+          <small>Панель магазина · продавец</small>
+        </div>
+        <h2>У аккаунта пока нет магазина</h2>
+        <p>
+          {p.login ? <>Ты вошёл как <b>@{p.login}</b>. </> : null}
+          Магазин создаётся один раз — название и тариф можно поменять позже.
+        </p>
+
+        {isOwner && (
+          <div className="note-box" style={{ background: '#eff6ff', borderColor: '#bfdbfe', color: '#1e3a8a' }}>
+            Это аккаунт владельца платформы. Магазин появится и в админке — в разделе «Магазины».
+            Для настоящего продавца лучше отдельный аккаунт.
+          </div>
+        )}
+
+        <div className="field">
+          <label>Название магазина</label>
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Электроника Фараз" />
+        </div>
+
+        <div className="field">
+          <label>Город</label>
+          <select value={city} onChange={(e) => setCity(e.target.value)}>
+            {cities.map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
+        </div>
+
+        <div className="field">
+          <label>Тариф</label>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+            {PLANS.map((pl) => (
+              <button
+                type="button"
+                key={pl.id}
+                className={`chip-f ${plan === pl.id ? 'on' : ''}`}
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, borderRadius: 14, padding: '10px 12px' }}
+                onClick={() => setPlan(pl.id)}
+              >
+                <span>{pl.name}</span>
+                <b style={{ fontSize: 12 }}>{pl.price ? `${pl.price} с.` : 'бесплатно'}</b>
+              </button>
+            ))}
+          </div>
+          <small style={{ color: '#64748b', fontSize: 11.5, marginTop: 6, display: 'block' }}>
+            Пробный — 14 дней бесплатно. Платный тариф включится после подтверждения оплаты,
+            а до этого магазин уже работает.
+          </small>
+        </div>
+
+        {msg && (
+          <div className="note-box" style={msg.type === 'ok' ? { background: '#ecfdf5', borderColor: '#a7f3d0', color: '#065f46' } : { background: '#fef2f2', borderColor: '#fecaca', color: '#991b1b' }}>
+            {msg.text}
+          </div>
+        )}
+
+        <div className="login-actions">
+          <button className="btn-primary" type="submit" disabled={busy}>
+            {busy ? 'Создаю магазин…' : 'Создать магазин'}
+          </button>
+          <button className="btn-alt" type="button" onClick={p.onLogout}>Выйти</button>
+        </div>
       </form>
     </div>
   )

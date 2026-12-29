@@ -6,7 +6,7 @@
 
 import { supabase, rpc, rpcResult, select, invokeFunction, isOnline, PASSWORD_RECOVERY_LINK, AUTH_LINK_ERROR } from './lib/supabase'
 import { authErrorMessage, displayLogin, loginToEmail, normalizeLogin, normalizePhone } from './lib/login'
-import { fromDateDMY, mapRows, toCategory, toDateTimeHuman, toOrder, toPlan, toProduct, toPromo, toStore, toZone } from './lib/mappers'
+import { fromDateDMY, mapRows, toCategory, toDateDMY, toDateTimeHuman, toOrder, toPlan, toProduct, toPromo, toStore, toZone } from './lib/mappers'
 import type { Category, DemoOrder, Promo, Product, Store, Zone } from './data'
 
 export type { Category, DemoOrder, Promo, Product, Store, Zone }
@@ -268,9 +268,15 @@ export async function getMyProfile(): Promise<{ email: string; login: string; ro
 
 // ============ Продавец: товары ============
 
-export async function saveProduct(prod: Product, isNew: boolean): Promise<Product> {
+export interface SaveProductResult {
+  ok: boolean
+  product: Product
+  error?: string
+}
+
+export async function saveProduct(prod: Product, isNew: boolean): Promise<SaveProductResult> {
   if (LIVE && supabase) {
-    const r = await rpc<Product>('upsert_product', {
+    const { data, error } = await rpcResult<Product>('upsert_product', {
       p_id: isNew ? 0 : prod.id,
       p_store_id: prod.storeId,
       p_name: prod.name, p_brand: prod.brand, p_sku: prod.sku, p_category: prod.category,
@@ -280,9 +286,11 @@ export async function saveProduct(prod: Product, isNew: boolean): Promise<Produc
       p_description: prod.description, p_specs: prod.specs, p_active: prod.active,
       p_is_new: prod.is_new,
     })
-    if (r) return r
+    if (error) return { ok: false, product: prod, error: storeErrorMessage(error) }
+    if (!data) return { ok: false, product: prod, error: 'Сервер не вернул товар — попробуй ещё раз.' }
+    return { ok: true, product: data }
   }
-  return prod
+  return { ok: true, product: prod }
 }
 
 export async function deleteProduct(id: number): Promise<void> {
@@ -325,14 +333,6 @@ export async function deleteZone(id: number): Promise<void> {
   if (LIVE && supabase) await rpc('admin_delete_zone', { p_id: id })
 }
 
-export async function saveStoreSettings(store: Store, name: string, phone: string): Promise<void> {
-  if (LIVE && supabase) await rpc('admin_update_store', {
-    p_id: store.id, p_name: name, p_type: store.type, p_city: store.city, p_address: store.address, p_phone: phone,
-    p_owner: store.owner, p_emoji: store.emoji, p_color: store.color, p_commission: store.commission,
-    p_plan_code: store.plan, p_access: store.access, p_paid_until: store.paidUntil, p_platform_income: store.platformIncome, p_sales_month: store.salesMonth,
-  })
-}
-
 // ============================================================
 // Продавец: филиалы, склад, фото товаров
 // ============================================================
@@ -364,6 +364,122 @@ export async function loadMyChain(): Promise<Store[]> {
   return load<Store[]>('stores', SEED_STORES)
 }
 
+// ============ Магазин продавца: создание и настройки ============
+
+/** Понятный текст ошибки магазина (RPC отдаёт коды, а не предложения). */
+const STORE_ERROR_TEXT: Record<string, string> = {
+  no_store: 'У аккаунта нет магазина — сначала создай магазин, потом филиал.',
+  branch_failed: 'Филиал не создался. Проверь логин (он должен быть свободен) и попробуй ещё раз.',
+  parent_store_required: 'Выбери магазин, к которому цепляем филиал.',
+  store_name_required: 'Напиши название магазина — покупатель увидит его в каталоге.',
+  store_name_too_short: 'Название магазина — минимум 2 символа.',
+  not_authenticated: 'Сессия истекла. Войди заново.',
+  profile_not_found: 'Профиль не найден. Войди заново.',
+  store_not_found: 'Магазин не найден. Обнови страницу.',
+  not_allowed: 'Нет прав на изменение этого магазина.',
+  network_error: 'Нет связи с сервером. Проверь интернет.',
+}
+
+export function storeErrorMessage(code: string | undefined | null): string {
+  const value = String(code ?? '').trim()
+  if (!value) return 'Не получилось. Попробуй ещё раз.'
+  return STORE_ERROR_TEXT[value.toLowerCase()] || authErrorMessage(value)
+}
+
+/** Название и тариф, выбранные при регистрации, — чтобы магазин появился сам. */
+const PENDING_STORE_KEY = 'bozortj.pending_store'
+
+export interface PendingStore {
+  name: string
+  city: string
+  plan: string
+}
+
+export function rememberPendingStore(input: PendingStore) {
+  try {
+    localStorage.setItem(PENDING_STORE_KEY, JSON.stringify(input))
+  } catch { /* приватный режим — не страшно */ }
+}
+
+export function readPendingStore(): PendingStore | null {
+  try {
+    const raw = localStorage.getItem(PENDING_STORE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<PendingStore>
+    if (!parsed || !parsed.name) return null
+    return { name: String(parsed.name), city: String(parsed.city || 'Душанбе'), plan: String(parsed.plan || 'trial') }
+  } catch {
+    return null
+  }
+}
+
+export function clearPendingStore() {
+  try {
+    localStorage.removeItem(PENDING_STORE_KEY)
+  } catch { /* ничего */ }
+}
+
+export interface MyStoreResult {
+  ok: boolean
+  error?: string
+  storeId?: number
+  created?: boolean
+  planCode?: string
+  access?: string
+  paidUntil?: string
+}
+
+/**
+ * Гарантирует, что у вошедшего продавца есть магазин.
+ * Если магазина нет — создаёт его с названием, которое продавец ввёл при
+ * регистрации, и с выбранным тарифом (пробный — 14 дней).
+ */
+export async function ensureMyStore(name: string, city: string, plan = 'trial'): Promise<MyStoreResult> {
+  if (LIVE && supabase) {
+    const { data, error } = await rpcResult<Record<string, unknown>>('seller_ensure_store', {
+      p_name: name,
+      p_city: city,
+      p_plan_code: plan,
+    })
+    if (error) return { ok: false, error: storeErrorMessage(error) }
+    if (!data || data.ok !== true) return { ok: false, error: storeErrorMessage(String(data?.error || '')) }
+    return {
+      ok: true,
+      storeId: Number(data.store_id) || undefined,
+      created: Boolean(data.created),
+      planCode: String(data.plan_code || plan),
+      access: String(data.access_status || ''),
+      paidUntil: data.paid_until ? toDateDMY(data.paid_until) : '',
+    }
+  }
+  // демо-режим: магазин уже есть в localStorage
+  const demo = load<Store[]>('stores', SEED_STORES)
+  return { ok: true, storeId: demo[0]?.id || 1, created: false, planCode: plan }
+}
+
+/** Сохранить настройки магазина: название, телефон, адрес, время работы. */
+export async function saveStoreSettings(
+  storeId: number,
+  input: { name: string; phone: string; address: string; hours: string },
+): Promise<MyStoreResult> {
+  if (LIVE && supabase) {
+    const { data, error } = await rpcResult<Record<string, unknown>>('seller_update_store', {
+      p_store_id: storeId,
+      p_name: input.name,
+      p_phone: input.phone,
+      p_address: input.address,
+      p_hours: input.hours,
+    })
+    if (error) return { ok: false, error: storeErrorMessage(error) }
+    if (!data || data.ok !== true) return { ok: false, error: storeErrorMessage(String(data?.error || '')) }
+    return { ok: true, storeId: Number(data.store_id) || storeId }
+  }
+  const all = load<Store[]>('stores', SEED_STORES)
+  const next = all.map((s) => (s.id === storeId ? { ...s, name: input.name, phone: input.phone, address: input.address, workHours: input.hours } : s))
+  save('stores', next)
+  return { ok: true, storeId }
+}
+
 /** Филиалы головного магазина (без самого головного). */
 export async function loadBranchesOf(storeId: number): Promise<Store[]> {
   const chain = await loadMyChain()
@@ -377,7 +493,7 @@ export async function loadBranchesOf(storeId: number): Promise<Store[]> {
 export async function createBranch(input: BranchInput): Promise<{ ok: boolean; error?: string; storeId?: number; login?: string }> {
   const parsed = normalizeLogin(input.login)
   if (!parsed.valid) return { ok: false, error: authErrorMessage(parsed.error || 'invalid_login') }
-  if (input.name.trim().length < 2) return { ok: false, error: authErrorMessage('store_name_required') }
+  if (input.name.trim().length < 2) return { ok: false, error: storeErrorMessage('store_name_required') }
   if (input.password.length < 6) return { ok: false, error: authErrorMessage('password_too_short') }
 
   if (!(LIVE && supabase)) {
@@ -409,7 +525,7 @@ export async function createBranch(input: BranchInput): Promise<{ ok: boolean; e
     failure = error
   }
   if (failure && !data) return { ok: false, error: await functionErrorCode(failure) }
-  if (!data || data.ok !== true) return { ok: false, error: authErrorMessage(data?.error || 'branch_failed') }
+  if (!data || data.ok !== true) return { ok: false, error: storeErrorMessage(data?.error || 'branch_failed') }
   return { ok: true, storeId: data.store_id, login: data.login || parsed.handle }
 }
 
@@ -829,9 +945,33 @@ export async function changeMyPassword(password: string): Promise<{ ok: boolean;
 
 // ============ Продавец: регистрация ============
 
-export async function registerSeller(login: string, password: string, fullName: string, phone: string, storeName: string, city: string): Promise<LoginResult> {
+export async function registerSeller(
+  login: string,
+  password: string,
+  fullName: string,
+  phone: string,
+  storeName: string,
+  city: string,
+  plan = 'trial',
+): Promise<LoginResult> {
+  // Название и тариф запоминаем сразу: если магазин не успел создаться на сервере,
+  // он появится сам при первом входе — с тем же названием, что ввёл продавец.
+  rememberPendingStore({ name: storeName, city, plan })
   if (LIVE) {
-    return registerAccount({ login, password, fullName, phone, role: 'seller', storeName, city })
+    const result = await registerAccount({ login, password, fullName, phone, role: 'seller', storeName, city })
+    if (!result.ok) return result
+    // Страховка: аккаунт создан, а магазина нет (или нужно выбрать тариф) — создаём сами.
+    if (result.storeId == null) {
+      const ensured = await ensureMyStore(storeName, city, plan)
+      if (ensured.ok) {
+        clearPendingStore()
+        return { ...result, storeId: ensured.storeId ?? null }
+      }
+    } else {
+      const ensured = await ensureMyStore(storeName, city, plan)
+      if (ensured.ok) clearPendingStore()
+    }
+    return result
   }
   // демо: храним продавца + магазин
   save('seller', { email: login, login, fullName, phone, storeName, city, role: 'seller' })
