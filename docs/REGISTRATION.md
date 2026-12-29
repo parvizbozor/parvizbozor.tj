@@ -128,7 +128,7 @@ BozorTJ сделан по этой же схеме, но проще: ролей 
 |---|---|---|
 | `register-user` | ACTIVE, v1 | `false` (регистрация без входа) |
 | `admin-users` | ACTIVE, v1 | `true` (только по токену) |
-| `verify-payment-receipt` | ACTIVE, v2 | `false` |
+| `verify-payment-receipt` | ACTIVE, v3 (исправлена регулярка `:?+`, из-за которой модуль не загружался) | `false` |
 
 Проверка живости: открыть
 `https://frqsaojckmhfwfxgaxfr.supabase.co/functions/v1/register-user` — должно
@@ -229,17 +229,12 @@ supabase functions deploy verify-payment-receipt --no-verify-jwt
 
 ## 7. Что осталось (не входило в задачу, но важно)
 
-1. **Переопубликовать `verify-payment-receipt`.** Развёрнутая версия (v2)
-   содержит невалидное регулярное выражение `:?+` — модуль не загружается,
-   функция отвечает ошибкой. В репозитории это уже исправлено
-   (`supabase/functions/verify-payment-receipt/index.ts`), нужно развернуть
-   заново: `supabase functions deploy verify-payment-receipt --no-verify-jwt`.
-2. `admin_toggle_category`, `admin_upsert_promo`, `admin_upsert_zone`,
+1. `admin_toggle_category`, `admin_upsert_promo`, `admin_upsert_zone`,
    `admin_delete_zone` — `SECURITY DEFINER` без проверки роли: товары и заказы
    закрыты, а эти ещё нет. Закрыть по образцу `can_manage_store`/`is_super_admin`.
-3. Пароль Парвиза лежал в открытом виде в `004_login_auth.sql`
+2. Пароль Парвиза лежал в открытом виде в `004_login_auth.sql`
    (`crypt('vCZjq5TUamn@PUZ@msJU', …)`) — сменить и убрать из файла.
-4. Аккаунты `test_seller_xyz` / `anon_seller_test` и магазины 17/18 — тестовые,
+3. Аккаунты `test_seller_xyz` / `anon_seller_test` и магазины 17/18 — тестовые,
    перед запуском удалить.
 
 ## 8. Отличия от SmartMaktab (осознанные)
