@@ -93,61 +93,78 @@ jobs:
           ls "$SDK/build-tools" || true
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
 
+      # Достаём ключ из секрета, сверяем сертификат и определяем рабочие
+      # параметры подписи (тип хранилища, alias, пароль ключа). Если в секрете
+      # опечатка в пароле или alias — сборка не «упадёт непонятно», а честно
+      # скажет, что не так, ещё до Gradle.
       - name: Prepare release keystore from secret
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          BOZOR_STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          BOZOR_KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          BOZOR_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
           set -euo pipefail
-          test -n "$ANDROID_KEYSTORE_BASE64" || { echo "Missing ANDROID_KEYSTORE_BASE64 secret"; exit 1; }
+          test -n "$ANDROID_KEYSTORE_BASE64" || { echo "::error title=Секреты::Нет ANDROID_KEYSTORE_BASE64"; exit 1; }
           mkdir -p "$RUNNER_TEMP/keys"
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/keys/release.jks"
-          chmod 600 "$RUNNER_TEMP/keys/release.jks"
-          cert_sha=$(python3 scripts/cert-sha256.py "$RUNNER_TEMP/keys/release.jks")
+          KS="$RUNNER_TEMP/keys/release.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KS"
+          chmod 600 "$KS"
+
+          cert_sha=$(python3 scripts/cert-sha256.py "$KS")
           echo "cert=$cert_sha"
-          if [ -z "$cert_sha" ] || [ "${#cert_sha}" -ne 64 ]; then echo "Cannot read certificate SHA256"; exit 1; fi
+          if [ -z "$cert_sha" ] || [ "${#cert_sha}" -ne 64 ]; then echo "::error title=Ключ::Не читается сертификат"; exit 1; fi
           if [ "$cert_sha" != "$(printf '%s' "$ANDROID_CERT_SHA256" | tr -d ':' | tr 'A-F' 'a-f')" ]; then
-            echo "Certificate SHA256 does not match ANDROID_CERT_SHA256 variable"
+            echo "::error title=Ключ::SHA-256 сертификата не совпал с ANDROID_CERT_SHA256"; exit 1
+          fi
+
+          # Тип хранилища — по сигнатуре файла (JKS: FEEDFEED, PKCS12: 30...).
+          magic=$(od -An -tx1 -N4 "$KS" | tr -d ' \n')
+          case "$magic" in
+            feedfeed) STORETYPE=JKS ;;
+            30*) STORETYPE=PKCS12 ;;
+            *) STORETYPE=JKS ;;
+          esac
+          echo "тип хранилища: $STORETYPE"
+
+          STOREPASS=$(printf '%s' "${BOZOR_STORE_PASS:-}" | tr -d '\r\n')
+          KEYPASS=$(printf '%s' "${BOZOR_KEY_PASS:-}" | tr -d '\r\n')
+          test -n "$STOREPASS" || { echo "::error title=Секреты::Нет ANDROID_KEYSTORE_PASSWORD"; exit 1; }
+
+          # Алиасы с приватным ключом — берём из самого хранилища.
+          ALIASES=$(keytool -list -keystore "$KS" -storepass "$STOREPASS" 2>/dev/null \
+            | awk -F, '/PrivateKeyEntry/ {gsub(/^ +| +$/,"",$1); print $1}')
+          echo "алиасы с ключом: ${ALIASES//$'\n'/, }"
+          test -n "$ALIASES" || { echo "::error title=Секреты::Пароль хранилища не подходит (или ключа нет)"; exit 1; }
+
+          ALIAS="${BOZOR_KEY_ALIAS:-}"
+          if ! printf '%s\n' "$ALIASES" | grep -qx "$ALIAS"; then
+            ALIAS=$(printf '%s\n' "$ALIASES" | head -1)
+            echo "alias из секрета не найден — используем существующий: $ALIAS"
+          fi
+
+          # Пароль ключа: пробуем секрет, затем пароль хранилища.
+          KEY_OK=""
+          for cand in "$KEYPASS" "$STOREPASS"; do
+            [ -n "$cand" ] || continue
+            if keytool -certreq -alias "$ALIAS" -keystore "$KS" -storepass "$STOREPASS" -keypass "$cand" -file /dev/null >/dev/null 2>&1; then KEY_OK="$cand"; break; fi
+          done
+          if [ -z "$KEY_OK" ]; then
+            echo "::error title=Секреты::Пароль ключа не подходит ни из ANDROID_KEY_PASSWORD, ни из ANDROID_KEYSTORE_PASSWORD"
             exit 1
           fi
-          echo "ANDROID_CERT_SHA256=$cert_sha" >> "$GITHUB_ENV"
 
-      # ВРЕМЕННО: понять, какой пароль подходит к ключу (значения не печатаем).
-      - name: Проверка ключа
-        continue-on-error: true
-        env:
-          KS: ${{ runner.temp }}/keys/release.jks
-          STOREPASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEYPASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-        run: |
-          set -uo pipefail
-          mkdir -p /tmp/diag
           {
-            echo "=== записи в keystore:"
-            keytool -list -keystore "$KS" -storepass "$STOREPASS" 2>&1 | tail -6
-            echo "=== alias из секрета: '$ALIAS'"
-            if [ -z "$ALIAS" ]; then echo "alias ПУСТОЙ"; fi
-            if keytool -certreq -alias "$ALIAS" -keystore "$KS" -storepass "$STOREPASS" -keypass "$KEYPASS" -file /tmp/k1.pem >/tmp/diag/k1.err 2>&1; then
-              echo "пароль ключа из секрета: ПОДХОДИТ"
-            else
-              echo "пароль ключа из секрета: НЕ ПОДХОДИТ"
-              head -3 /tmp/diag/k1.err
-            fi
-            if keytool -certreq -alias "$ALIAS" -keystore "$KS" -storepass "$STOREPASS" -keypass "$STOREPASS" -file /tmp/k2.pem >/dev/null 2>&1; then
-              echo "пароль хранилища как пароль ключа: ПОДХОДИТ"
-            else
-              echo "пароль хранилища как пароль ключа: НЕ ПОДХОДИТ"
-            fi
-            if [ "$STOREPASS" = "$KEYPASS" ]; then echo "секреты store/key совпадают"; else echo "секреты store/key РАЗНЫЕ"; fi
-            if keytool -exportcert -alias "$ALIAS" -keystore "$KS" -storepass "$STOREPASS" 2>/dev/null | sha256sum | awk '{print "SHA-256 сертификата alias: "$1}'; fi
-          } 2>&1 | tee /tmp/diag/keycheck.txt
+            echo "BOZOR_ANDROID_STORE_FILE=$KS"
+            echo "BOZOR_ANDROID_STORE_TYPE=$STORETYPE"
+            echo "ANDROID_KEYSTORE_PASSWORD=$STOREPASS"
+            echo "ANDROID_KEY_ALIAS=$ALIAS"
+            echo "ANDROID_KEY_PASSWORD=$KEY_OK"
+          } >> "$GITHUB_ENV"
+          echo "подпись готова: alias=$ALIAS, тип=$STORETYPE, сертификат=$cert_sha"
 
       - name: Build signed package
         env:
-          BOZOR_ANDROID_STORE_FILE: ${{ runner.temp }}/keys/release.jks
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
         run: |
@@ -160,23 +177,19 @@ jobs:
             gradle --no-daemon :app:bundleRelease 2>&1 | tee gradle-aab.log
           fi
 
-      # ВРЕМЕННО: вынести хвост лога сборки в issue — логи Actions недоступны
-      # из песочницы, где готовится эта сборка. Шаг удаляется после отладки.
-      - name: Диагностика сборки
+      # Ошибку Gradle выносим в аннотацию — она видна прямо в списке проверок.
+      - name: Ошибка сборки в аннотации
         if: failure()
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -uo pipefail
-          mkdir -p /tmp/diag
-          cat /tmp/diag/keycheck.txt >> /tmp/diag/tail.txt 2>/dev/null
+          log=""
           for f in native/android/gradle-apk.log native/android/gradle-aab.log; do
-            [ -f "$f" ] && tail -c 45000 "$f" >> /tmp/diag/tail.txt
+            [ -f "$f" ] && log="$f" && break
           done
-          [ -f /tmp/diag/tail.txt ] || echo "логов gradle нет" > /tmp/diag/tail.txt
-          head -c 60000 /tmp/diag/tail.txt > /tmp/diag/part.txt
-          gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/comments" \
-            -f body="$(cat /tmp/diag/part.txt)" > /dev/null && echo "лог выложен комментарием к коммиту"
+          [ -n "$log" ] || exit 0
+          msg=$(sed -n '/What went wrong/,/^\* Try:/p' "$log" | head -14 | tr '\n' ' ' | cut -c1-800)
+          [ -n "$msg" ] || msg=$(tail -14 "$log" | tr '\n' ' ' | cut -c1-800)
+          echo "::error title=Gradle::$msg"
 
       - name: Verify signature
         run: |

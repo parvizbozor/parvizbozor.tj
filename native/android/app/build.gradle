@@ -41,8 +41,11 @@ android {
             storeFile file(env.BOZOR_ANDROID_STORE_FILE)
             storePassword env.ANDROID_KEYSTORE_PASSWORD
             keyAlias env.ANDROID_KEY_ALIAS
-            keyPassword env.ANDROID_KEY_PASSWORD
-            storeType 'JKS'
+            // Если пароль ключа не задан отдельно — берём пароль хранилища
+            // (так бывает у JKS, где пароли совпадают).
+            keyPassword(env.ANDROID_KEY_PASSWORD ?: env.ANDROID_KEYSTORE_PASSWORD)
+            // На CI тип определяется по сигнатуре файла (JKS или PKCS12).
+            storeType(env.BOZOR_ANDROID_STORE_TYPE ?: 'JKS')
         }
     }
     buildTypes {
