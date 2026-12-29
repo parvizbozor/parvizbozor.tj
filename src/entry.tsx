@@ -2,9 +2,13 @@
 //
 // Приложение в Google Play — одно. При первом запуске этот экран спрашивает:
 // «покупатель или продавец». Выбор запоминается (bozortj.role) и дальше
-// приложение сразу открывает нужную часть, а поменять решение можно здесь же
-// или в настройках.
-import { useState } from 'react'
+// программа открывается сразу, без вопросов: экран выбора показывается только
+// при первом запуске или когда человек сам нажал «Сменить программу».
+//
+// Панель Парвиза обычному человеку не показываем: она открывается по прямой
+// ссылке parviz.html, по адресу index.html?admin=1 или пятью быстрыми нажатиями
+// по логотипу BozorTJ.
+import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import './sea-theme.css'
@@ -12,6 +16,7 @@ import './program.css'
 import { Icon } from './icons'
 import { initTheme } from './lib/theme'
 import { clearRole, goToRole, roleTitle, saveRole, storedRole, type AppRole } from './lib/role'
+import { clearCache } from './lib/cache'
 import DesktopDownload from './components/desktop-download'
 
 initTheme()
@@ -31,10 +36,39 @@ const CHOICES: { role: AppRole; ic: string; title: string; text: string }[] = [
   },
 ]
 
+/** Сколько ждём перед автозапуском, чтобы успеть нажать «Сменить программу». */
+const AUTO_OPEN_DELAY = 1200
+
+function query(name: string): string {
+  try {
+    return new URLSearchParams(window.location.search).get(name) || ''
+  } catch {
+    return ''
+  }
+}
+
 function Entry() {
   const saved = storedRole()
+  // ?change=1 — заставляем показать выбор программы.
+  const forceChange = Boolean(query('change') || query('choose'))
+  // ?admin=1 или #admin — показываем кнопку панели Парвиза.
+  const [adminVisible, setAdminVisible] = useState(
+    () => Boolean(query('admin')) || window.location.hash.toLowerCase() === '#admin',
+  )
   const [choice, setChoice] = useState<AppRole | null>(saved)
-  const [changing, setChanging] = useState(false)
+  const [changing, setChanging] = useState(forceChange)
+  const [autoOpening, setAutoOpening] = useState(Boolean(saved) && !forceChange)
+  const taps = useRef<number[]>([])
+
+  // Один раз выбрал — и дальше программа открывается сама.
+  useEffect(() => {
+    if (!saved || forceChange || changing) return
+    const timer = setTimeout(() => {
+      setAutoOpening(false)
+      goToRole(saved)
+    }, AUTO_OPEN_DELAY)
+    return () => clearTimeout(timer)
+  }, [saved, forceChange, changing])
 
   function start(role: AppRole) {
     setChoice(role)
@@ -42,21 +76,40 @@ function Entry() {
     goToRole(role)
   }
 
+  function change() {
+    setAutoOpening(false)
+    setChanging(true)
+    clearRole()
+  }
+
+  /** Пять быстрых нажатий по логотипу открывают вход в панель Парвиза. */
+  function tapLogo() {
+    const now = Date.now()
+    taps.current = [...taps.current.filter((t) => now - t < 2500), now]
+    if (taps.current.length >= 5) {
+      taps.current = []
+      setAdminVisible(true)
+    }
+  }
+
   const picked = CHOICES.find((c) => c.role === choice) || null
+  const showPicker = !saved || changing
 
   return (
     <div className="pick-wrap">
       <div className="pick-head">
-        <img src="./bozortj-icon.png" alt="BozorTJ" />
+        <img src="./bozortj-icon.png" alt="BozorTJ" onClick={tapLogo} style={{ cursor: 'pointer' }} />
         <h1>Bozor<b>TJ</b></h1>
         <p>
-          {saved && !changing
-            ? `В прошлый раз вы открывали программу «${roleTitle(saved)}». Продолжить?`
-            : 'Одно приложение — две программы. Кем вы будете?'}
+          {autoOpening && saved
+            ? `Открываем программу «${roleTitle(saved)}»…`
+            : showPicker
+              ? 'Одно приложение — две программы. Кем вы будете?'
+              : `В прошлый раз вы открывали программу «${roleTitle(saved)}». Продолжить?`}
         </p>
       </div>
 
-      {(!saved || changing) && (
+      {showPicker && (
         <div className="pick-grid">
           {CHOICES.map((c) => (
             <button
@@ -76,27 +129,37 @@ function Entry() {
       )}
 
       <div className="pick-actions">
-        {saved && !changing ? (
-          <>
-            <button className="pick-primary" onClick={() => start(saved)}>
-              Продолжить как {roleTitle(saved).toLowerCase()}
-            </button>
-            <button className="pick-ghost" onClick={() => { setChanging(true); clearRole() }}>
-              Сменить программу
-            </button>
-          </>
-        ) : (
+        {showPicker ? (
           <button className="pick-primary" disabled={!picked} onClick={() => picked && start(picked.role)}>
             {picked ? `Открыть: ${roleTitle(picked.role)}` : 'Выберите, кем вы будете'}
           </button>
+        ) : (
+          <button className="pick-primary" onClick={() => saved && start(saved)}>
+            Продолжить как {saved ? roleTitle(saved).toLowerCase() : ''}
+          </button>
         )}
-        <button className="pick-ghost" onClick={() => { window.location.href = './parviz.html' }}>
-          Админка Парвиза
-        </button>
+        {saved && (
+          <button className="pick-ghost" onClick={change}>
+            Сменить программу
+          </button>
+        )}
+        {adminVisible && (
+          <button
+            className="pick-ghost"
+            onClick={() => {
+              clearCache()
+              window.location.href = './parviz.html'
+            }}
+          >
+            👑 Админка Парвиза
+          </button>
+        )}
       </div>
 
       <DesktopDownload compact />
-      <div className="pick-foot">BozorTJ · маркетплейс Таджикистана · выбор можно поменять в настройках</div>
+      <div className="pick-foot">
+        BozorTJ · маркетплейс Таджикистана · выбор запоминается, поменять можно здесь
+      </div>
     </div>
   )
 }

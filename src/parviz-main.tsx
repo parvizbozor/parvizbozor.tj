@@ -5,10 +5,15 @@ import './index.css'
 import './sea-theme.css'
 import './program.css'
 import * as store from './store'
+import { useCacheRefresh } from './lib/use-cache-refresh'
+import { setCacheScope } from './lib/cache'
 import { LIVE } from './store'
 import Parviz, { ParvizLogin, ParvizRecovery } from './parviz'
 import type { Category, DemoOrder, Product, Store } from './store'
 import { initTheme } from './lib/theme'
+
+// Кэш этой программы отдельный: у покупателя, магазина и Парвиза разные данные.
+setCacheScope('admin')
 
 export default function ParvizApp() {
   const [parvizLoggedIn, setParvizLoggedIn] = useState(false)
@@ -42,13 +47,16 @@ export default function ParvizApp() {
   }, [notify])
 
   useEffect(() => {
-    refresh()
+    refresh().catch(() => setLoading(false))
     if (store.LIVE) {
       store.getMyProfile().then((p) => {
         if (p?.role === 'super_admin') setParvizLoggedIn(true)
       })
     }
   }, [refresh])
+
+  // Гибрид: кэш обновился в фоне — тихо перечитываем панель.
+  useCacheRefresh(refresh)
 
   // Проверяем сессию у сервера (whoami) при входе и при возврате на вкладку:
   // если права владельца не подтверждены — показываем кнопку «Войти заново».
