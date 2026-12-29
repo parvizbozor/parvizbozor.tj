@@ -547,6 +547,10 @@ export interface StorePaymentDetails {
   holder: string
   payPhone: string
   note: string
+  /** Принимает оплату при получении. */
+  payCash: boolean
+  /** Принимает онлайн-перевод. */
+  payOnline: boolean
 }
 
 const DEMO_STORE_PAYMENT: Record<number, StorePaymentDetails> = {}
@@ -567,9 +571,87 @@ export async function loadStorePayment(storeId: number): Promise<StorePaymentDet
       holder: String(r.holder ?? ''),
       payPhone: String(r.pay_phone ?? ''),
       note: String(r.note ?? ''),
+      payCash: r.pay_cash !== false,
+      payOnline: r.pay_online !== false,
     }
   }
   return DEMO_STORE_PAYMENT[storeId] || null
+}
+
+/** «Принимаю оплату при получении» и «принимаю онлайн-перевод». */
+export async function saveStorePaymentMethods(
+  storeId: number,
+  cash: boolean,
+  online: boolean,
+): Promise<{ ok: boolean; error?: string }> {
+  if (!(LIVE && supabase)) return { ok: true }
+  const res = await rpcResult<{ ok?: boolean; error?: string }>('seller_save_payment_methods', {
+    p_store_id: storeId,
+    p_cash: cash,
+    p_online: online,
+  })
+  if (res.data?.ok) {
+    bustCache('stores', 'chain')
+    return { ok: true }
+  }
+  if (res.data?.error === 'forbidden') return { ok: false, error: FORBIDDEN_HINT }
+
+  // Запасной путь, если функция ещё не видна API: пишем в свою строку магазина.
+  const { error } = await supabase
+    .from('stores')
+    .update({ pay_cash: cash, pay_online: online })
+    .eq('id', storeId)
+  if (!error) {
+    bustCache('stores', 'chain')
+    return { ok: true }
+  }
+  if (/row-level|permission|policy/i.test(error.message || '')) return { ok: false, error: FORBIDDEN_HINT }
+  return { ok: false, error: `Не удалось сохранить способы оплаты: ${error.message || 'проверьте интернет'}` }
+}
+
+/** Продавец принял заказ. */
+export async function sellerAcceptOrder(orderId: number): Promise<{ ok: boolean; error?: string }> {
+  if (!(LIVE && supabase)) return { ok: true }
+  return orderAction('seller_accept_order', { p_order_id: orderId })
+}
+
+/** Заказ ушёл в доставку: через сколько минут прибудет. */
+export async function sellerStartDelivery(orderId: number, minutes: number): Promise<{ ok: boolean; error?: string }> {
+  if (!(LIVE && supabase)) return { ok: true }
+  return orderAction('seller_start_delivery', { p_order_id: orderId, p_minutes: minutes })
+}
+
+/** Продавец отменил заказ — он удаляется из базы. */
+export async function sellerCancelOrder(orderId: number): Promise<{ ok: boolean; error?: string }> {
+  if (!(LIVE && supabase)) return { ok: true }
+  return orderAction('seller_cancel_order', { p_order_id: orderId })
+}
+
+/** Покупатель: «заказ получен» или «отменить заказ» (пока продавец не принял). */
+export async function buyerOrderAction(
+  orderId: number,
+  action: 'received' | 'cancel',
+  email = '',
+): Promise<{ ok: boolean; error?: string }> {
+  if (!(LIVE && supabase)) return { ok: true }
+  return orderAction('buyer_order_action', { p_order_id: orderId, p_action: action, p_email: email })
+}
+
+async function orderAction(name: string, params: Record<string, unknown>): Promise<{ ok: boolean; error?: string }> {
+  const res = await rpcResult<{ ok?: boolean; error?: string }>(name, params)
+  if (res.data?.ok) {
+    bustCache('orders:')
+    return { ok: true }
+  }
+  const code = res.data?.error || res.error || ''
+  const hints: Record<string, string> = {
+    forbidden: FORBIDDEN_HINT,
+    order_not_found: 'Заказ не найден — возможно, его уже удалили.',
+    already_accepted: 'Продавец уже принял заказ — отменить его больше нельзя, позвоните в магазин.',
+    order_cancelled: 'Заказ уже отменён.',
+    not_your_order: 'Это заказ другого покупателя.',
+  }
+  return { ok: false, error: hints[code] || 'Не получилось. Проверьте интернет и попробуйте ещё раз.' }
 }
 
 export async function saveStorePaymentDetails(input: {
@@ -584,11 +666,11 @@ export async function saveStorePaymentDetails(input: {
     DEMO_STORE_PAYMENT[input.storeId] = {
       storeId: input.storeId, name: 'Магазин', city: '', address: '', phone: '',
       bank: input.bank || '', card: input.card || '', holder: input.holder || '',
-      payPhone: input.phone || '', note: input.note || '',
+      payPhone: input.phone || '', note: input.note || '', payCash: true, payOnline: true,
     }
     return { ok: true }
   }
-  const r = await rpc<{ ok?: boolean; error?: string }>('seller_save_payment_details', {
+  const res = await rpcResult<{ ok?: boolean; error?: string }>('seller_save_payment_details', {
     p_store_id: input.storeId,
     p_bank: input.bank || '',
     p_card: input.card || '',
@@ -596,14 +678,35 @@ export async function saveStorePaymentDetails(input: {
     p_phone: input.phone || '',
     p_note: input.note || '',
   })
-  if (r?.ok) {
+  if (res.data?.ok) {
     bustCache('stores', 'chain')
     return { ok: true }
   }
-  if (r?.error === 'empty_requisites') return { ok: false, error: 'Укажите номер карты или номер кошелька — иначе покупателю некуда платить.' }
-  if (r?.error === 'forbidden') return { ok: false, error: FORBIDDEN_HINT }
-  if (r?.error === 'no_store') return { ok: false, error: 'Сначала создайте магазин — реквизиты привязаны к нему.' }
-  return { ok: false, error: 'Не удалось сохранить реквизиты. Попробуйте ещё раз.' }
+  if (res.data?.error === 'empty_requisites') return { ok: false, error: 'Укажите номер карты или номер кошелька — иначе покупателю некуда платить.' }
+  if (res.data?.error === 'forbidden') return { ok: false, error: FORBIDDEN_HINT }
+  if (res.data?.error === 'no_store') return { ok: false, error: 'Сначала создайте магазин — реквизиты привязаны к нему.' }
+
+  // Запасной путь: пишем в свою строку stores напрямую (если RPC ещё не виден API).
+  if (!(input.card || '').trim() && !(input.phone || '').trim()) {
+    return { ok: false, error: 'Укажите номер карты или номер кошелька — иначе покупателю некуда платить.' }
+  }
+  const { error } = await supabase
+    .from('stores')
+    .update({
+      pay_bank: (input.bank || '').trim(),
+      pay_card: (input.card || '').trim(),
+      pay_holder: (input.holder || '').trim(),
+      pay_phone: (input.phone || '').trim(),
+      pay_note: (input.note || '').trim(),
+    })
+    .eq('id', input.storeId)
+  if (!error) {
+    bustCache('stores', 'chain')
+    return { ok: true }
+  }
+  const msg = error.message || res.error || ''
+  if (/forbidden|row-level|permission|policy/i.test(msg)) return { ok: false, error: FORBIDDEN_HINT }
+  return { ok: false, error: `Не удалось сохранить реквизиты: ${msg || 'проверьте интернет'}` }
 }
 
 /** Филиалы головного магазина (без самого головного). */
@@ -1536,7 +1639,7 @@ export async function loadPaymentCards(): Promise<PaymentCard[]> {
 
 export async function adminSavePaymentCard(card: Partial<PaymentCard> & { title: string }): Promise<{ ok: boolean; error?: string; id?: number }> {
   if (!(LIVE && supabase)) return { ok: true }
-  const r = await adminRpc<{ ok?: boolean; error?: string; id?: number }>('admin_save_payment_card', {
+  const payload = {
     p_id: card.id ?? null,
     p_title: card.title,
     p_bank: card.bank || '',
@@ -1546,11 +1649,34 @@ export async function adminSavePaymentCard(card: Partial<PaymentCard> & { title:
     p_note: card.note || '',
     p_active: card.active ?? true,
     p_sort: card.sort ?? 0,
-  })
-  if (r?.ok) return { ok: true, id: r.id }
-  if (r?.error === 'empty_requisites') return { ok: false, error: 'Нужен номер карты или телефон кошелька.' }
-  if (r?.error === 'forbidden') return { ok: false, error: FORBIDDEN_HINT }
-  return { ok: false, error: 'Не удалось сохранить реквизиты.' }
+  }
+  const res = await rpcResult<{ ok?: boolean; error?: string; id?: number }>('admin_save_payment_card', payload)
+  if (res.data?.ok) return { ok: true, id: res.data.id }
+  if (res.data?.error === 'empty_requisites') return { ok: false, error: 'Нужен номер карты или телефон кошелька.' }
+  if (res.data?.error === 'forbidden') return { ok: false, error: FORBIDDEN_HINT }
+
+  // Запасной путь: если RPC недоступен (обновился кэш схемы), пишем в таблицу напрямую.
+  const digits = String(card.cardNumber || '').replace(/[^0-9*]/g, '')
+  const phone = String(card.phone || '').replace(/[^0-9+]/g, '')
+  if (!digits && !phone) return { ok: false, error: 'Нужен номер карты или телефон кошелька.' }
+  const row = {
+    title: (card.title || card.bank || 'Реквизиты').trim(),
+    bank: (card.bank || '').trim(),
+    card_number: digits,
+    holder: (card.holder || '').trim(),
+    phone,
+    note: (card.note || '').trim(),
+    active: card.active ?? true,
+    sort: card.sort ?? 0,
+  }
+  const table = supabase.from('payment_cards')
+  const write = card.id
+    ? await table.update(row).eq('id', card.id).select('id').single()
+    : await table.insert(row).select('id').single()
+  if (!write.error) return { ok: true, id: (write.data as { id?: number } | null)?.id }
+  const message = write.error.message || res.error || ''
+  if (/forbidden|row-level|permission|policy/i.test(message)) return { ok: false, error: FORBIDDEN_HINT }
+  return { ok: false, error: `Не удалось сохранить реквизиты: ${message || 'ошибка сети'}` }
 }
 
 export async function adminDeletePaymentCard(id: number): Promise<{ ok: boolean; error?: string }> {

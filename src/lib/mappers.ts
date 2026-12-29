@@ -262,6 +262,11 @@ export function toOrder(row: Row): DemoOrder {
     comment: row.comment ? String(row.comment) : undefined,
     email: row.buyer_email ? String(row.buyer_email) : (row.email ? String(row.email) : undefined),
     deliveryInfo: (row.delivery_info ?? row.deliveryInfo ?? undefined) as Record<string, unknown> | undefined,
+    acceptedAt: row.accepted_at ? String(row.accepted_at) : undefined,
+    deliveredAt: row.delivered_at ? String(row.delivered_at) : undefined,
+    etaAt: row.eta_at ? String(row.eta_at) : undefined,
+    etaMinutes: row.eta_minutes != null ? num(row.eta_minutes) : undefined,
+    cancelledAt: row.cancelled_at ? String(row.cancelled_at) : undefined,
   }
 }
 

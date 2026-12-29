@@ -214,6 +214,26 @@ export default function SellerApp() {
     await store.updateOrderStatus(id, (patch.status as any) ?? '', patch.paymentStatus, patch.deliveryInfo)
     await refresh()
   }
+  async function acceptOrder(id: number) {
+    const r = await store.sellerAcceptOrder(id)
+    if (r.ok) await refresh()
+    return r
+  }
+  async function startDelivery(id: number, minutes: number) {
+    const r = await store.sellerStartDelivery(id, minutes)
+    if (r.ok) await refresh()
+    return r
+  }
+  async function deleteOrder(id: number) {
+    const r = await store.sellerCancelOrder(id)
+    if (r.ok) await refresh()
+    return r
+  }
+  async function savePaymentMethods(storeId: number, cash: boolean, online: boolean) {
+    const r = await store.saveStorePaymentMethods(storeId, cash, online)
+    if (r.ok) await refresh()
+    return r
+  }
   async function addPromo(x: Omit<Promo, 'id' | 'used'>) { await store.addPromo(x); await refresh() }
   async function togglePromo(id: number) { await store.togglePromo(id); await refresh() }
   async function deletePromo(id: number) { await store.deletePromo(id); await refresh() }
@@ -318,6 +338,10 @@ export default function SellerApp() {
           onToggleProduct={toggleProduct}
           onStockDelta={stockDelta}
           onUpdateOrder={updateOrder}
+          onAcceptOrder={acceptOrder}
+          onStartDelivery={startDelivery}
+          onDeleteOrder={deleteOrder}
+          onSavePaymentMethods={savePaymentMethods}
           onAddPromo={addPromo}
           onTogglePromo={togglePromo}
           onDeletePromo={deletePromo}

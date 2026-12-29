@@ -24,7 +24,7 @@ export const ACCESS_LABELS: Record<Store['access'], string> = {
   blocked: 'Заблокирован',
 }
 
-type AdminPage = 'dash' | 'products' | 'stock' | 'branches' | 'categories' | 'orders' | 'promos' | 'delivery' | 'plan' | 'settings'
+type AdminPage = 'dash' | 'products' | 'stock' | 'branches' | 'categories' | 'orders' | 'promos' | 'delivery' | 'payments' | 'plan' | 'settings'
 
 interface AdminProps {
   shopName: string
@@ -46,6 +46,12 @@ interface AdminProps {
   onToggleProduct: (id: number) => void
   onStockDelta: (id: number, delta: number) => void
   onUpdateOrder: (id: number, patch: Partial<DemoOrder>) => void
+  /** Продавец принял заказ. */
+  onAcceptOrder: (id: number) => Promise<{ ok: boolean; error?: string }>
+  /** Заказ в доставке: через сколько минут прибудет. */
+  onStartDelivery: (id: number, minutes: number) => Promise<{ ok: boolean; error?: string }>
+  /** Отменить заказ навсегда (удаляется из базы). */
+  onDeleteOrder: (id: number) => Promise<{ ok: boolean; error?: string }>
   onAddPromo: (p: Omit<Promo, 'id' | 'used'>) => void
   onTogglePromo: (id: number) => void
   onDeletePromo: (id: number) => void
@@ -55,6 +61,8 @@ interface AdminProps {
   onSaveSettings: (name: string, phone: string, address: string, hours: string) => Promise<{ ok: boolean; error?: string } | void> | void
   /** Куда покупатель переводит деньги: карта/кошелёк магазина. */
   onSavePayment: (storeId: number, data: { bank: string; card: string; holder: string; phone: string; note: string }) => Promise<{ ok: boolean; error?: string }>
+  /** Способы оплаты: при получении / онлайн-перевод. */
+  onSavePaymentMethods: (storeId: number, cash: boolean, online: boolean) => Promise<{ ok: boolean; error?: string }>
   // ---- филиалы и склад (этап 3) ----
   headId: number
   stock: Record<number, Record<number, number>>
@@ -77,6 +85,7 @@ const PAGE_TITLES: Record<AdminPage, { title: string; sub: string }> = {
   categories: { title: 'Категории', sub: 'Свои категории магазина и общие категории BozorTJ — их видите только вы' },
   delivery: { title: 'Доставка', sub: 'Города Таджикистана, стоимость и бесплатная доставка от суммы' },
   plan: { title: 'Мой тариф', sub: 'Текущий тариф, сколько дней осталось и как продлить' },
+  payments: { title: 'Оплата и реквизиты', sub: 'Как покупатель платит за заказ: способы оплаты и ваша карта' },
   settings: { title: 'Настройки магазина', sub: 'Название, телефон и контакты — видно в магазине' },
 }
 
@@ -126,6 +135,7 @@ export default function Admin(props: AdminProps) {
     { key: 'orders', icon: '🛒', label: 'Заказы', badge: newCount },
     { key: 'promos', icon: '🎁', label: 'Акции и промокоды' },
     { key: 'delivery', icon: '🚚', label: 'Доставка' },
+    { key: 'payments', icon: '💳', label: 'Оплата' },
     { key: 'plan', icon: '💳', label: 'Мой тариф' },
     { key: 'settings', icon: '⚙️', label: 'Настройки' },
   ]
@@ -356,13 +366,22 @@ export default function Admin(props: AdminProps) {
           <DeliveryPage zones={zones} notify={props.notify} onUpdate={props.onUpdateZone} onAdd={props.onAddZone} onDelete={props.onDeleteZone} />
         )}
 
+        {page === 'payments' && selectedStore && (
+          <PaymentsPage
+            key={`pay-${selectedStore.id}`}
+            store={selectedStore}
+            notify={props.notify}
+            onSavePayment={props.onSavePayment}
+            onSaveMethods={props.onSavePaymentMethods}
+          />
+        )}
+
         {page === 'settings' && selectedStore && (
           <SettingsPage
             key={selectedStore.id}
             store={selectedStore}
             notify={props.notify}
             onSave={(name, phone, address, hours) => props.onSaveSettings(name, phone, address, hours)}
-            onSavePayment={props.onSavePayment}
           />
         )}
       </main>
@@ -392,6 +411,9 @@ export default function Admin(props: AdminProps) {
           notify={props.notify}
           onClose={() => setSelectedOrderId(null)}
           onUpdate={(patch) => props.onUpdateOrder(selectedOrder.id, patch)}
+          onAccept={props.onAcceptOrder}
+          onDeliver={props.onStartDelivery}
+          onDelete={props.onDeleteOrder}
         />
       )}
     </div>
@@ -623,7 +645,7 @@ function ProductFormModal(p: {
 
         <div className="form-grid">
           <div className="field full">
-            <label>Название товара *</label>
+            <label>Название товара</label>
             <input placeholder="Кроссовки, куртка, смартфон, кофе…" value={d.name} onChange={(e) => set({ name: e.target.value })} />
           </div>
           <div className="field">
@@ -637,7 +659,7 @@ function ProductFormModal(p: {
             </select>
           </div>
           <div className="field">
-            <label>Цена, сомони *</label>
+            <label>Цена, сомони</label>
             <input type="number" min={0} placeholder="4200" value={d.price || ''} onChange={(e) => set({ price: Number(e.target.value) })} />
           </div>
           <div className="field">
@@ -650,7 +672,7 @@ function ProductFormModal(p: {
             <div className="hint">Пусто — программа сама присвоит артикул при сохранении.</div>
           </div>
           <div className="field full">
-            <label>Склад: сколько штук в каждом филиале *</label>
+            <label>Склад: сколько штук в каждом филиале</label>
             <div className="branch-stock-grid">
               {p.chain.map((b) => (
                 <label key={b.id} className="bs-cell">
@@ -767,9 +789,19 @@ function OrdersPage(p: { orders: DemoOrder[]; stores: Store[]; query: string; on
   )
 }
 
-function OrderDetailModal(p: { order: DemoOrder; branchName?: string; notify: (m: string) => void; onClose: () => void; onUpdate: (patch: Partial<DemoOrder>) => void }) {
+function OrderDetailModal(p: {
+  order: DemoOrder
+  branchName?: string
+  notify: (m: string) => void
+  onClose: () => void
+  onUpdate: (patch: Partial<DemoOrder>) => void
+  onAccept: (id: number) => Promise<{ ok: boolean; error?: string }>
+  onDeliver: (id: number, minutes: number) => Promise<{ ok: boolean; error?: string }>
+  onDelete: (id: number) => Promise<{ ok: boolean; error?: string }>
+}) {
   const o = p.order
-  const curIdx = STATUS_FLOW.indexOf(o.status)
+  const [minutes, setMinutes] = useState(60)
+  const [busy, setBusy] = useState(false)
   return (
     <div className="modal-bg" onClick={p.onClose}>
       <div className="modal sm" onClick={(e) => e.stopPropagation()}>
@@ -812,19 +844,76 @@ function OrderDetailModal(p: { order: DemoOrder; branchName?: string; notify: (m
           <div className="sum-row total"><span>Итого</span><span>{fmt(o.total)} с.</span></div>
         </div>
 
-        <h3 style={{ fontSize: 15, margin: '18px 0 4px' }}>Статус заказа</h3>
-        <div className="status-flow-btns">
-          {STATUS_FLOW.map((s, i) => (
-            <button
-              key={s}
-              className={`sf-btn ${o.status === s ? 'cur' : i === curIdx + 1 ? 'next' : ''}`}
-              onClick={() => { p.onUpdate({ status: s }); p.notify(`✅ Заказ №${o.number}: статус «${STATUS_LABELS[s]}» — покупатель получит уведомление`) }}
-            >
-              {s === o.status ? '● ' : i === curIdx + 1 ? '→ ' : ''}{STATUS_LABELS[s]}
-            </button>
-          ))}
-          <button className="sf-btn" style={{ color: '#991b1b', borderColor: '#fecaca' }} onClick={() => { p.onUpdate({ status: 'cancelled' }); p.notify(`❌ Заказ №${o.number} отменён`) }}>Отменить заказ</button>
+        <h3 style={{ fontSize: 15, margin: '18px 0 4px' }}>Что делаем с заказом</h3>
+        <div className="order-time">
+          <span>📅 Оформлен: <b>{o.date}</b></span>
+          {o.acceptedAt && <span>✅ Принят: <b>{whenLabel(o.acceptedAt)}</b></span>}
+          {o.etaAt && <span>🚚 Прибудет: <b>{whenLabel(o.etaAt)}</b> ({o.etaMinutes} мин)</span>}
+          {o.deliveredAt && <span>🏁 Получен: <b>{whenLabel(o.deliveredAt)}</b></span>}
         </div>
+
+        <div className="status-flow-btns">
+          <button
+            className={`sf-btn ${o.status === 'accepted' ? 'cur' : ''}`}
+            disabled={busy || o.status === 'delivered' || o.status === 'cancelled'}
+            onClick={async () => {
+              setBusy(true)
+              const r = await p.onAccept(o.id)
+              setBusy(false)
+              p.notify(r.ok ? `✅ Заказ №${o.number} принят — покупатель увидел статус` : `⚠️ ${r.error || 'Не удалось принять заказ'}`)
+            }}
+          >
+            {o.status === 'accepted' ? '● ' : '→ '}Принять заказ
+          </button>
+
+          <div className="eta-picker">
+            <span className="eta-label">Прибудет через</span>
+            {[15, 30, 60, 120, 180].map((m) => (
+              <button key={m} className={`eta-chip ${minutes === m ? 'on' : ''}`} onClick={() => setMinutes(m)}>
+                {m < 60 ? `${m} мин` : `${m / 60} ч`}
+              </button>
+            ))}
+            <input
+              type="number"
+              min={5}
+              max={1440}
+              value={minutes}
+              onChange={(e) => setMinutes(Math.max(5, Math.min(1440, Number(e.target.value) || 60)))}
+              className="eta-input"
+              aria-label="Своё время в минутах"
+            />
+          </div>
+          <button
+            className={`sf-btn ${o.status === 'delivering' ? 'cur' : 'next'}`}
+            disabled={busy || o.status === 'delivered' || o.status === 'cancelled'}
+            onClick={async () => {
+              setBusy(true)
+              const r = await p.onDeliver(o.id, minutes)
+              setBusy(false)
+              p.notify(r.ok ? `🚚 Заказ №${o.number} в доставке — прибудет через ${minutes} мин` : `⚠️ ${r.error || 'Не удалось отправить в доставку'}`)
+            }}
+          >
+            🚚 В доставке
+          </button>
+          <button
+            className="sf-btn"
+            style={{ color: '#991b1b', borderColor: '#fecaca' }}
+            disabled={busy}
+            onClick={async () => {
+              if (!window.confirm(`Отменить и удалить заказ №${o.number}? Он исчезнет и у покупателя, и из базы.`)) return
+              setBusy(true)
+              const r = await p.onDelete(o.id)
+              setBusy(false)
+              if (r.ok) { p.notify(`🗑 Заказ №${o.number} отменён и удалён`); p.onClose() }
+              else p.notify(`⚠️ ${r.error || 'Не удалось отменить заказ'}`)
+            }}
+          >
+            Отменить и удалить
+          </button>
+        </div>
+        <p className="hint" style={{ marginTop: 8 }}>
+          Покупатель видит эти статусы у себя и может отменить заказ, пока вы его не приняли.
+        </p>
 
         <div className="modal-actions">
           {o.paymentStatus === 'paid' ? (
@@ -841,6 +930,202 @@ function OrderDetailModal(p: { order: DemoOrder; branchName?: string; notify: (m
         </div>
       </div>
     </div>
+  )
+}
+
+/** «2026-12-29T14:05:00Z» → «29.12, 14:05». */
+function whenLabel(iso: string): string {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  const two = (n: number) => String(n).padStart(2, '0')
+  return `${two(d.getDate())}.${two(d.getMonth() + 1)}, ${two(d.getHours())}:${two(d.getMinutes())}`
+}
+
+/* ---------------- Оплата: способы оплаты и реквизиты ---------------- */
+
+function PaymentsPage(p: {
+  store: Store
+  notify: (m: string) => void
+  onSavePayment: (storeId: number, data: { bank: string; card: string; holder: string; phone: string; note: string }) => Promise<{ ok: boolean; error?: string }>
+  onSaveMethods: (storeId: number, cash: boolean, online: boolean) => Promise<{ ok: boolean; error?: string }>
+}) {
+  const [cash, setCash] = useState(true)
+  const [online, setOnline] = useState(true)
+  const [methodsBusy, setMethodsBusy] = useState(false)
+  const [methodsMsg, setMethodsMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
+
+  const [pay, setPay] = useState({ bank: '', card: '', holder: '', phone: '', note: '' })
+  const [payBusy, setPayBusy] = useState(false)
+  const [payMsg, setPayMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
+  const [loaded, setLoaded] = useState(false)
+
+  const apply = (r: store.StorePaymentDetails | null) => {
+    setCash(r?.payCash !== false)
+    setOnline(r?.payOnline !== false)
+    setPay({
+      bank: r?.bank || '', card: r?.card || '', holder: r?.holder || '',
+      phone: r?.payPhone || '', note: r?.note || '',
+    })
+  }
+
+  useEffect(() => {
+    let alive = true
+    setLoaded(false)
+    store.loadStorePayment(p.store.id).then((r) => { if (alive) { apply(r); setLoaded(true) } })
+    return () => { alive = false }
+  }, [p.store.id])
+
+  async function saveMethods(nextCash: boolean, nextOnline: boolean) {
+    setCash(nextCash)
+    setOnline(nextOnline)
+    setMethodsMsg(null)
+    if (!nextCash && !nextOnline) {
+      setMethodsMsg({ type: 'err', text: 'Оставьте хотя бы один способ оплаты — иначе покупатель не сможет оформить заказ.' })
+      return
+    }
+    setMethodsBusy(true)
+    const r = await p.onSaveMethods(p.store.id, nextCash, nextOnline)
+    setMethodsBusy(false)
+    if (!r.ok) {
+      setMethodsMsg({ type: 'err', text: r.error || 'Не удалось сохранить способы оплаты.' })
+      return
+    }
+    setMethodsMsg({ type: 'ok', text: 'Сохранено — покупатель увидит эти способы оплаты при оформлении заказа.' })
+    p.notify('💳 Способы оплаты сохранены')
+  }
+
+  async function savePayment() {
+    setPayMsg(null)
+    if (!pay.card.trim() && !pay.phone.trim()) {
+      setPayMsg({ type: 'err', text: 'Укажите номер карты или номер кошелька — иначе покупателю некуда платить.' })
+      return
+    }
+    setPayBusy(true)
+    const r = await p.onSavePayment(p.store.id, {
+      bank: pay.bank.trim(), card: pay.card.trim(), holder: pay.holder.trim(),
+      phone: pay.phone.trim(), note: pay.note.trim(),
+    })
+    setPayBusy(false)
+    if (!r.ok) {
+      setPayMsg({ type: 'err', text: r.error || 'Не удалось сохранить реквизиты.' })
+      return
+    }
+    setPayMsg({ type: 'ok', text: 'Сохранено — покупатель увидит эти реквизиты при оплате заказа.' })
+    p.notify('💳 Реквизиты для покупателей сохранены')
+    store.loadStorePayment(p.store.id).then((fresh) => { if (fresh) apply(fresh) })
+  }
+
+  return (
+    <>
+      <div className="panel" style={{ maxWidth: 760 }}>
+        <h3>🧾 Способы оплаты</h3>
+        <div className="panel-sub">
+          Покупатель увидит при оформлении заказа только те способы, которые вы включили.
+        </div>
+
+        <div className="pay-toggle-row">
+          <div className="pt-main">
+            <b>💵 Оплата при получении</b>
+            <small>Курьер привозит товар, покупатель платит наличными или переводом при встрече.</small>
+          </div>
+          <button
+            type="button"
+            className={`toggle ${cash ? 'on' : ''}`}
+            disabled={methodsBusy}
+            aria-label="Оплата при получении"
+            onClick={() => saveMethods(!cash, online)}
+          />
+        </div>
+
+        <div className="pay-toggle-row">
+          <div className="pt-main">
+            <b>💳 Онлайн-перевод на карту</b>
+            <small>Покупатель переводит деньги на карту магазина и присылает чек до отправки заказа.</small>
+          </div>
+          <button
+            type="button"
+            className={`toggle ${online ? 'on' : ''}`}
+            disabled={methodsBusy}
+            aria-label="Онлайн-перевод"
+            onClick={() => saveMethods(cash, !online)}
+          />
+        </div>
+
+        {methodsMsg && (
+          <div
+            className="note-box"
+            style={methodsMsg.type === 'ok'
+              ? { background: '#ecfdf5', borderColor: '#a7f3d0', color: '#065f46' }
+              : { background: '#fef2f2', borderColor: '#fecaca', color: '#991b1b' }}
+          >
+            {methodsMsg.type === 'ok' ? '✅ ' : '⚠️ '}{methodsMsg.text}
+          </div>
+        )}
+        {online && !pay.card && !pay.phone && loaded && (
+          <div className="note-box warn">⚠️ Онлайн-перевод включён, но реквизиты ниже не заполнены — покупатель не увидит, куда платить.</div>
+        )}
+      </div>
+
+      <div className="panel" style={{ maxWidth: 760 }}>
+        <h3>💳 Реквизиты для покупателей</h3>
+        <div className="panel-sub">
+          Эти данные покупатель видит при оплате заказа переводом: номер карты или кошелька,
+          имя владельца. Без них покупателю некуда платить.
+        </div>
+
+        <div className="flags-row" style={{ border: 'none', padding: 0, flexWrap: 'wrap', gap: 6 }}>
+          {['Душанбе Сити', 'Амонатбанк', 'Эсхата', 'Алиф Банк', 'Ориёнбанк', 'Корти Милли', 'Алиф Моби'].map((bank) => (
+            <button
+              key={bank}
+              type="button"
+              className={`chip-f ${pay.bank === bank ? 'on' : ''}`}
+              onClick={() => setPay({ ...pay, bank })}
+            >
+              {bank}
+            </button>
+          ))}
+        </div>
+
+        <div className="form-grid">
+          <div className="field">
+            <label>Банк</label>
+            <input value={pay.bank} onChange={(e) => setPay({ ...pay, bank: e.target.value })} placeholder="Душанбе Сити" />
+          </div>
+          <div className="field">
+            <label>Номер карты</label>
+            <input value={pay.card} onChange={(e) => setPay({ ...pay, card: e.target.value })} placeholder="5100 2240 4123 4567" inputMode="numeric" />
+          </div>
+          <div className="field">
+            <label>Имя владельца</label>
+            <input value={pay.holder} onChange={(e) => setPay({ ...pay, holder: e.target.value })} placeholder="САИДШОП" />
+          </div>
+          <div className="field">
+            <label>Телефон кошелька</label>
+            <input value={pay.phone} onChange={(e) => setPay({ ...pay, phone: e.target.value })} placeholder="+992 90 000 00 00" inputMode="tel" />
+          </div>
+        </div>
+        <div className="field">
+          <label>Примечание для покупателя</label>
+          <input value={pay.note} onChange={(e) => setPay({ ...pay, note: e.target.value })} placeholder="Перевод по номеру карты, комиссия банка за счёт отправителя" />
+        </div>
+
+        {!loaded && <div className="hint">Загружаю текущие реквизиты…</div>}
+        {payMsg && (
+          <div
+            className="note-box"
+            style={payMsg.type === 'ok'
+              ? { background: '#ecfdf5', borderColor: '#a7f3d0', color: '#065f46' }
+              : { background: '#fef2f2', borderColor: '#fecaca', color: '#991b1b' }}
+          >
+            {payMsg.type === 'ok' ? '✅ ' : '⚠️ '}{payMsg.text}
+          </div>
+        )}
+        <button className="btn-primary" style={{ flex: 'none', padding: '13px 30px', marginTop: 6 }} disabled={payBusy} onClick={savePayment}>
+          {payBusy ? 'Сохраняю…' : 'Сохранить реквизиты'}
+        </button>
+      </div>
+
+    </>
   )
 }
 
@@ -951,7 +1236,6 @@ function SettingsPage(p: {
   store: Store
   notify: (m: string) => void
   onSave: (name: string, phone: string, address: string, hours: string) => Promise<{ ok: boolean; error?: string } | void> | void
-  onSavePayment: (storeId: number, data: { bank: string; card: string; holder: string; phone: string; note: string }) => Promise<{ ok: boolean; error?: string }>
 }) {
   const [name, setName] = useState(p.store.name)
   const [phone, setPhone] = useState(p.store.phone)
@@ -959,53 +1243,6 @@ function SettingsPage(p: {
   const [hours, setHours] = useState(p.store.workHours || 'Пн–Сб 09:00–20:00')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
-
-  // Реквизиты для покупателя: карта или кошелёк магазина.
-  const [pay, setPay] = useState({ bank: '', card: '', holder: '', phone: '', note: '' })
-  const [payBusy, setPayBusy] = useState(false)
-  const [payMsg, setPayMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
-  const [payLoaded, setPayLoaded] = useState(false)
-
-  useEffect(() => {
-    let alive = true
-    setPayLoaded(false)
-    store.loadStorePayment(p.store.id).then((r) => {
-      if (!alive) return
-      setPay({
-        bank: r?.bank || '',
-        card: r?.card || '',
-        holder: r?.holder || '',
-        phone: r?.payPhone || '',
-        note: r?.note || '',
-      })
-      setPayLoaded(true)
-    })
-    return () => { alive = false }
-  }, [p.store.id])
-
-  async function savePayment() {
-    setPayMsg(null)
-    if (!pay.card.trim() && !pay.phone.trim()) {
-      setPayMsg({ type: 'err', text: 'Укажите номер карты или номер кошелька — иначе покупателю некуда платить.' })
-      return
-    }
-    setPayBusy(true)
-    const r = await p.onSavePayment(p.store.id, {
-      bank: pay.bank.trim(), card: pay.card.trim(), holder: pay.holder.trim(),
-      phone: pay.phone.trim(), note: pay.note.trim(),
-    })
-    setPayBusy(false)
-    if (!r.ok) {
-      setPayMsg({ type: 'err', text: r.error || 'Не удалось сохранить реквизиты.' })
-      return
-    }
-    setPayMsg({ type: 'ok', text: 'Сохранено — покупатель увидит эти реквизиты при оплате заказа.' })
-    p.notify('💳 Реквизиты для покупателей сохранены')
-    store.loadStorePayment(p.store.id).then((fresh) => {
-      if (!fresh) return
-      setPay({ bank: fresh.bank, card: fresh.card, holder: fresh.holder, phone: fresh.payPhone, note: fresh.note })
-    })
-  }
 
   // Сменили магазин в шапке — подставляем его данные.
   useEffect(() => {
@@ -1085,66 +1322,6 @@ function SettingsPage(p: {
 
         <button className="btn-primary" style={{ flex: 'none', padding: '13px 30px', marginTop: 6 }} disabled={busy} onClick={save}>
           {busy ? 'Сохраняю…' : 'Сохранить настройки'}
-        </button>
-      </div>
-
-      {/* Куда покупатель переводит деньги за заказ. */}
-      <div className="panel" style={{ maxWidth: 760 }}>
-        <h3>💳 Реквизиты для покупателей</h3>
-        <div className="panel-sub">
-          Эти данные покупатель видит при оплате заказа переводом: номер карты или кошелька,
-          имя владельца. Без них покупателю некуда платить.
-        </div>
-
-        <div className="flags-row" style={{ border: 'none', padding: 0, flexWrap: 'wrap', gap: 6 }}>
-          {['Душанбе Сити', 'Амонатбанк', 'Эсхата', 'Алиф Банк', 'Ориёнбанк', 'Корти Милли', 'Алиф Моби'].map((bank) => (
-            <button
-              key={bank}
-              type="button"
-              className={`chip-f ${pay.bank === bank ? 'on' : ''}`}
-              onClick={() => setPay({ ...pay, bank })}
-            >
-              {bank}
-            </button>
-          ))}
-        </div>
-
-        <div className="form-grid">
-          <div className="field">
-            <label>Банк</label>
-            <input value={pay.bank} onChange={(e) => setPay({ ...pay, bank: e.target.value })} placeholder="Душанбе Сити" />
-          </div>
-          <div className="field">
-            <label>Номер карты</label>
-            <input value={pay.card} onChange={(e) => setPay({ ...pay, card: e.target.value })} placeholder="5100 2240 4123 4567" inputMode="numeric" />
-          </div>
-          <div className="field">
-            <label>Имя владельца</label>
-            <input value={pay.holder} onChange={(e) => setPay({ ...pay, holder: e.target.value })} placeholder="САИДШОП" />
-          </div>
-          <div className="field">
-            <label>Телефон кошелька</label>
-            <input value={pay.phone} onChange={(e) => setPay({ ...pay, phone: e.target.value })} placeholder="+992 90 000 00 00" inputMode="tel" />
-          </div>
-        </div>
-        <div className="field">
-          <label>Примечание для покупателя</label>
-          <input value={pay.note} onChange={(e) => setPay({ ...pay, note: e.target.value })} placeholder="Перевод по номеру карты, комиссия банка за счёт отправителя" />
-        </div>
-
-        {!payLoaded && <div className="hint">Загружаю текущие реквизиты…</div>}
-        {payMsg && (
-          <div
-            className="note-box"
-            style={payMsg.type === 'ok'
-              ? { background: '#ecfdf5', borderColor: '#a7f3d0', color: '#065f46' }
-              : { background: '#fef2f2', borderColor: '#fecaca', color: '#991b1b' }}
-          >
-            {payMsg.type === 'ok' ? '✅ ' : '⚠️ '}{payMsg.text}
-          </div>
-        )}
-        <button className="btn-primary" style={{ flex: 'none', padding: '13px 30px', marginTop: 6 }} disabled={payBusy} onClick={savePayment}>
-          {payBusy ? 'Сохраняю…' : 'Сохранить реквизиты'}
         </button>
       </div>
 
@@ -1351,16 +1528,16 @@ function BranchesPage(p: {
             </div>
 
             <div className="field">
-              <label>Название филиала *</label>
+              <label>Название филиала</label>
               <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Филиал на Рудаки" />
             </div>
             <div className="form-grid">
               <div className="field">
-                <label>Логин филиала *</label>
+                <label>Логин филиала</label>
                 <input value={form.login} onChange={(e) => setForm({ ...form, login: e.target.value })} placeholder="filial.rudaki" autoCapitalize="none" />
               </div>
               <div className="field">
-                <label>Пароль *</label>
+                <label>Пароль</label>
                 <input value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="минимум 6 символов" />
               </div>
             </div>
@@ -2069,7 +2246,7 @@ function SellerCategoriesPage(p: {
             </div>
             <div className="form-grid">
               <div className="field">
-                <label>Название *</label>
+                <label>Название</label>
                 <input
                   value={draft.name}
                   onChange={(e) => {
@@ -2134,7 +2311,7 @@ function SellerCategoriesPage(p: {
             </div>
             <div className="form-grid">
               <div className="field">
-                <label>Название *</label>
+                <label>Название</label>
                 <input
                   autoFocus
                   value={sub.name}

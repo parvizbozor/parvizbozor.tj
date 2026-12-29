@@ -1469,7 +1469,7 @@ function CatalogPage(p: {
 
             <div className="form-grid">
               <div className="field">
-                <label>Название *</label>
+                <label>Название</label>
                 <input
                   value={draft.name}
                   onChange={(e) => {
