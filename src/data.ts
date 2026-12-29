@@ -52,6 +52,16 @@ export interface DemoOrder {
   paymentCode?: string
   status: StatusKey
   date: string
+  /** Когда продавец принял заказ. */
+  acceptedAt?: string
+  /** Когда покупатель подтвердил получение. */
+  deliveredAt?: string
+  /** Когда заказ прибудет (после «В доставке»). */
+  etaAt?: string
+  /** Через сколько минут прибудет — то, что указал продавец. */
+  etaMinutes?: number
+  /** Когда заказ отменён. */
+  cancelledAt?: string
   comment?: string
   email?: string
   deliveryInfo?: Record<string, unknown>

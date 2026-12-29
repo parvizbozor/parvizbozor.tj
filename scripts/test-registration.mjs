@@ -999,7 +999,7 @@ console.log('\n12. Этап 3 — программа продавца: фили�
   check('панель: раздел «Филиалы»', /function BranchesPage/.test(adminTs) && /label: 'Филиалы'/.test(adminTs))
   check('панель: раздел «Склад»', /function StockPage/.test(adminTs) && /label: 'Склад'/.test(adminTs))
   check('панель: раздел «Мой тариф»', /function PlanPage/.test(adminTs) && /label: 'Мой тариф'/.test(adminTs))
-  check('филиал: форма с логином и паролем', /Логин филиала/.test(adminTs) && /Пароль \*/.test(adminTs))
+  check('филиал: форма с логином и паролем', /Логин филиала/.test(adminTs) && /<label>Пароль<\/label>/.test(adminTs))
   check('филиал: адрес из справочника Таджикистана', /<LocationSheet/.test(adminTs) && /title="Адрес филиала"/.test(adminTs))
   check('филиал: показ всех своих филиалов', /p\.chain\.map/.test(adminTs) && /главный/.test(adminTs))
   check('филиал: переключатель «показывать покупателям»', /showBranches: !head\.showBranches/.test(adminTs))
@@ -1258,7 +1258,7 @@ console.log('\n15. Этап 6 — реквизиты, автопроверка �
 
   // 15.3 Слой данных.
   const storeSrc6 = readFileSync(new URL('../src/store.ts', import.meta.url), 'utf8')
-  check('store: реквизиты читаются и сохраняются', /loadPaymentCards/.test(storeSrc6) && /adminSavePaymentCard[\s\S]{0,400}'admin_save_payment_card'/.test(storeSrc6))
+  check('store: реквизиты читаются и сохраняются', /loadPaymentCards/.test(storeSrc6) && /adminSavePaymentCard[\s\S]{0,900}'admin_save_payment_card'/.test(storeSrc6) && /from\('payment_cards'\)/.test(storeSrc6))
   check('store: номер карты показываем группами', /prettyCardNumber/.test(storeSrc6))
   check('store: чек уходит через seller_submit_payment', /submitSellerPayment[\s\S]{0,600}'seller_submit_payment'/.test(storeSrc6))
   check('store: ошибки чека по-человечески', /duplicate_receipt: 'Такой чек уже отправлен/.test(storeSrc6))
@@ -1389,7 +1389,7 @@ console.log('\n17. Покупатель — дизайн 1:1 по макету �
   check('макет: hero-градиент', /\.hero-sea \{[\s\S]{0,300}linear-gradient\(130deg, #0877c9, #12c2c9\)/.test(sea))
 
   // 17.4 Четыре преимущества и карточки товаров.
-  check('макет: четыре преимущества', /className="four-sea"/.test(shopD) && /\.four-sea \{[\s\S]{0,200}grid-template-columns: repeat\(4, 1fr\)/.test(sea))
+  check('макет: четыре объявления внутри баннера', /className="hero-perks"/.test(shopD) && /\.hero-perks \{[\s\S]{0,160}grid-template-columns: repeat\(4, 1fr\)/.test(readFileSync(new URL('../src/index.css', import.meta.url), 'utf8')))
   check('макет: карточка товара — стекло', /\.shop-app \.p-card \{[\s\S]{0,300}rgba\(255,255,255,\.20\)/.test(sea) && /\.shop-app \.p-card \{[\s\S]{0,500}inset 0 1px 1px/.test(sea))
   check('макет: цена и круглая «+» в ряд', /className="price-add-row"/.test(shopD) && /\.price-add-row \{[\s\S]{0,120}display: flex/.test(sea))
   check('макет: круглая кнопка добавления', /className=\{`add-sea \$\{inCart > 0 \? 'in-cart' : ''\}`\}/.test(shopD))
@@ -1862,17 +1862,51 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('категории: у списка больше нет горизонтальной прокрутки', /\.cat-row \{[^}]*overflow: visible/.test(indexCssN) && !/\.cat-row\{scrollbar-width:none/.test(programCssN))
   check('категории покупателя: плитки как «Все товары»', /className="cat-tiles"/.test(shopSrc23) && /\.cat-tiles \{[^}]*grid-template-columns: repeat\(4, 1fr\)/.test(indexCssN))
 
-  check('главная: товар недели и хит продаж', /Товар недели/.test(shopSrc23) && /Хит продаж/.test(shopSrc23) && /className="top-prod best"/.test(shopSrc23))
-  check('главная: блоки «Популярное» и магазины стоят сразу под баннером', shopSrc23.indexOf('className="top-duo"') < shopSrc23.indexOf('className="cat-tiles"') && shopSrc23.indexOf('className="store-strip"') < shopSrc23.indexOf('className="cat-tiles"'))
   check('главная: категории — прозрачные плитки с количеством товаров', /className={`cat-tile-mini/.test(shopSrc23) && /\{countFor\(c\.slug\)\} тов\./.test(shopSrc23) && /\.cat-tile-mini \{[^}]*background: transparent/.test(indexCssN))
   check('главная: лишней плитки «Все товары» нет', !/cat-tile-sm/.test(shopSrc23) && !/<span className="ct-name">Все товары<\/span>\s*<\/button>\s*\{visibleCategories/.test(shopSrc23))
-  check('главная: популярные магазины', /className="store-strip"/.test(shopSrc23) && /Популярные магазины/.test(shopSrc23))
+  check('главная: блоки «Популярное» и «Популярные магазины» убраны', !/className="top-duo"/.test(shopSrc23) && !/className="store-strip"/.test(shopSrc23))
   check('главная: баннер с цифрами и плавным появлением', /\.hero-stats \{/.test(indexCssN) && /@keyframes heroIn/.test(indexCssN))
 
   check('запуск: заставка вместо пустого экрана', /id="boot"/.test(readRel('index.html')) && /hideBoot/.test(bootSrc))
   check('запуск: при автозапуске не мелькает выбор роли', /if \(autoOpening && saved && !changing\)/.test(entrySrc23))
   check('иконки: выход нарисован SVG, без ⏻', !/⏻/.test(adminSrc23) && !/⏻/.test(parvizSrc) && /className="logout-btn"/.test(adminSrc23))
   check('тексты: без технических слов про сервер и Supabase', !/Фото не загрузилось на сервер/.test(adminSrc23) && !/Почта Supabase/.test(authSrc))
+
+  // ============ 24. Оплата, реквизиты и жизненный цикл заказа ============
+  const shopSrc24 = readRel('src/shop.tsx')
+  const adminSrc24 = readRel('src/admin.tsx')
+  const storeSrc24 = readRel('src/store.ts')
+  const sellerMain24 = readRel('src/seller-main.tsx')
+  const migration24 = readRel('supabase/migrations/024_orders_lifecycle_payments.sql')
+
+  check('парвиз: сохранение реквизитов с настоящей ошибкой и запасным путём',
+    /rpcResult<\{ ok\?: boolean; error\?: string; id\?: number \}>\(\'admin_save_payment_card\'/.test(storeSrc24) &&
+    /from\('payment_cards'\)/.test(storeSrc24) && /Не удалось сохранить реквизиты: /.test(storeSrc24))
+  check('продавец: своя страница «Оплата» в меню', /key: 'payments'/.test(adminSrc24) && /function PaymentsPage/.test(adminSrc24))
+  check('продавец: способы оплаты с переключателями', /Оплата при получении/.test(adminSrc24) && /Онлайн-перевод на карту/.test(adminSrc24) && /seller_save_payment_methods|onSaveMethods/.test(adminSrc24))
+  check('база: способы оплаты магазина и функции', /add column if not exists pay_cash/.test(migration24) && /seller_save_payment_methods/.test(migration24))
+  check('база: города доставки по умолчанию', /insert into public.zones/.test(migration24) && /'Данғара'/.test(migration24))
+  check('база: время статусов заказа', /accepted_at/.test(migration24) && /delivered_at/.test(migration24) && /eta_at/.test(migration24))
+  check('база: оплата прошла — заказ принят автоматически', /trg_orders_accept_on_paid/.test(migration24))
+  check('база: продавец отменяет заказ — удаление из базы', /function public.seller_cancel_order/.test(migration24) && /delete from public.orders/.test(migration24))
+  check('база: покупатель отменяет только непринятый заказ', /already_accepted/.test(migration24) && /build_object\('ok', true, 'status', 'cancelled'\)/.test(migration24))
+
+  check('покупатель: способы оплаты только разрешённые магазином', /allowCash &&/.test(shopSrc24) && /allowOnline &&/.test(shopSrc24) && /Магазин временно не принимает заказы/.test(shopSrc24))
+  check('покупатель: города из базы, иначе список по умолчанию', /const cityZones = zones.length \? zones : DEFAULT_ZONES/.test(shopSrc24) && /const DEFAULT_ZONES: Zone\[\]/.test(shopSrc24))
+  check('покупатель: код оплаты на белом фоне и крупно', /className="pay-code"/.test(shopSrc24) && /\.pay-code \.pc-value \{[^}]*background: #f8fafc/.test(readRel('src/index.css')))
+  check('покупатель: кнопка «скопировать» код оплаты', /pc-copy/.test(shopSrc24) && /Скопировать/.test(shopSrc24))
+  check('покупатель: «получено» и отмена заказа', /buyerOrderAction/.test(shopSrc24) && /Заказ получен/.test(shopSrc24) && /Отменить заказ/.test(shopSrc24))
+  check('покупатель: даты и время статусов видны', /когдаText|whenText/.test(shopSrc24) && /Принят:/.test(shopSrc24) && /Прибудет:/.test(shopSrc24))
+
+  check('продавец: принять / в доставке / удалить', /onAcceptOrder/.test(adminSrc24) && /onStartDelivery/.test(adminSrc24) && /onDeleteOrder/.test(adminSrc24))
+  check('продавец: время доставки в минутах', /eta-picker/.test(adminSrc24) && /Прибудет через/.test(adminSrc24))
+  check('продавец: обработчики подключены в панели', /sellerAcceptOrder/.test(sellerMain24) && /sellerStartDelivery/.test(sellerMain24) && /sellerCancelOrder/.test(sellerMain24))
+
+  check('тексты: звёздочек «*» в подписях полей больше нет', !/\*<\/label>/.test(shopSrc24) && !/\*<\/label>/.test(adminSrc24))
+  check('тексты: «Код оплаты (обязательно)» убран', !/Код оплаты \(обязательно\)/.test(shopSrc24) && /<label>Комментарий \(необязательно\)<\/label>/.test(shopSrc24))
+  check('каталог: категории плитками как на главной', (shopSrc24.match(/className="cat-tiles"/g) || []).length >= 2)
+  check('главная: объявления внутри баннера, популярные блоки убраны', /className="hero-perks"/.test(shopSrc24) && !/className="top-duo"/.test(shopSrc24))
+  check('главная: заголовки и «Все товары ›» читаемым цветом', /\.link-more \{[^}]*color: #334155/.test(readRel('src/index.css')))
 
 // ============ Итог ============
 
