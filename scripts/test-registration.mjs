@@ -1297,7 +1297,7 @@ console.log('\n16. Этап 7 — дизайн, переключатель те�
 {
   // 16.1 Иконки дизайна вместо эмодзи в навигации.
   const icons = readFileSync(new URL('../src/icons.tsx', import.meta.url), 'utf8')
-  check('дизайн: набор иконок (SVG) есть', /export function Icon/.test(icons) && /className="ui-ic"/.test(icons))
+  check('дизайн: набор иконок (SVG) есть', /export function Icon/.test(icons) && /'ui-ic'/.test(icons) && /<svg className/.test(icons))
   check('дизайн: иконки покрывают всё меню', ['🏠', '🧱', '🛒', '📦', '📊', '🏬', '🏪', '🎁', '🚚', '💳', '🧾', '⚙️'].every((e) => icons.includes(`'${e}'`)))
   const adminD = readFileSync(new URL('../src/admin.tsx', import.meta.url), 'utf8')
   const parvizD = readFileSync(new URL('../src/parviz.tsx', import.meta.url), 'utf8')
@@ -1405,7 +1405,7 @@ console.log('\n17. Покупатель — дизайн 1:1 по макету �
   check('макет: капсула навигации', /\.shop-app \.bottom-nav \{[\s\S]{0,400}border-radius: 30px/.test(sea) && /overflow: hidden/.test(sea))
   check('макет: ползунок навигации', /<span className="nav-ind"/.test(shopD) && /transition: transform \.55s/.test(sea))
   check('макет: ползунок едет за вкладкой', /translateX\(\$\{\(navScreen === 'home' \? 0 : navScreen === 'catalog' \? 1 : navScreen === 'cart' \? 2 : 3\) \* 100\}%\)/.test(shopD))
-  check('макет: анимация появления экрана', /@keyframes seaIn/.test(sea) && /\.shop-app \.screen-anim \{[\s\S]{0,120}seaIn/.test(sea))
+  check('макет: анимация появления экрана', /@keyframes seaIn/.test(sea) && /\.shop-app \.screen-anim \{[\s\S]{0,140}cubic-bezier/.test(sea))
   check('макет: уважаем «меньше движения» и у покупателя', /prefers-reduced-motion: reduce[\s\S]{0,300}\.shop-app/.test(sea))
 
   // 17.7 Море не сереет: правила макета сильнее базовых правил тем.
@@ -1415,6 +1415,36 @@ console.log('\n17. Покупатель — дизайн 1:1 по макету �
   check('макет: ночью логотип Bozor< TJ > бирюзовый', /:root\[data-theme\] \.shop-app \.logo b \{[^}]*#4fe0ff/.test(sea))
   check('макет: днём шапка — светлая пена', /:root\[data-theme="light"\] \.shop-app \.shop-head \{[\s\S]{0,200}rgba\(255,255,255,\.94\)/.test(sea))
   check('макет: днём город и профиль читаются', /:root\[data-theme="light"\] \.shop-app \.icon-btn \{[\s\S]{0,200}color: #06283a/.test(sea))
+
+  // 17.8 Иконки вместо эмодзи и плавность.
+  const iconsSrc = readFileSync(new URL('../src/icons.tsx', import.meta.url), 'utf8')
+  const locSrc = readFileSync(new URL('../src/components/location-sheet.tsx', import.meta.url), 'utf8')
+  check('иконки: все категории базы нарисованы', ['🛍️', '📱', '👕', '🧺', '💄', '🚴', '🧸', '🚗', '💊', '🍔', '🔧', '📚', '💐'].every((e) => iconsSrc.includes(`'${e}'`)))
+  check('иконки: закрыть, поиск, гео, город', ['✕', '🔍', '📍', '🏙️', '☀️', '🌙', '❤️'].every((e) => iconsSrc.includes(`'${e}'`)))
+  check('иконки: ключ с вариативным селектором и без', /replace\(\/\\uFE0F\/g, ''\)/.test(iconsSrc))
+  check('иконки: чипы категорий рисуются SVG', /<span className="cat-ic"><Icon e=\{c\.icon\} \/><\/span>/.test(shopD))
+  check('иконки: в шапке нет эмодзи-квадратиков', /<Icon e="📍" \/>/.test(shopD) && /<Icon e=\{theme === 'dark' \? '☀️' : '🌙'\} \/>/.test(shopD))
+  check('иконки: закрытие шторки — SVG, а не пустой квадрат', /className="x-btn"[^>]*><Icon e="✕" \/><\/button>/.test(locSrc))
+  check('иконки: поиск и гео в шторке на иконках', /<Icon e="🔍" \/>/.test(locSrc) && /<Icon e="📍" \/> Рядом со мной/.test(locSrc))
+  check('иконки: строки справочника с иконкой города', /<Icon e=\{s\.city \? '🏙️' : '📍'\} \/>/.test(locSrc))
+
+  // 17.9 Шторка адреса: шапка видна, кнопки не сжимаются, есть подсказка из базы.
+  check('шторка: элементы не сжимаются', /\.shop-app \.sheet > \* \{ flex: 0 0 auto/.test(sea) && /\.shop-app \.sheet \.loc-list \{ flex: 1 1 auto/.test(sea))
+  check('шторка: регионы всегда видны', /\.shop-app \.sheet \.loc-regions \{ flex: 0 0 auto/.test(sea))
+  check('шторка: высокий лист, но не выше экрана', /max-height: min\(92dvh, 820px\)/.test(sea))
+  check('шторка: морское стекло в обеих темах', /\.shop-app \.sheet \{[\s\S]{0,400}linear-gradient\(180deg, #0b3153/.test(sea) && /:root\[data-theme="light"\] \.shop-app \.sheet \{/.test(sea))
+  check('шторка: подсказка «похоже, это он»', /className="loc-best"/.test(locSrc) && /\.shop-app \.loc-best \{/.test(sea))
+  check('шторка: подсказка появляется при вводе', /const typed = query\.trim\(\)\.length >= 2/.test(locSrc) && /typed && best && \(/.test(locSrc))
+  check('шторка: объяснение, что город только из справочника', /Улицу впишешь на следующем шаге/.test(locSrc))
+  check('шторка: выбранный город сбрасывает поиск', /function choose\(s: Settlement\) \{[\s\S]{0,160}setQuery\(''\)/.test(locSrc))
+
+  // 17.10 Плавность.
+  check('плавность: плавный скролл', /\.shop-app \.phone-scroll,[\s\S]{0,160}scroll-behavior: smooth/.test(sea))
+  check('плавность: единая кривая у карточек и кнопок', /transition: transform \.26s cubic-bezier\(\.22,\.9,\.24,1\)/.test(sea))
+  check('плавность: мягкое нажатие вместо резкого', /\.shop-app \.loc-row:active,[\s\S]{0,120}transform: scale\(\.99\)/.test(sea))
+  check('плавность: кадр экрана входит мягко', /@keyframes screenSea/.test(sea) && /cubic-bezier\(\.22,\.9,\.24,1\) both/.test(sea))
+  check('плавность: баннер входит с масштабом', /@keyframes heroIn/.test(sea))
+  check('плавность: при «меньше движения» всё стоит', /@media \(prefers-reduced-motion: reduce\)[\s\S]{0,600}\.shop-app \.sheet/.test(sea))
 }
 
 // ============ Итог ============
