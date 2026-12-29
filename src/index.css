@@ -17,24 +17,6 @@ img { user-select: none; }
 ::selection { background: rgba(124,58,237,.25); }
 
 /* ---------- верхняя плашка (стекло) ---------- */
-.proto-bar {
-  position: sticky; top: 0; z-index: 100;
-  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
-  padding: 9px 18px; color: #e2e8f0;
-  background: linear-gradient(90deg, rgba(15,23,42,.92), rgba(30,27,75,.88) 55%, rgba(15,23,42,.92));
-  backdrop-filter: blur(18px) saturate(160%); -webkit-backdrop-filter: blur(18px) saturate(160%);
-  border-bottom: 1px solid rgba(255,255,255,.12);
-  box-shadow: 0 8px 30px rgba(15,23,42,.25);
-}
-.proto-bar .proto-label { font-size: 13.5px; font-weight: 700; }
-.proto-bar .proto-label span { display:block; font-weight:400; font-size:11px; color:#a5b4fc; margin-top:2px; }
-.proto-switch { display: flex; background: rgba(255,255,255,.10); border: 1px solid rgba(255,255,255,.14); border-radius: 999px; padding: 4px; gap: 4px; backdrop-filter: blur(10px); }
-.proto-switch button {
-  border: 0; background: transparent; color: #cbd5e1; padding: 8px 18px; border-radius: 999px;
-  font-size: 14px; font-weight: 700; transition: all .25s;
-}
-.proto-switch button.on { background: var(--grad); color: #fff; box-shadow: 0 4px 16px rgba(124,58,237,.55); }
-
 .toast {
   position: fixed; left: 50%; top: 68px; transform: translateX(-50%); z-index: 300;
   background: rgba(15,23,42,.92); backdrop-filter: blur(14px); color: #fff; padding: 12px 24px; border-radius: 999px; font-size: 14px; font-weight: 700;
@@ -53,9 +35,10 @@ img { user-select: none; }
 .app-topbar-brand { font-weight: 900; font-size: 15px; color: #fff; text-decoration: none; letter-spacing: -.3px; }
 .app-topbar-status { font-size: 11.5px; color: #94a3b8; font-weight: 600; }
 
-/* ================= МАГАЗИН (полный экран) ================= */
+/* ================= МАГАЗИН (полный экран, ширина смартфона) ================= */
 .shop-app {
-  min-height: 100vh; position: relative; overflow: hidden;
+  width: 100%; max-width: 440px; min-height: 100vh; position: relative; overflow: hidden;
+  margin: 0 auto;
   background:
     radial-gradient(560px 380px at 8% 6%, rgba(37,99,235,.28), transparent 65%),
     radial-gradient(620px 420px at 92% 18%, rgba(124,58,237,.26), transparent 65%),
@@ -63,12 +46,8 @@ img { user-select: none; }
     radial-gradient(460px 340px at 18% 88%, rgba(244,63,94,.14), transparent 65%),
     linear-gradient(150deg, #dbeafe, #eef2f7 42%, #ede9fe);
   display: flex; flex-direction: column; align-items: stretch;
+  box-shadow: 0 0 60px rgba(15,23,42,.12);
 }
-.shop-app .shop-head { padding-left: max(13px, calc((100vw - 1100px) / 2)); padding-right: max(13px, calc((100vw - 1100px) / 2)); }
-.shop-app .phone-scroll { padding-left: max(13px, calc((100vw - 1100px) / 2)); padding-right: max(13px, calc((100vw - 1100px) / 2)); }
-.shop-app .bottom-nav { padding-left: max(8px, calc((100vw - 1100px) / 2)); padding-right: max(8px, calc((100vw - 1100px) / 2)); }
-.shop-app .search-box { max-width: 1100px; margin-left: auto; margin-right: auto; }
-.shop-app .promo-banner, .shop-app .cat-row, .shop-app .benefit-row, .shop-app .section-head, .shop-app .product-grid, .shop-app .crow, .shop-app .p-card { max-width: 1100px; margin-left: auto; margin-right: auto; }
 .phone-scroll { flex: 1; overflow-y: auto; overflow-x: hidden; background:
   radial-gradient(300px 200px at 100% 0%, rgba(37,99,235,.10), transparent 70%),
   radial-gradient(260px 200px at 0% 30%, rgba(124,58,237,.08), transparent 70%), #f6f8fc; }

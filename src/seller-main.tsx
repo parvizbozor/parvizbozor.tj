@@ -115,7 +115,7 @@ export default function SellerApp() {
         <div style={{ fontSize: 22, marginBottom: 8 }}>🏪</div>
         Загружаем панель магазина…
         <div style={{ fontSize: 12, marginTop: 6 }}>
-          {LIVE ? ' режим: онлайн (Supabase)' : ' режим: демо (данные в браузере)'}
+          {LIVE ? ' онлайн-режим' : ' данные в браузере'}
         </div>
       </div>
     )
@@ -125,7 +125,7 @@ export default function SellerApp() {
     <>
       <div className="app-topbar">
         <a className="app-topbar-brand" href="./index.html">🏪 BozorTJ · Панель магазина</a>
-        <span className="app-topbar-status">{LIVE ? '✅ онлайн · Supabase' : 'демо · данные в браузере'}</span>
+        <span className="app-topbar-status">{LIVE ? '✅ онлайн' : 'демо'}</span>
       </div>
       {toast && <div className="toast">{toast}</div>}
       {loggedIn ? (
@@ -158,32 +158,105 @@ export default function SellerApp() {
           onSaveSettings={saveSettings}
         />
       ) : (
-        <div className="login-wrap">
-          <form className="login-card" onSubmit={(e) => { e.preventDefault(); const f = e.currentTarget; const el = f.elements as any; loginSeller(el.email.value, el.password.value) }}>
-            <div className="logo" style={{ textAlign: 'center' }}><div style={{ fontSize: 26, fontWeight: 900 }}>🏪 BozorTJ</div><small>Панель магазина · продавец</small></div>
-            <h2>Вход для магазина</h2>
-            <p>Владелец магазина добавляет товары, фото,<br />скидки и принимает заказы своего филиала.</p>
-            <div className="field">
-              <label>Email магазина</label>
-              <input name="email" type="email" required placeholder="magazin@bozortj.tj" />
-            </div>
-            <div className="field">
-              <label>Пароль</label>
-              <input name="password" type="password" required placeholder="••••••" />
-            </div>
-            <button className="btn-primary" style={{ width: '100%', marginTop: 4 }} type="submit">Войти в панель магазина</button>
-            <div className="demo-note">
-              {LIVE
-                ? '🔐 Авторизация через Supabase. Доступ выдаёт Парвиз в «Админ Парвиз».'
-                : '⚠️ Демо-режим: введите любые данные. В live-режиме нужны настоящие логин/пароль.'}
-            </div>
-            <div style={{ textAlign: 'center', marginTop: 14 }}>
-              <a href="./index.html" style={{ fontSize: 12, color: '#94a3b8' }}>← На главную</a>
-            </div>
-          </form>
-        </div>
+        <SellerLogin onLogin={loginSeller} onNotify={notify} />
       )}
     </>
+  )
+}
+
+function SellerLogin({ onLogin, onNotify }: { onLogin: (email: string, password: string) => void; onNotify: (msg: string) => void }) {
+  const [mode, setMode] = useState<'login' | 'register' | 'reset'>('login')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [fullName, setFullName] = useState('')
+  const [phone, setPhone] = useState('')
+  const [storeName, setStoreName] = useState('')
+  const [city, setCity] = useState('Душанбе')
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
+
+  async function submit() {
+    setBusy(true); setMsg(null)
+    try {
+      if (mode === 'login') {
+        if (!email.trim() || !password.trim()) { setMsg({ type: 'err', text: 'Введи email и пароль.' }); setBusy(false); return }
+        onLogin(email.trim(), password)
+      } else if (mode === 'register') {
+        if (!email.trim() || !password.trim() || !fullName.trim() || !phone.trim() || !storeName.trim()) {
+          setMsg({ type: 'err', text: 'Заполни все поля: email, пароль, имя, телефон и название магазина.' }); setBusy(false); return
+        }
+        const r = await store.registerSeller(email.trim(), password, fullName.trim(), phone.trim(), storeName.trim(), city)
+        if (!r.ok) { setMsg({ type: 'err', text: 'Регистрация не прошла. Проверь данные.' }); setBusy(false); return }
+        setMsg({ type: 'ok', text: '✅ Магазин зарегистрирован! Теперь войдите в панель.' })
+        setMode('login')
+        onNotify('✅ Магазин создан — войдите в панель')
+      } else if (mode === 'reset') {
+        if (!email.trim()) { setMsg({ type: 'err', text: 'Введи email.' }); setBusy(false); return }
+        const r = await store.sellerResetPassword(email.trim())
+        if (!r.ok) { setMsg({ type: 'err', text: 'Аккаунта с этим email нет.' }); setBusy(false); return }
+        setMsg({ type: 'ok', text: '✉️ Письмо со сбросом пароля отправлено на почту.' })
+      }
+    } catch {
+      setMsg({ type: 'err', text: 'Ошибка. Проверь связь с интернетом.' })
+    } finally { setBusy(false) }
+  }
+
+  return (
+    <div className="login-wrap">
+      <form className="login-card" onSubmit={(e) => { e.preventDefault(); submit() }}>
+        <div className="logo" style={{ textAlign: 'center' }}><img className="login-icon" src="./bozortj-icon.png" alt="BozorTJ" /><div style={{ fontSize: 26, fontWeight: 900 }}>🏪 BozorTJ</div><small>Панель магазина · продавец</small></div>
+        <h2>{mode === 'register' ? 'Создать магазин' : mode === 'reset' ? 'Сброс пароля' : 'Вход для магазина'}</h2>
+        <p>Владелец магазина добавляет товары, фото,<br />скидки и принимает заказы своего филиала.</p>
+
+        <div className="chips" style={{ marginBottom: 14 }}>
+          <button type="button" className={`chip-f ${mode === 'login' ? 'on' : ''}`} onClick={() => { setMode('login'); setMsg(null) }}>🔑 Войти</button>
+          <button type="button" className={`chip-f ${mode === 'register' ? 'on' : ''}`} onClick={() => { setMode('register'); setMsg(null) }}>✨ Регистрация</button>
+          <button type="button" className={`chip-f ${mode === 'reset' ? 'on' : ''}`} onClick={() => { setMode('reset'); setMsg(null) }}>🔄 Сброс пароля</button>
+        </div>
+
+        {mode === 'register' && (
+          <>
+            <div className="form-grid">
+              <div className="field"><label>Имя и фамилия</label><input value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Фарход Ахмедов" /></div>
+              <div className="field"><label>Телефон</label><input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+992 90 000 00 00" /></div>
+            </div>
+            <div className="form-grid">
+              <div className="field"><label>Название магазина</label><input value={storeName} onChange={(e) => setStoreName(e.target.value)} placeholder="Электроника Фараз" /></div>
+              <div className="field"><label>Город</label>
+                <select value={city} onChange={(e) => setCity(e.target.value)}>
+                  <option>Душанбе</option><option>Худжанд</option><option>Бохтар</option><option>Куляб</option><option>Истаравшан</option><option>Пенджикент</option><option>Хорог</option>
+                </select>
+              </div>
+            </div>
+          </>
+        )}
+
+        <div className="field">
+          <label>Email магазина</label>
+          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="magazin@bozortj.tj" />
+        </div>
+
+        {mode !== 'reset' && (
+          <div className="field">
+            <label>Пароль</label>
+            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••" />
+          </div>
+        )}
+
+        {msg && (
+          <div className="note-box" style={msg.type === 'ok' ? { background: '#ecfdf5', borderColor: '#a7f3d0', color: '#065f46' } : { background: '#fef2f2', borderColor: '#fecaca', color: '#991b1b' }}>
+            {msg.text}
+          </div>
+        )}
+
+        <button className="btn-primary" style={{ width: '100%', marginTop: 4 }} type="submit" disabled={busy}>
+          {busy ? 'Подожди…' : mode === 'register' ? 'Создать магазин' : mode === 'reset' ? 'Отправить письмо' : 'Войти в панель магазина'}
+        </button>
+        <div style={{ textAlign: 'center', marginTop: 14 }}>
+          <a href="./index.html" style={{ fontSize: 12, color: '#94a3b8' }}>← На главную</a>
+        </div>
+      </form>
+    </div>
   )
 }
 

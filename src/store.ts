@@ -245,6 +245,113 @@ export async function saveStoreSettings(store: Store, name: string, phone: strin
   })
 }
 
+// ============ Покупатель: регистрация, вход, сброс пароля ============
+
+export interface BuyerProfile {
+  email: string
+  role: string
+  fullName: string
+  phone: string
+}
+
+export async function registerBuyer(email: string, password: string, fullName: string, phone: string): Promise<{ ok: boolean; error?: string }> {
+  if (LIVE && supabase) {
+    // 1) создаём аккаунт в Supabase Auth (корректный хеш пароля)
+    const { error: signUpError } = await supabase.auth.signUp({
+      email,
+      password,
+      options: { emailConfirm: false, data: { full_name: fullName, phone } } as any,
+    })
+    if (signUpError) return { ok: false, error: signUpError.message }
+    // 2) финализируем профиль (роль покупателя)
+    const r = await rpc<{ ok: boolean }>('set_profile_details', {
+      p_email: email, p_role: 'buyer', p_full_name: fullName, p_phone: phone,
+    })
+    if (!r) return { ok: false, error: 'profile_failed' }
+    return { ok: true }
+  }
+  // демо: храним в localStorage
+  save('buyer', { email, fullName, phone, role: 'buyer' })
+  return { ok: true }
+}
+
+export async function buyerLogin(email: string, password: string): Promise<{ ok: boolean; error?: string }> {
+  if (LIVE && supabase) {
+    const { error } = await supabase.auth.signInWithPassword({ email, password })
+    if (error) return { ok: false, error: error.message }
+    return { ok: true }
+  }
+  const b = load<BuyerProfile | null>('buyer', null)
+  return { ok: !!b && b.email === email }
+}
+
+export async function buyerLogout(): Promise<void> {
+  if (LIVE && supabase) await supabase.auth.signOut()
+  save('buyer', null)
+}
+
+export async function getBuyerProfile(): Promise<BuyerProfile | null> {
+  if (LIVE && supabase) {
+    const r = await rpc<{ profile: any; email: string }>('get_my_profile')
+    if (r?.profile) {
+      return {
+        email: r.email,
+        role: r.profile.role || 'buyer',
+        fullName: r.profile.full_name || r.profile.display_name || '',
+        phone: r.profile.phone || '',
+      }
+    }
+    return null
+  }
+  return load<BuyerProfile | null>('buyer', null)
+}
+
+// Сброс пароля: сначала проверяем существование email, затем отправляем письмо
+export async function buyerResetPassword(email: string): Promise<{ ok: boolean; error?: string }> {
+  if (LIVE && supabase) {
+    const chk = await rpc<{ exists: boolean }>('check_email_exists', { p_email: email })
+    if (!chk?.exists) return { ok: false, error: 'email_not_found' }
+    const { error } = await supabase.auth.resetPasswordForEmail(email)
+    if (error) return { ok: false, error: error.message }
+    return { ok: true }
+  }
+  return { ok: true }
+}
+
+// ============ Продавец: регистрация ============
+
+export async function registerSeller(email: string, password: string, fullName: string, phone: string, storeName: string, city: string): Promise<{ ok: boolean; error?: string }> {
+  if (LIVE && supabase) {
+    const { error: signUpError } = await supabase.auth.signUp({
+      email,
+      password,
+      options: { emailConfirm: false, data: { full_name: fullName, phone } } as any,
+    })
+    if (signUpError) return { ok: false, error: signUpError.message }
+    const r = await rpc<{ ok: boolean }>('set_profile_details', {
+      p_email: email, p_role: 'seller', p_full_name: fullName, p_phone: phone,
+      p_store_name: storeName, p_city: city,
+    })
+    if (!r) return { ok: false, error: 'profile_failed' }
+    return { ok: true }
+  }
+  // демо: храним продавца + магазин
+  save('seller', { email, fullName, phone, storeName, city, role: 'seller' })
+  return { ok: true }
+}
+
+// Сброс пароля продавца (проверка email + письмо)
+export async function sellerResetPassword(email: string): Promise<{ ok: boolean; error?: string }> {
+  if (LIVE && supabase) {
+    const chk = await rpc<{ exists: boolean }>('check_email_exists', { p_email: email })
+    if (!chk?.exists) return { ok: false, error: 'email_not_found' }
+    const { error } = await supabase.auth.resetPasswordForEmail(email)
+    if (error) return { ok: false, error: error.message }
+    return { ok: true }
+  }
+  return { ok: true }
+}
+
 // ============ Покупатель: создание заказа ============
 
 export interface NewOrderPayload {
@@ -377,6 +484,9 @@ export async function adminToggleCategory(slug: string, active: boolean): Promis
 export async function adminResetPassword(email: string): Promise<{ ok: boolean; error?: string }> {
   if (LIVE && supabase) {
     // Сброс пароля через Supabase Auth (отправляет письмо со ссылкой)
+    // Сначала проверяем, что аккаунт существует
+    const chk = await rpc<{ exists: boolean }>('check_email_exists', { p_email: email })
+    if (!chk?.exists) return { ok: false, error: 'email_not_found' }
     const { error } = await supabase.auth.resetPasswordForEmail(email)
     if (error) return { ok: false, error: error.message }
     return { ok: true }

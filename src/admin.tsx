@@ -99,7 +99,7 @@ export default function Admin(props: AdminProps) {
   return (
     <div className="admin-shell">
       <aside className="admin-side">
-        <div className="logo"><img className="side-icon" src="/bozortj-icon.png" alt="" />{(() => { const m = props.shopName.match(/^(.*?)(TJ|ТЈ)$/i); return m ? <>{m[1]}<b>{m[2]}</b></> : props.shopName })()}<small>Панель магазина</small></div>
+        <div className="logo"><img className="side-icon" src="./bozortj-icon.png" alt="" />{(() => { const m = props.shopName.match(/^(.*?)(TJ|ТЈ)$/i); return m ? <>{m[1]}<b>{m[2]}</b></> : props.shopName })()}<small>Панель магазина</small></div>
         <nav className="side-nav">
           {nav.map((n) => (
             <button key={n.key} className={page === n.key ? 'on' : ''} onClick={() => setPage(n.key)}>

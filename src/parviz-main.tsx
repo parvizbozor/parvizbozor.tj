@@ -79,7 +79,7 @@ export default function ParvizApp() {
         <div style={{ fontSize: 22, marginBottom: 8 }}>👑</div>
         Загружаем Админ Парвиз…
         <div style={{ fontSize: 12, marginTop: 6 }}>
-          {LIVE ? ' режим: онлайн (Supabase)' : ' режим: демо (данные в браузере)'}
+          {LIVE ? ' онлайн-режим' : ' данные в браузере'}
         </div>
       </div>
     )
@@ -89,7 +89,7 @@ export default function ParvizApp() {
     <>
       <div className="app-topbar">
         <a className="app-topbar-brand" href="./index.html">👑 BozorTJ · Админ Парвиз</a>
-        <span className="app-topbar-status">{LIVE ? '✅ онлайн · Supabase' : 'демо · данные в браузере'}</span>
+        <span className="app-topbar-status">{LIVE ? '✅ онлайн' : 'демо'}</span>
       </div>
       {toast && <div className="toast">{toast}</div>}
       {parvizLoggedIn ? (
@@ -99,10 +99,8 @@ export default function ParvizApp() {
           orders={orders}
           categories={categories}
           notify={notify}
-          onViewShop={() => { window.open('./shop.html', '_blank') }}
           onLogout={logoutParviz}
           onUpdateStore={updateStore}
-          onOpenSeller={() => { window.open(`./seller.html`, '_blank') }}
           onToggleCategory={toggleCategory}
           onRefresh={refresh}
           onResetPassword={(email) => store.adminResetPassword(email).then((r) => notify(r.ok ? '✉️ Запрос сброса пароля отправлен' : '❌ ' + (r.error || 'Сброс не удался')))}
