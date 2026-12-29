@@ -5,6 +5,7 @@
 // Программы получают одинаковый API и работают в любом режиме.
 
 import { supabase, rpc, rpcResult, select, invokeFunction, isOnline, waitForSession, hasSession, PASSWORD_RECOVERY_LINK, AUTH_LINK_ERROR } from './lib/supabase'
+import { t } from './lib/i18n'
 import { authErrorMessage, displayLogin, loginToEmail, normalizeLogin, normalizePhone } from './lib/login'
 import { parseReceiptText } from '../supabase/functions/verify-payment-receipt/core.ts'
 import { bustCache, clearCache, swr } from './lib/cache'
@@ -1626,19 +1627,12 @@ export async function submitPayment(
 
 /** Понятный текст ошибки отправки чека — без техножаргона. */
 export function paymentErrorText(code: string, orderNumber?: number | null): string {
-  const n = orderNumber ? `№${orderNumber}` : ''
-  if (code === 'order_not_found') {
-    return `Заказ ${n} не найден в базе — оформите заказ заново, деньги останутся у вас.`
-  }
-  if (code === 'receipt_required') return 'Приложите фото чека из банка — без чека оплату не принять.'
-  if (code === 'receipt_already_used' || code === 'duplicate_own_receipt') {
-    return 'Этот чек уже использован. Один чек = одна оплата — пришлите чек именно за этот заказ.'
-  }
-  if (code === 'fraud_other_user') {
-    return 'Этот чек уже отправил другой покупатель. Пришлите чек за свой заказ — иначе номер будет заблокирован.'
-  }
-  if (code === 'network_error') return 'Нет связи с сервером. Проверьте интернет и нажмите «Отправить чек» ещё раз — оплата не потеряется.'
-  return 'Не удалось отправить чек — проверьте интернет и нажмите ещё раз. Оплата не потеряется.'
+  if (code === 'order_not_found') return t('pay.orderMissing', { n: orderNumber || '' })
+  if (code === 'receipt_required') return t('err.receiptRequired')
+  if (code === 'receipt_already_used' || code === 'duplicate_own_receipt') return t('err.receiptUsed')
+  if (code === 'fraud_other_user') return t('err.otherUser')
+  if (code === 'network_error') return t('err.network')
+  return t('err.generic')
 }
 
 /** Чек, который прислал покупатель (для карточки заказа у продавца). */
@@ -1977,7 +1971,13 @@ export async function submitSellerPayment(input: {
   autoCheck?: Record<string, unknown>
 }): Promise<{ ok: boolean; error?: string; id?: number }> {
   if (!(LIVE && supabase)) return { ok: true, id: 0 }
-  const r = await rpc<{ ok?: boolean; error?: string; id?: number }>('seller_submit_payment', {
+  const r = await rpc<{
+    ok?: boolean
+    error?: string
+    id?: number
+    used_for_order?: number | string | null
+    used_kind?: string
+  }>('seller_submit_payment', {
     p_store_id: input.storeId,
     p_plan_code: input.planCode,
     p_receipt_url: input.receiptUrl || '',
@@ -1987,7 +1987,12 @@ export async function submitSellerPayment(input: {
     p_auto_check: input.autoCheck ?? {},
   })
   if (r?.ok) return { ok: true, id: r.id }
+  if (r?.error === 'receipt_already_used') {
+    const n = r.used_for_order ? String(r.used_for_order) : ''
+    return { ok: false, error: n ? t('plan.receiptUsedOrder', { n }) : t('plan.receiptUsedPlan') }
+  }
   const map: Record<string, string> = {
+    trial_free: t('plan.trialFree'),
     receipt_required: 'Прикрепи фото чека из банка.',
     duplicate_receipt: 'Такой чек уже отправлен — ждём ответа Парвиза.',
     plan_not_found: 'Такого тарифа нет — обновите страницу.',

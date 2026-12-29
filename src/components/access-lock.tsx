@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { t } from '../lib/i18n'
+import { LanguageSwitch } from './lang'
 import * as store from '../store'
 import type { Store } from '../data'
 import { Icon } from '../icons'
@@ -71,7 +73,7 @@ export default function AccessLockScreen(p: {
     const r = await store.uploadReceiptPhoto(p.headStore.id, file, file.name)
     setUploading(false)
     if (!r.ok || !r.url) {
-      p.notify('⚠️ ' + (r.error || 'Не удалось загрузить чек'))
+      p.notify('⚠️ ' + (r.error || t('lock.noReceipt')))
       return
     }
     setReceiptUrl(r.url)
@@ -94,7 +96,7 @@ export default function AccessLockScreen(p: {
     })
     setBusy(false)
     if (!r.ok) {
-      p.notify('⚠️ ' + (r.error || 'Чек не отправился'))
+      p.notify('⚠️ ' + (r.error || t('lock.sendFailed')))
       return
     }
     setSent(true)
@@ -112,7 +114,7 @@ export default function AccessLockScreen(p: {
       p.onUnlocked()
       return
     }
-    p.notify('Ещё нет подтверждения — позвоните по номеру ниже, если оплата прошла давно')
+    p.notify(t('lock.noConfirm'))
   }
 
   const title = pending
@@ -121,10 +123,10 @@ export default function AccessLockScreen(p: {
       ? '⛔ Магазин заблокирован'
       : '⏸ Магазин на паузе'
   const subtitle = pending
-    ? 'Аккаунт ещё не подтверждён. Позвоните Парвизу — включим доступ.'
+    ? t('lock.unverified')
     : blocked
-      ? 'Доступ закрыт. Ниже — ваш тариф и способы оплаты: оплатите, и программа откроется сама.'
-      : 'Тариф не оплачен, поэтому магазин закрыт для покупателей. Оплатите — и он заработает снова.'
+      ? t('lock.blocked')
+      : t('lock.unpaidShop')
 
   return (
     <div className="lock-wrap">
@@ -142,16 +144,16 @@ export default function AccessLockScreen(p: {
 
         <div className="lock-plan">
           <div>
-            <small>Тариф</small>
-            <b>{plan?.name || p.headStore.plan || 'Не выбран'}</b>
+            <small>{t('lock.plan')}</small>
+            <b>{plan?.name || p.headStore.plan || t('lock.notChosen')}</b>
           </div>
           <div>
-            <small>Цена</small>
+            <small>{t('lock.price')}</small>
             <b>{plan ? `${fmt(plan.price)} с.` : '—'}</b>
           </div>
           <div>
-            <small>{pending ? 'Статус' : 'Оплачено до'}</small>
-            <b>{pending ? 'ждём подтверждения' : p.headStore.paidUntil || '—'}</b>
+            <small>{pending ? t('lock.status') : t('lock.paidUntil')}</small>
+            <b>{pending ? t('lock.waitingConfirm') : p.headStore.paidUntil || '—'}</b>
           </div>
         </div>
 
@@ -161,13 +163,13 @@ export default function AccessLockScreen(p: {
 
         {!pending && (
           <div className="lock-pay">
-            <h3>Оплатить тариф</h3>
+            <h3 style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>{t('lock.title')}<LanguageSwitch /></h3>
             {cards.length ? (
               <div className="lock-cards">
                 {cards.map((c) => (
                   <div className="lock-card-row" key={c.id}>
                     <div>
-                      <small>{c.bank || c.title || 'Карта'}</small>
+                      <small>{c.bank || c.title || t('lock.card')}</small>
                       <b>{c.cardNumber || c.phone}</b>
                       {c.holder && <em>{c.holder}</em>}
                     </div>
@@ -189,7 +191,7 @@ export default function AccessLockScreen(p: {
                 ))}
               </div>
             ) : (
-              <div className="lock-empty">Реквизиты не заполнены — позвоните по номеру выше, подскажем, куда перевести.</div>
+              <div className="lock-empty">{t('lock.noRequisites')}</div>
             )}
 
             {plans.length > 1 && (
@@ -202,19 +204,19 @@ export default function AccessLockScreen(p: {
 
             <label className="lock-file">
               <input type="file" accept="image/*" hidden disabled={uploading} onChange={(e) => onFile(e.target.files)} />
-              <b>{uploading ? 'Загружаем…' : receiptUrl ? '✓ Чек прикреплён — можно отправлять' : '📷 Прикрепить фото чека'}</b>
+              <b>{uploading ? t('lock.uploading') : receiptUrl ? t('lock.attached') : t('lock.attach')}</b>
             </label>
-            <input placeholder="Комментарий (необязательно)" value={note} onChange={(e) => setNote(e.target.value)} />
+            <input placeholder={t('lock.note')} value={note} onChange={(e) => setNote(e.target.value)} />
             <button className="lock-send" disabled={busy} onClick={send}>
-              {busy ? 'Отправляем…' : 'Отправить чек на проверку'}
+              {busy ? t('lock.busy') : t('lock.send')}
             </button>
-            {waiting && <div className="lock-wait">Чек уже отправлен — ждём подтверждения. Программа откроется сама.</div>}
+            {waiting && <div className="lock-wait">{t('lock.sent')}</div>}
           </div>
         )}
 
         <div className="lock-actions">
-          <button onClick={checkNow} disabled={checking}>{checking ? 'Проверяем…' : 'Проверить доступ'}</button>
-          <button onClick={p.onLogout}>Выйти</button>
+          <button onClick={checkNow} disabled={checking}>{checking ? t('lock.checking') : t('lock.check')}</button>
+          <button onClick={p.onLogout}>{t('lock.logout')}</button>
         </div>
       </div>
     </div>

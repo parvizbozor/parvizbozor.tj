@@ -1,5 +1,6 @@
 // Самостоятельная программа BozorTJ · Панель магазина (seller)
 import { useCallback, useEffect, useState } from 'react'
+import { LanguageGate } from './components/lang'
 import { createRoot } from 'react-dom/client'
 import { hideBoot } from './lib/boot'
 import { PasswordInput, RecoveryScreen, ResetPasswordPanel } from './auth-ui'
@@ -656,5 +657,9 @@ function CreateStoreScreen(p: {
 
 initTheme()
 
-createRoot(document.getElementById('root')!).render(<SellerApp />)
+createRoot(document.getElementById('root')!).render(
+  <LanguageGate>
+    <SellerApp />
+  </LanguageGate>,
+)
 hideBoot()
