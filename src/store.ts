@@ -4,13 +4,18 @@
 //  - DEMO: localStorage — полная эмулирация backend в браузере.
 // Программы получают одинаковый API и работают в любом режиме.
 
-import { supabase, rpc, select, invokeFunction, isOnline } from './lib/supabase'
+import { supabase, rpc, select, invokeFunction, isOnline, PASSWORD_RECOVERY_LINK, AUTH_LINK_ERROR } from './lib/supabase'
 import { authErrorMessage, displayLogin, loginToEmail, normalizeLogin, normalizePhone } from './lib/login'
 import type { Category, DemoOrder, Promo, Product, Store, Zone } from './data'
 
 export type { Category, DemoOrder, Promo, Product, Store, Zone }
 
 export const LIVE = isOnline()
+
+/** Открыли страницу по ссылке из письма «сброс пароля». */
+export const PASSWORD_RECOVERY = PASSWORD_RECOVERY_LINK
+/** Текст ошибки, если ссылка из письма уже недействительна. */
+export const AUTH_LINK_ERROR_TEXT = AUTH_LINK_ERROR
 
 const PREFIX = 'bozortj-'
 
@@ -581,10 +586,35 @@ export async function adminResetPassword(email: string): Promise<{ ok: boolean; 
     // Сброс пароля Парвиза через Supabase Auth (email-based, только для супер-админа)
     const chk = await rpc<{ exists: boolean }>('check_email_exists', { p_email: email })
     if (!chk?.exists) return { ok: false, error: authErrorMessage('email_not_found') }
-    const { error } = await supabase.auth.resetPasswordForEmail(email)
+    // redirectTo обязателен: без него Supabase берёт site_url из настроек проекта,
+    // и ссылка уводит не на ту страницу (например, в корень parvizbozor.github.io).
+    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: appPageUrl('parviz.html') })
     if (error) return { ok: false, error: authErrorMessage(error.message) }
     return { ok: true }
   }
+  return { ok: true }
+}
+
+/** Абсолютный адрес страницы программы — его Supabase подставит в письмо. */
+function appPageUrl(page: string): string | undefined {
+  if (typeof window === 'undefined' || !window.location?.href) return undefined
+  try {
+    return new URL(page, window.location.href).href
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Сменить пароль текущему пользователю (нужна активная сессия).
+ * Используется и по ссылке из письма (`type=recovery`), и в панели Парвиза —
+ * так пароль можно поменять вообще без почты.
+ */
+export async function changeOwnPassword(newPassword: string): Promise<{ ok: boolean; error?: string }> {
+  if (!supabase) return { ok: false, error: authErrorMessage('network_error') }
+  if (newPassword.length < 6) return { ok: false, error: authErrorMessage('password_too_short') }
+  const { error } = await supabase.auth.updateUser({ password: newPassword })
+  if (error) return { ok: false, error: authErrorMessage(error.message) }
   return { ok: true }
 }
 

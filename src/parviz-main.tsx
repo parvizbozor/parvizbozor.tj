@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import * as store from './store'
 import { LIVE } from './store'
-import Parviz, { ParvizLogin } from './parviz'
+import Parviz, { ParvizLogin, ParvizRecovery } from './parviz'
 import type { Category, DemoOrder, Product, Store } from './store'
 
 export default function ParvizApp() {
@@ -15,6 +15,7 @@ export default function ParvizApp() {
   const [categories, setCategories] = useState<Category[]>([])
   const [toast, setToast] = useState('')
   const [loading, setLoading] = useState(true)
+  const [recovery, setRecovery] = useState(store.PASSWORD_RECOVERY)
 
   const refresh = useCallback(async () => {
     const [catalog, st, pr] = await Promise.all([
@@ -37,6 +38,14 @@ export default function ParvizApp() {
       })
     }
   }, [refresh])
+
+  // Ссылка из письма «сброс пароля» уже истекла/использована — говорим об этом.
+  useEffect(() => {
+    if (store.AUTH_LINK_ERROR_TEXT) {
+      notify('❌ Ссылка недействительна: ' + store.AUTH_LINK_ERROR_TEXT)
+      window.history.replaceState(null, '', window.location.pathname)
+    }
+  }, [])
 
   useEffect(() => {
     if (!toast) return
@@ -71,6 +80,28 @@ export default function ParvizApp() {
     setCategories((prev) => prev.map((c) => (c.slug === slug ? { ...c, active: !c.active } : c)))
     const c = categories.find((x) => x.slug === slug)
     if (c) store.adminToggleCategory(slug, !c.active).catch(() => {})
+  }
+
+  if (recovery) {
+    return (
+      <ParvizRecovery
+        errorText={store.AUTH_LINK_ERROR_TEXT}
+        onSave={async (password) => {
+          const r = await store.changeOwnPassword(password)
+          if (r.ok) {
+            await store.logoutParviz()
+            window.history.replaceState(null, '', window.location.pathname)
+            setRecovery(false)
+            notify('✅ Пароль обновлён — войди с новым паролем')
+          }
+          return r
+        }}
+        onCancel={() => {
+          window.history.replaceState(null, '', window.location.pathname)
+          setRecovery(false)
+        }}
+      />
+    )
   }
 
   if (loading) {
