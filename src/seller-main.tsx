@@ -7,12 +7,16 @@ import './sea-theme.css'
 import './program.css'
 import * as store from './store'
 import { useCacheRefresh } from './lib/use-cache-refresh'
+import { setCacheScope } from './lib/cache'
 import { LIVE } from './store'
 import Admin from './admin'
 import type { BranchInput, Category, DemoOrder, Product, Promo, StockMove, Store, Zone } from './store'
 import { initTheme } from './lib/theme'
 import { citiesOf, loadLocations } from './lib/locations'
 import { PLANS } from './data'
+
+// Кэш этой программы отдельный: у покупателя, магазина и Парвиза разные данные.
+setCacheScope('seller')
 
 export default function SellerApp() {
   const [loggedIn, setLoggedIn] = useState(false)
@@ -85,7 +89,8 @@ export default function SellerApp() {
   }, [storeId])
 
   useEffect(() => {
-    refresh()
+    // Первый запуск: если сети нет, экран всё равно покажет кэш.
+    refresh().catch(() => setLoading(false))
   }, [refresh])
 
   // Гибрид: кэш обновился в фоне — тихо перечитываем экран.

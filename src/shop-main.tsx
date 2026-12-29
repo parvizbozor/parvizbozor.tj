@@ -7,6 +7,7 @@ import './sea-theme.css'
 import './shop-sea.css'
 import * as store from './store'
 import { useCacheRefresh } from './lib/use-cache-refresh'
+import { setCacheScope } from './lib/cache'
 import { LIVE } from './store'
 import Shop from './shop'
 import { initTheme } from './lib/theme'
@@ -18,6 +19,9 @@ initTheme()
 
 // Название платформы — постоянное: в шапке всегда BozorTJ, а не имя первого магазина.
 const SHOP_NAME = 'BozorTJ'
+
+// Кэш этой программы отдельный: у покупателя, магазина и Парвиза разные данные.
+setCacheScope('shop')
 
 export default function ShopApp() {
   const [stores, setStores] = useState<Store[]>([])
@@ -51,7 +55,8 @@ export default function ShopApp() {
   }, [])
 
   useEffect(() => {
-    refresh()
+    // Первый запуск: если сети нет, экран всё равно покажет кэш.
+    refresh().catch(() => setLoading(false))
   }, [refresh])
 
   // Гибрид: кэш обновился в фоне — тихо перечитываем экран.

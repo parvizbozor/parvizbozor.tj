@@ -491,7 +491,7 @@ export default function Shop(props: ShopProps) {
     return (
       <div className="cat-item-row" key={p.id}>
         <div className="crow-img" onClick={() => openProduct(p.id)}>
-          <img src={p.image} alt="" />
+          <img src={p.image} alt="" loading="lazy" decoding="async" />
           {p.discount > 0 && <span className="badge-sale">−{p.discount}%</span>}
         </div>
         <div className="crow-mid" onClick={() => openProduct(p.id)}>
@@ -624,7 +624,7 @@ export default function Shop(props: ShopProps) {
                 {activeProducts.filter((p) => p.discount >= 15).sort((a, b) => b.discount - a.discount).slice(0, 8).map((p) => (
                   <div className="deal-card" key={p.id}>
                     <div className="d-img">
-                      <img src={p.image} alt="" onClick={() => openProduct(p.id)} style={{ cursor: 'pointer' }} />
+                      <img src={p.image} alt="" loading="lazy" decoding="async" onClick={() => openProduct(p.id)} style={{ cursor: 'pointer' }} />
                       <span className="badge-sale">−{p.discount}%</span>
                     </div>
                     <div className="d-body">
@@ -846,7 +846,7 @@ export default function Shop(props: ShopProps) {
                   <div style={{ height: 12 }} />
                   {cartItems.map(({ product: p, qty }) => (
                     <div className="cart-item" key={p.id}>
-                      <img src={p.image} alt="" onClick={() => openProduct(p.id)} style={{ cursor: 'pointer' }} />
+                      <img src={p.image} alt="" loading="lazy" decoding="async" onClick={() => openProduct(p.id)} style={{ cursor: 'pointer' }} />
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div className="ci-name">{p.name}</div>
                         <div className="ci-price">{fmt(effPrice(p))} с. {p.discount > 0 && <span className="p-old">{fmt(p.price)} с.</span>}</div>

@@ -51,6 +51,7 @@ import {
 } from '../supabase/functions/password-reset/core.ts'
 import { normalizeLogin as clientNormalize, loginToEmail, displayLogin, authErrorMessage } from '../src/lib/login.ts'
 import { ROLE_KEY, pageForRole, roleTitle } from '../src/lib/role.ts'
+import { bustCache, readCache, setCacheScope, swr, writeCache } from '../src/lib/cache.ts'
 import { checkReceipt, findCardLast4, findReceiptDate, providerLabel, receiptAutoCheck, } from '../src/lib/receipt.ts'
 import { parseReceiptText as coreParseReceipt } from '../supabase/functions/verify-payment-receipt/core.ts'
 
@@ -1646,7 +1647,7 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('android: тема приложения подключена', manifest.includes('android:theme="@style/AppTheme"'))
   check('android: активити экспортирована (требование Android 12+)', manifest.includes('android:exported="true"'))
   check('android: иконка адаптивная', manifest.includes('android:icon="@mipmap/ic_launcher"'))
-  check('android: лишних разрешений нет', !/android\.permission\.(CAMERA|POST_NOTIFICATIONS|FOREGROUND_SERVICE|ACCESS_FINE_LOCATION)/.test(manifest))
+  check('android: лишних разрешений нет', !/android\.permission\.(CAMERA|RECORD_AUDIO|FOREGROUND_SERVICE|ACCESS_FINE_LOCATION|ACCESS_BACKGROUND_LOCATION)/.test(manifest))
   check('android: название из ресурсов', manifest.includes('android:label="@string/app_name"'))
   const styles = readLocal('native/android/app/src/main/res/values/styles.xml')
   check('android: тема без панели действий', /parent="android:Theme\.Material\.NoActionBar"/.test(styles))
@@ -1752,6 +1753,75 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('оплата тарифа: фото чека загружается файлом', /uploadReceiptPhoto/.test(storeTs21) && /Фото чека/.test(adminTs21))
   check('оплата тарифа: текст перевода стал необязательным', /Текст перевода — по желанию/.test(adminTs21))
   check('оплата тарифа: чек сжимается перед отправкой', /maxSide: 1400, maxBytes: 200 \* 1024/.test(storeTs21))
+
+  // ============ 22. Гибридный режим, запуск и разрешения Android ============
+
+  const cacheLib = readRel('src/lib/cache.ts')
+  const shopMain = readRel('src/shop-main.tsx')
+  const sellerMain = readRel('src/seller-main.tsx')
+  const parvizMain = readRel('src/parviz-main.tsx')
+  const entrySrc22 = readRel('src/entry.tsx')
+
+  // 22.1 Гибрид: показываем кэш сразу, сервер проверяем в фоне.
+  check('гибрид: stale-while-revalidate в слое данных', /export async function swr/.test(cacheLib) && /void revalidate/.test(cacheLib))
+  check('гибрид: событие обновления кэша', /export const CACHE_EVENT/.test(cacheLib) && /dispatchEvent\(new CustomEvent\(CACHE_EVENT\)\)/.test(cacheLib))
+  check('гибрид: кэш разделён по программам', /export function setCacheScope/.test(cacheLib) && /setCacheScope\('seller'\)/.test(sellerMain) && /setCacheScope\('shop'\)/.test(shopMain) && /setCacheScope\('admin'\)/.test(parvizMain))
+  check('гибрид: каталог, магазины, товары и заказы идут через кэш',
+    /swr\('catalog'/.test(storeTs21) && /swr\('stores'/.test(storeTs21) && /swr\(`products:/.test(storeTs21) && /swr\('orders:all'/.test(storeTs21))
+  check('гибрид: после изменений кэш сбрасывается', /bustCache\('products:'\)/.test(storeTs21) && /bustCache\('stores', 'chain'\)/.test(storeTs21) && /bustCache\('catalog'\)/.test(storeTs21))
+  check('гибрид: экраны перечитываются после фонового обновления',
+    /useCacheRefresh/.test(shopMain) && /useCacheRefresh/.test(sellerMain) && /useCacheRefresh/.test(parvizMain))
+  check('гибрид: выход из аккаунта чистит кэш', /clearCache\(\)/.test(storeTs21))
+
+  // 22.2 Кэш реально работает (проверяем на подставном localStorage).
+  const fakeStore = new Map()
+  globalThis.localStorage = {
+    get length() { return fakeStore.size },
+    key: (i) => Array.from(fakeStore.keys())[i] ?? null,
+    getItem: (k) => (fakeStore.has(k) ? fakeStore.get(k) : null),
+    setItem: (k, v) => { fakeStore.set(k, String(v)) },
+    removeItem: (k) => { fakeStore.delete(k) },
+    clear: () => fakeStore.clear(),
+  }
+  setCacheScope('shop')
+  writeCache('demo', { a: 1 })
+  const cached = readCache('demo')
+  check('гибрид: данные сохраняются и читаются', Boolean(cached) && cached.value.a === 1)
+  setCacheScope('seller')
+  check('гибрид: чужой раздел кэша не виден', readCache('demo') === null)
+  setCacheScope('shop')
+  let calls = 0
+  const first = await swr('probe', async () => { calls += 1; return { n: calls } }, 60_000)
+  const second = await swr('probe', async () => { calls += 1; return { n: calls } }, 60_000)
+  check('гибрид: второй раз отдаём кэш без запроса', first.n === 1 && second.n === 1 && calls === 1)
+  writeCache('products:all:all', [{ id: 1 }])
+  bustCache('products:')
+  check('гибрид: сброс по фрагменту ключа', readCache('products:all:all') === null)
+  delete globalThis.localStorage
+
+  // 22.3 Запуск: выбор запоминается, админка Парвиза скрыта.
+  check('запуск: программа открывается сама в следующий раз',
+    /AUTO_OPEN_DELAY/.test(entrySrc22) && /goToRole\(saved\)/.test(entrySrc22))
+  check('запуск: кнопка «Сменить программу» осталась', /Сменить программу/.test(entrySrc22) && /clearRole\(\)/.test(entrySrc22))
+  check('запуск: панель Парвиза не видна обычному человеку',
+    /adminVisible/.test(entrySrc22) && /tapLogo/.test(entrySrc22) && /query\('admin'\)/.test(entrySrc22))
+
+  // 22.4 Продавцу — программа для Windows на главном экране.
+  check('продавец: «Скачать для Windows» на главном экране', /<DesktopDownload \/>/.test(adminTs21))
+
+  // 22.5 Android: разрешения, каналы уведомлений, скачивание.
+  const manifest = readRel('native/android/app/src/main/AndroidManifest.xml')
+  const mainJava = readRel('native/android/app/src/main/java/tj/bozortj/app/MainActivity.java')
+  check('android: разрешение на фото', /READ_MEDIA_IMAGES/.test(manifest) && /READ_EXTERNAL_STORAGE/.test(manifest))
+  check('android: разрешение на уведомления и файлы',
+    /POST_NOTIFICATIONS/.test(manifest) && /WRITE_EXTERNAL_STORAGE/.test(manifest))
+  check('android: спрашиваем доступ к фото перед галереей',
+    /REQ_PHOTO_PERM/.test(mainJava) && /requestPhotoPermission/.test(mainJava) && /openImagePicker/.test(mainJava))
+  check('android: системный выбор фото на Android 13+',
+    /ACTION_PICK_IMAGES/.test(mainJava) && /EXTRA_PICK_IMAGES_MAX/.test(mainJava))
+  check('android: канал уведомлений создаётся', /createNotificationChannel/.test(mainJava) && /bozortj_downloads/.test(mainJava) && /bozortj_info/.test(mainJava))
+  check('android: скачивание с прогрессом в шторке',
+    /DownloadManager/.test(mainJava) && /VISIBILITY_VISIBLE_NOTIFY_COMPLETED/.test(mainJava) && /DIRECTORY_DOWNLOADS/.test(mainJava))
 
 // ============ Итог ============
 

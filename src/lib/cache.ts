@@ -13,11 +13,28 @@ interface CacheEntry<T> {
 }
 
 const PREFIX = 'bozortj-cache:'
+
+/**
+ * Кто сейчас работает: покупатель, магазин или панель Парвиза.
+ * Один и тот же ключ у разных программ означает разные данные (магазин видит
+ * свои скрытые товары, покупатель — только активные), поэтому кэш разделяем.
+ */
+let scope = 'public'
+
+/** Задать раздел кэша для текущей программы (вызывается один раз при запуске). */
+export function setCacheScope(next: string) {
+  scope = next || 'public'
+}
+
+/** Текущий раздел кэша. */
+export function cacheScope(): string {
+  return scope
+}
 /**
  * Версия формата. Меняем — старый кэш выкидывается, чтобы после обновления
  * программы не показывать устаревшую структуру данных.
  */
-const VERSION = 'v3'
+const VERSION = 'v4'
 
 /** Событие «кэш обновился в фоне» — экраны по нему перечитывают данные. */
 export const CACHE_EVENT = 'bozortj:cache-updated'
@@ -34,7 +51,7 @@ function storage(): Storage | null {
 }
 
 function fullKey(key: string) {
-  return `${PREFIX}${VERSION}:${key}`
+  return `${PREFIX}${VERSION}:${scope}:${key}`
 }
 
 /** Данные из кэша (null — ещё ничего не сохраняли). */
@@ -171,9 +188,16 @@ export async function swr<T>(key: string, fetcher: () => Promise<T>, ttlMs = 60_
     if (hit.age > ttlMs) void revalidate(key, fetcher, hit.value)
     return hit.value
   }
-  const fresh = await fetcher()
-  writeCache(key, fresh)
-  return fresh
+  try {
+    const fresh = await fetcher()
+    writeCache(key, fresh)
+    return fresh
+  } catch (error) {
+    // Сеть упала — если кэш всё-таки есть, работаем на нём.
+    const fallback = readCache<T>(key)
+    if (fallback) return fallback.value
+    throw error
+  }
 }
 
 /** Есть ли уже кэш по этому ключу (для мгновенной отрисовки). */
