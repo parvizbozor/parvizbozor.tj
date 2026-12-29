@@ -124,7 +124,7 @@ Edge Function проверяет сумму, получателя, дату и �
 | Программа | Где взять |
 |---|---|
 | 🖥️ **Windows (EXE)** | [Скачать BozorTJ-Setup.exe](https://github.com/parvizbozor/parvizbozor.tj/releases/latest/download/BozorTJ-Setup.exe) — универсальный установщик (64 и 32 бита) |
-| 📱 **Android (APK)** | Actions → «BozorTJ — Android APK/AAB» → артефакт `BozorTJ-<версия>-BOTH-signed` (или Releases, тег `android-v*`) |
+| 📱 **Android (APK)** | Actions → «BozorTJ — Android APK/AAB» → артефакт `BozorTJ-<версия>-BOTH-signed` (или Releases, тег `android-v*`). Один раз нужно обновить ключ подписи — см. `native/android/keys/README.md` |
 | 🏬 **Google Play (AAB)** | файл `.aab` из той же сборки → Play Console |
 
 Внутри панели магазина кнопка скачивания EXE уже есть:
