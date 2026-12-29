@@ -1,53 +1,153 @@
 'use strict';
-// Электрон-обёртка BozorTJ (адаптация Smart Maktab).
-// Запускает веб-приложение BozorTJ с GitHub Pages.
-const { app, BrowserWindow, shell } = require('electron');
+// BozorTJ · программа для Windows (Electron).
+//
+// Схема как в Smart Maktab: приложение — это окно с живым сайтом BozorTJ на
+// GitHub Pages. Ничего не устанавливается в систему, кроме самого приложения;
+// все данные (товары, заказы, магазины) живут в Supabase, поэтому телефон
+// продавца и компьютер видят одно и то же.
+//
+// Что важно для работы:
+//  • вход и сессия сохраняются между запусками (cookies + localStorage);
+//  • внешние ссылки (GitHub Releases с EXE/APK, Google Drive, Supabase) —
+//    открываются в обычном браузере;
+//  • скачанные файлы складываются в «Загрузки», и программа предлагает
+//    открыть папку;
+//  • окно одно: повторный запуск поднимает уже открытое.
+
+const { app, BrowserWindow, Menu, dialog, shell, session } = require('electron');
 const path = require('node:path');
 
-// --- Подставьте свой хостинг GitHub Pages ---
-// Формат: https://<owner>.github.io/<repo>/
-const LIVE_HOST = 'bozortj.github.io';            // ← ваш GitHub Pages хост
+// --- Наш сайт (GitHub Pages) ---
+const LIVE_HOST = 'parvizbozor.github.io';
 const LIVE_ORIGIN = `https://${LIVE_HOST}`;
-const LIVE_HOME = `${LIVE_ORIGIN}/BozorTJ/`;      // ← путь к приложению на Pages
+const LIVE_PATH = '/parvizbozor.tj/';
+const LIVE_HOME = `${LIVE_ORIGIN}${LIVE_PATH}`;
 
+let win = null;
+
+/** Своя ли это страница BozorTJ (только наш репозиторий на Pages). */
 function own(url) {
   try {
     const u = new URL(url);
-    return u.protocol === 'https:'
-      && u.hostname === LIVE_HOST
-      && !u.port
-      && !u.username
-      && !u.password
-      && (u.pathname === '/BozorTJ' || u.pathname.startsWith('/BozorTJ/'));
-  } catch { return false; }
+    return (
+      u.protocol === 'https:' &&
+      u.hostname === LIVE_HOST &&
+      !u.port &&
+      !u.username &&
+      !u.password &&
+      (u.pathname === LIVE_PATH.slice(0, -1) || u.pathname.startsWith(LIVE_PATH))
+    );
+  } catch {
+    return false;
+  }
+}
+
+function openOutside(url) {
+  try {
+    shell.openExternal(url);
+  } catch {
+    /* нет системного браузера — молча игнорируем */
+  }
 }
 
 function createWindow() {
-  const win = new BrowserWindow({
-    width: 1280,
-    height: 800,
-    minWidth: 960,
-    minHeight: 640,
+  win = new BrowserWindow({
+    width: 1180,
+    height: 820,
+    minWidth: 360,
+    minHeight: 560,
     title: 'BozorTJ',
+    backgroundColor: '#060a14',
     autoHideMenuBar: true,
-    webPreferences: { preload: path.join(__dirname, 'preload.cjs') },
+    icon: path.join(__dirname, 'icon.png'),
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      spellcheck: true,
+    },
   });
+
+  Menu.setApplicationMenu(null);
   win.loadURL(LIVE_HOME);
 
-  // Открывать внешние ссылки в браузере, не внутри приложения
+  // Показываем окно только когда страница готова — без белой вспышки.
+  win.once('ready-to-show', () => {
+    win.show();
+    win.focus();
+  });
+
+  // Внутри программы — только наш сайт; всё остальное в браузер.
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (own(url) || url.startsWith(LIVE_ORIGIN)) return { action: 'allow' };
-    shell.openExternal(url);
+    if (own(url)) {
+      win.loadURL(url);
+      return { action: 'deny' };
+    }
+    openOutside(url);
     return { action: 'deny' };
+  });
+
+  win.webContents.on('will-navigate', (event, url) => {
+    if (own(url)) return;
+    event.preventDefault();
+    openOutside(url);
+  });
+
+  // Файл запросили скачать — качаем в «Загрузки» и предлагаем открыть папку.
+  win.webContents.session.on('will-download', (event, item) => {
+    const target = path.join(app.getPath('downloads'), item.getFilename());
+    item.setSavePath(target);
+    item.once('done', (_e, state) => {
+      if (state !== 'completed') return;
+      dialog
+        .showMessageBox(win, {
+          type: 'info',
+          title: 'Загрузка готова',
+          message: `Файл сохранён:\n${target}`,
+          buttons: ['Открыть папку', 'Закрыть'],
+          defaultId: 0,
+          cancelId: 1,
+        })
+        .then((res) => {
+          if (res.response === 0) shell.showItemInFolder(target);
+        })
+        .catch(() => {});
+    });
+  });
+
+  win.webContents.on('did-fail-load', (_e, code, description, url, isMainFrame) => {
+    if (!isMainFrame || code === -3) return; // -3 = ERR_ABORTED, это норма при переходах
+    win.loadFile(path.join(__dirname, 'offline.html'));
+  });
+
+  win.on('closed', () => {
+    win = null;
   });
 }
 
-app.whenReady().then(() => {
-  createWindow();
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+// Одно окно на систему: повторный запуск поднимает уже открытое.
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (!win) return;
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
   });
-});
+
+  app.whenReady().then(() => {
+    // Никаких камер/микрофонов/геолокации — сайту они не нужны.
+    session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
+    createWindow();
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    });
+  });
+}
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();

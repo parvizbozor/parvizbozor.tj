@@ -1562,6 +1562,115 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   const indexCss19 = readFileSync(new URL('../src/index.css', import.meta.url), 'utf8')
   check('переключатель роли оформлен для обеих программ', /\.role-switch \{/.test(indexCss19) && /\.role-switch \.rs-txt b/.test(indexCss19))
   check('продавец: со входа можно вернуться к выбору программы', /window\.location\.href = '\.\/index\.html'/.test(sellerSrc19))
+
+  // ============ 20. Сборка приложений: APK, AAB и EXE ============
+  // Схема как в Smart Maktab: Android подписывается ключом из секрета и
+  // сверяется по SHA-256, Windows собирается Electron и публикуется в Releases
+  // универсальным установщиком (x64 + 32 бита).
+
+  const readLocal = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8')
+
+  // 20.1 Документация и отсутствие секретов в репозитории.
+  const buildDoc = readLocal('docs/BUILD-APPS.md')
+  check('сборка: инструкция описывает APK, AAB и EXE', /APK/.test(buildDoc) && /AAB/.test(buildDoc) && /BozorTJ-Setup\.exe/.test(buildDoc))
+  check('сборка: в инструкции постоянная ссылка на EXE', buildDoc.includes('releases/latest/download/BozorTJ-Setup.exe'))
+  check('сборка: ключ Android не в репозитории', !/BEGIN (RSA )?PRIVATE KEY/.test(readLocal('native/android/keys/README.md')) && /Google Drive/.test(readLocal('native/android/keys/README.md')))
+
+  // 20.2 Windows: два режима сборки.
+  const winPkg = JSON.parse(readLocal('native/windows/package.json'))
+  check('windows: основная сборка — без подписи, по образцу Smart Maktab', /unsigned-builder\.cjs/.test(winPkg.scripts.dist))
+  check('windows: подписанная сборка остаётся доступной', /builder\.cjs/.test(winPkg.scripts['dist:signed']))
+  check('windows: версия — полный SemVer', /^\d+\.\d+\.\d+$/.test(winPkg.version))
+  check('windows: electron и electron-builder закреплены', winPkg.devDependencies.electron === '22.3.27' && winPkg.devDependencies['electron-builder'] === '26.18.0')
+  const unsignedBuilder = readLocal('native/windows/unsigned-builder.cjs')
+  check('windows: unsigned-конфиг не требует подписи', /forceCodeSigning: false/.test(unsignedBuilder) && !/WINDOWS_SIGNING_MODE/.test(unsignedBuilder))
+  check('windows: unsigned-конфиг проверяет версию X.Y.Z', /BOZOR_RELEASE_VERSION must be a stable SemVer X\.Y\.Z/.test(unsignedBuilder))
+  check('windows: установщики собираются под x64 и ia32', /artifactName: 'BozorTJ-\$\{version\}-Windows-\$\{arch\}\.exe'/.test(unsignedBuilder))
+  const signedBuilder = readLocal('native/windows/builder.cjs')
+  check('windows: подписанная сборка требует сертификат', /forceCodeSigning: true/.test(signedBuilder) && /WINDOWS_SIGNING_MODE/.test(signedBuilder))
+  check('windows: offline.html входит в сборку', /'offline\.html'/.test(unsignedBuilder) && /'offline\.html'/.test(signedBuilder))
+
+  // 20.3 Универсальный установщик: сам выбирает разрядность.
+  const nsi = readLocal('native/windows/universal-installer.nsi')
+  check('windows: универсальный установщик кладёт оба файла', nsi.includes('File /oname=BozorTJ-x64.exe') && nsi.includes('File /oname=BozorTJ-ia32.exe'))
+  check('windows: разрядность определяется по ProgramFilesDir (x86)', nsi.includes('ProgramFilesDir (x86)'))
+  check('windows: запускается выбранный установщик', nsi.includes('"$TEMP\\BozorTJSetup\\BozorTJ-x64.exe"') && nsi.includes('"$TEMP\\BozorTJSetup\\BozorTJ-ia32.exe"'))
+
+  // 20.4 Workflow Windows: сборка → проверки → публикация в Releases.
+  const winFlow = readLocal('.github/workflows/bozortj-windows-release.yml')
+  check('windows CI: собирает на windows-2022', /runs-on: windows-2022/.test(winFlow))
+  check('windows CI: запускает npm run dist', /run: npm run dist/.test(winFlow))
+  check('windows CI: собирает через npm ci', /run: npm ci/.test(winFlow))
+  check('windows CI: собирает универсальный установщик через NSIS', /makensis/.test(winFlow) && /universal-installer\.nsi/.test(winFlow))
+  check('windows CI: считает SHA-256', /Get-FileHash/.test(winFlow) && /SHA256SUMS\.txt/.test(winFlow))
+  check('windows CI: проверяет, что файл не подписан', /Get-AuthenticodeSignature/.test(winFlow) && /NotSigned/.test(winFlow))
+  check('windows CI: проверяет размер файла', /400MB/.test(winFlow))
+  check('windows CI: публикует релиз с тегом windows-v', /gh release create \$tag/.test(winFlow) && /"windows-v\$v"/.test(winFlow))
+  check('windows CI: постоянная ссылка releases/latest работает', /--latest/.test(winFlow))
+  check('windows CI: публикация только с main', /GITHUB_REF_NAME -ne 'main'/.test(winFlow))
+  check('windows CI: публикация только в публичном репозитории', /\.private/.test(winFlow) && /должен быть публичным/.test(winFlow))
+  check('windows CI: умеет собирать без публикации', /inputs\.publish_release/.test(winFlow))
+  check('windows CI: есть права на запись в релизы', /permissions:\s*\n\s*contents: write/.test(winFlow))
+
+  // 20.5 Workflow Android: подпись обязательна, сверяется сертификат.
+  const androidFlow = readLocal('.github/workflows/bozortj-signed-release.yml')
+  check('android CI: keystore берётся из секрета', /ANDROID_KEYSTORE_BASE64/.test(androidFlow) && /release\.jks/.test(androidFlow))
+  check('android CI: сертификат сверяется по SHA-256', /ANDROID_CERT_SHA256/.test(androidFlow) && /cert-sha256\.py/.test(androidFlow) && /does not match/.test(androidFlow))
+  check('android CI: собирает APK и AAB', /assembleRelease/.test(androidFlow) && /bundleRelease/.test(androidFlow))
+  check('android CI: проверяет подпись apksigner и jarsigner', /apksigner" verify/.test(androidFlow) && /jarsigner/.test(androidFlow))
+  check('android CI: можно собрать оба формата сразу', /options: \[APK, AAB, BOTH\]/.test(androidFlow))
+  check('android CI: версия и versionCode проверяются', /Версия должна быть X\.Y\.Z/.test(androidFlow) && /versionCode должен быть целым/.test(androidFlow))
+  check('android CI: APK может попасть в Releases', /inputs\.publish_release/.test(androidFlow) && /android-v\$v/.test(androidFlow))
+  check('android CI: android-релиз не перебивает «latest» у Windows', /--latest=false/.test(androidFlow))
+
+  // 20.6 Android: манифест, ресурсы, gradle.
+  const manifest = readLocal('native/android/app/src/main/AndroidManifest.xml')
+  check('android: есть доступ в интернет', manifest.includes('android.permission.INTERNET'))
+  check('android: только https', manifest.includes('android:usesCleartextTraffic="false"'))
+  check('android: тема приложения подключена', manifest.includes('android:theme="@style/AppTheme"'))
+  check('android: активити экспортирована (требование Android 12+)', manifest.includes('android:exported="true"'))
+  check('android: иконка адаптивная', manifest.includes('android:icon="@mipmap/ic_launcher"'))
+  check('android: лишних разрешений нет', !/android\.permission\.(CAMERA|POST_NOTIFICATIONS|FOREGROUND_SERVICE|ACCESS_FINE_LOCATION)/.test(manifest))
+  check('android: название из ресурсов', manifest.includes('android:label="@string/app_name"'))
+  const styles = readLocal('native/android/app/src/main/res/values/styles.xml')
+  check('android: тема без панели действий', /parent="android:Theme\.Material\.NoActionBar"/.test(styles))
+  const androidGradle = readLocal('native/android/app/build.gradle')
+  check('android: идентификатор приложения tj.bozortj.app', /applicationId 'tj\.bozortj\.app'/.test(androidGradle))
+  check('android: buildConfig включён (нужен для ключей Supabase)', /buildFeatures \{ buildConfig true \}/.test(androidGradle))
+  check('android: подпись обязательна', /unsigned packages are disabled/.test(androidGradle) && /signingConfigs \{/.test(androidGradle))
+  check('android: debug-вариант отключён', /withBuildType\('debug'\)/.test(androidGradle))
+  const mainActivity = readLocal('native/android/app/src/main/java/tj/bozortj/app/MainActivity.java')
+  check('android: открывает живой сайт BozorTJ', mainActivity.includes("LIVE_HOST = \"parvizbozor.github.io\"") && mainActivity.includes('/parvizbozor.tj/'))
+  check('android: фото товара выбираются из галереи', /onShowFileChooser/.test(mainActivity) && /ACTION_GET_CONTENT/.test(mainActivity))
+  check('android: внешние ссылки уходят в браузер', /ACTION_VIEW/.test(mainActivity))
+  check('android: выход по двойному «назад»', /onBackPressed/.test(mainActivity) && /2000/.test(mainActivity))
+
+  // 20.7 Windows Electron: окно с живым сайтом и понятные загрузки.
+  const winMain = readLocal('native/windows/main.cjs')
+  check('windows app: открывает живой сайт BozorTJ', winMain.includes("LIVE_HOST = 'parvizbozor.github.io'") && winMain.includes("LIVE_PATH = '/parvizbozor.tj/'"))
+  check('windows app: внешние ссылки в браузере', /setWindowOpenHandler/.test(winMain) && /shell\.openExternal/.test(winMain))
+  check('windows app: скачивание файлов с показом папки', /will-download/.test(winMain) && /showItemInFolder/.test(winMain))
+  check('windows app: одно окно на систему', /requestSingleInstanceLock/.test(winMain))
+  check('windows app: офлайн-страница', /offline\.html/.test(winMain) && /Нет связи с интернетом/.test(readLocal('native/windows/offline.html')))
+
+  // 20.8 Кнопка «Скачать для Windows» в самой программе продавца.
+  const desktopLib = readLocal('src/lib/desktop.ts')
+  check('ссылка на EXE: постоянная, из Releases', desktopLib.includes("https://github.com/parvizbozor/parvizbozor.tj/releases/latest/download/BozorTJ-Setup.exe"))
+  check('ссылка на EXE: страница всех версий', desktopLib.includes("https://github.com/parvizbozor/parvizbozor.tj/releases'"))
+  check('ссылка на EXE: запасные x64 и 32-битный установщики', /DESKTOP_X64_URL/.test(desktopLib) && /DESKTOP_IA32_URL/.test(desktopLib))
+  check('ссылка на EXE: определяем, что открыта программа для Windows', /isDesktopApp/.test(desktopLib) && /Electron/.test(desktopLib))
+  const dlComponent = readLocal('src/components/desktop-download.tsx')
+  check('кнопка скачивания: подписана по-русски', /Скачать для Windows/.test(dlComponent) && /Программа для компьютера/.test(dlComponent))
+  check('кнопка скачивания: предупреждает про SmartScreen', /SmartScreen|защитила ваш компьютер/.test(dlComponent) && /Выполнить в любом случае/.test(dlComponent))
+  check('кнопка скачивания: в настройках магазина', /<DesktopDownload \/>/.test(adminTs19) && /import DesktopDownload/.test(adminTs19))
+  check('кнопка скачивания: на экране выбора программы', /<DesktopDownload compact \/>/.test(entrySrc))
+  const programCss20 = readLocal('src/program.css')
+  check('кнопка скачивания: оформлена и в тёмной теме', /\.dl-btn\.primary\{/.test(programCss20) && /:root\[data-theme=dark\] \.dl-note/.test(programCss20))
+  check('кнопка скачивания: не ломает узкие экраны', /@media \(max-width:520px\)\{\.dl-card/.test(programCss20))
+
+  // 20.9 Lockfile Windows нужен для npm ci на CI.
+  const winLock = JSON.parse(readLocal('native/windows/package-lock.json'))
+  check('windows: lockfile для npm ci', winLock.lockfileVersion >= 2 && winLock.packages[''].devDependencies.electron === '22.3.27')
 }
 
 // ============ Итог ============

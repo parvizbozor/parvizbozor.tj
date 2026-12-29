@@ -1,0 +1,199 @@
+name: BozorTJ — Windows EXE в Releases
+
+# Собирает программу для ПК (Windows) и публикует её в GitHub Releases,
+# чтобы продавец мог скачать EXE по постоянной ссылке:
+#   https://github.com/parvizbozor/parvizbozor.tj/releases/latest/download/BozorTJ-Setup.exe
+#
+# Внутри архива три файла:
+#   BozorTJ-Setup.exe  — универсальный установщик (сам выбирает x64 или 32 бита)
+#   BozorTJ-x64.exe    — установщик только для 64-битной Windows
+#   BozorTJ-ia32.exe   — установщик для старой 32-битной Windows
+#   SHA256SUMS.txt     — контрольные суммы (проверка целостности)
+#
+# Сборка неподписанная (как в Smart Maktab): при первом запуске Windows
+# покажет «SmartScreen». Инструкция для продавца встроена в описание релиза.
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: 'Версия X.Y.Z (например 1.0.1)'
+        type: string
+        required: true
+      publish_release:
+        description: 'Публиковать в Releases (снять галочку — только собрать и отдать файлом)'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: bozortj-windows-${{ inputs.release_version }}
+  cancel-in-progress: false
+
+env:
+  BOZOR_RELEASE_VERSION: ${{ inputs.release_version }}
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: native/windows
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Проверить версию
+        run: |
+          $v = $env:BOZOR_RELEASE_VERSION
+          if ($v -notmatch '^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$') {
+            throw "Версия должна быть в формате X.Y.Z, получено: '$v'"
+          }
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: native/windows/package-lock.json
+
+      - name: Установить зависимости
+        run: npm ci --no-audit --no-fund
+
+      - name: Собрать установщики (x64 и 32 бита)
+        env:
+          # Никакой подписи: сертификата пока нет, сборка честно помечается как неподписанная.
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npm run dist
+
+      - name: Проверить, что установщики собрались и не подписаны
+        run: |
+          $dir = 'unsigned-release'
+          $files = Get-ChildItem $dir -Filter '*.exe' -File
+          if ($files.Count -lt 2) { throw "Ожидались два установщика, найдено: $($files.Count)" }
+          foreach ($f in $files) {
+            $mb = [math]::Round($f.Length / 1MB, 1)
+            Write-Host "$($f.Name) — $mb МБ"
+            if ($f.Length -lt 1MB) { throw "$($f.Name) подозрительно маленький" }
+            if ($f.Length -gt 400MB) { throw "$($f.Name) больше 400 МБ" }
+            $sig = Get-AuthenticodeSignature $f.FullName
+            Write-Host "  подпись: $($sig.Status)"
+            if ($sig.Status -ne 'NotSigned') { throw "$($f.Name) неожиданно подписан — проверьте режим сборки" }
+          }
+
+      - name: Разложить файлы для релиза
+        run: |
+          New-Item -ItemType Directory -Force -Path dist-release | Out-Null
+          $x64 = Get-ChildItem unsigned-release -Filter '*x64*.exe' -File | Select-Object -First 1
+          $ia32 = Get-ChildItem unsigned-release -Filter '*ia32*.exe' -File | Select-Object -First 1
+          if (-not $x64) { throw 'Нет установщика x64' }
+          if (-not $ia32) { throw 'Нет установщика ia32' }
+          Copy-Item $x64.FullName dist-release/BozorTJ-x64.exe
+          Copy-Item $ia32.FullName dist-release/BozorTJ-ia32.exe
+          "x64: $($x64.Name)" | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          "ia32: $($ia32.Name)" | Out-File -Append $env:GITHUB_STEP_SUMMARY
+
+      - name: Установить NSIS и собрать универсальный установщик
+        run: |
+          choco install nsis --no-progress -y
+          $makensis = 'C:\Program Files (x86)\NSIS\makensis.exe'
+          if (-not (Test-Path $makensis)) { throw 'NSIS не установился' }
+          & $makensis `
+            "/DX64_EXE=$PWD\dist-release\BozorTJ-x64.exe" `
+            "/DIA32_EXE=$PWD\dist-release\BozorTJ-ia32.exe" `
+            "/DOUT_FILE=$PWD\dist-release\BozorTJ-Setup.exe" `
+            "/DPRODUCT_VERSION=$env:BOZOR_RELEASE_VERSION" `
+            universal-installer.nsi
+          if ($LASTEXITCODE -ne 0) { throw "makensis вернул $LASTEXITCODE" }
+          $setup = Get-Item 'dist-release/BozorTJ-Setup.exe'
+          Write-Host "Универсальный установщик: $([math]::Round($setup.Length / 1MB, 1)) МБ"
+          if ($setup.Length -gt 400MB) { throw 'Универсальный установщик больше 400 МБ' }
+
+      - name: Контрольные суммы
+        run: |
+          Push-Location dist-release
+          Get-ChildItem -File -Filter '*.exe' |
+            Sort-Object Name |
+            ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } |
+            Set-Content -Encoding ascii SHA256SUMS.txt
+          Pop-Location
+          Get-Content dist-release/SHA256SUMS.txt
+
+      - name: Описание релиза
+        run: |
+          $v = $env:BOZOR_RELEASE_VERSION
+          $notes = @"
+          ## BozorTJ для компьютера — версия $v
+
+          Одна программа для покупателя и продавца. Внутри — живой сайт BozorTJ:
+          товары, магазины и заказы на сервере, поэтому телефон и компьютер видят одно и то же.
+
+          ### Как установить
+          1. Скачайте **BozorTJ-Setup.exe** (подходит и для 64-битной, и для 32-битной Windows).
+          2. Запустите файл.
+          3. Windows покажет синее окно **«Система Windows защитила ваш компьютер»**.
+             Это нормально: сборка неподписанная (сертификат подписи стоит денег).
+             Нажмите **«Подробнее»** → **«Выполнить в любом случае»**.
+          4. Дальше установка обычная: ярлык появится на рабочем столе.
+
+          ### Проверка целостности (по желанию)
+          В PowerShell: ``Get-FileHash .\BozorTJ-Setup.exe -Algorithm SHA256`` — сверьте результат с SHA256SUMS.txt.
+
+          ### Файлы
+          - **BozorTJ-Setup.exe** — универсальный установщик (рекомендуется)
+          - **BozorTJ-x64.exe** — только 64-битная Windows
+          - **BozorTJ-ia32.exe** — только 32-битная Windows
+          - **SHA256SUMS.txt** — контрольные суммы SHA-256
+
+          Требования: Windows 10 или 11 (а также Windows 7/8.1), 200 МБ на диске.
+          "@
+          $notes | Out-File -Encoding utf8 release-notes.md
+          Get-Content release-notes.md | Select-Object -First 5
+
+      - name: Публикация в GitHub Releases
+        if: ${{ inputs.publish_release }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $v = $env:BOZOR_RELEASE_VERSION
+          $repo = $env:GITHUB_REPOSITORY
+          if ($repo -ne 'parvizbozor/parvizbozor.tj') {
+            throw "Публикация разрешена только из parvizbozor/parvizbozor.tj, сейчас: $repo"
+          }
+          $isPrivate = gh api "repos/$repo" --jq '.private'
+          if ($isPrivate -ne 'false') { throw 'Репозиторий должен быть публичным — иначе файлы релиза не скачать без входа' }
+          if ($env:GITHUB_REF_NAME -ne 'main') {
+            throw "Публикация только с ветки main, сейчас: $env:GITHUB_REF_NAME"
+          }
+          $tag = "windows-v$v"
+          $exists = gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) { throw "Релиз $tag уже существует — поднимите версию" }
+          # --latest: постоянная ссылка releases/latest/download/BozorTJ-Setup.exe
+          gh release create $tag `
+            dist-release/BozorTJ-Setup.exe `
+            dist-release/BozorTJ-x64.exe `
+            dist-release/BozorTJ-ia32.exe `
+            dist-release/SHA256SUMS.txt `
+            --title "BozorTJ для Windows $v" `
+            --notes-file release-notes.md `
+            --target $env:GITHUB_SHA `
+            --latest
+          if ($LASTEXITCODE -ne 0) { throw 'gh release create не удался' }
+          $url = "https://github.com/$repo/releases/download/$tag/BozorTJ-Setup.exe"
+          "Скачать: $url" | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          Write-Host "Готово: $url"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BozorTJ-${{ inputs.release_version }}-Windows
+          path: |
+            native/windows/dist-release/BozorTJ-Setup.exe
+            native/windows/dist-release/BozorTJ-x64.exe
+            native/windows/dist-release/BozorTJ-ia32.exe
+            native/windows/dist-release/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14

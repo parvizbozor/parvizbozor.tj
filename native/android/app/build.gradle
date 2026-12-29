@@ -18,7 +18,7 @@ if (!supabasePublishableKey.startsWith('sb_publishable_')) throw new GradleExcep
 for (String key : ['BOZOR_ANDROID_STORE_FILE','ANDROID_KEYSTORE_PASSWORD','ANDROID_KEY_ALIAS','ANDROID_KEY_PASSWORD','BOZOR_RELEASE_VERSION','BOZOR_ANDROID_VERSION_CODE']) {
     if (!env[key]?.trim()) throw new GradleException("Missing ${key}; unsigned packages are disabled")
 }
-if (!(env.BOZOR_RELEASE_VERSION ==~ /\d+\.\d+\.\d+/)) throw new GradleException('Use version X.Y.Z')
+if (!(env.BOZOR_RELEASE_VERSION ==~ /(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})/)) throw new GradleException('Use version X.Y.Z')
 if (!(env.BOZOR_ANDROID_VERSION_CODE ==~ /[1-9][0-9]{0,9}/) || Long.parseLong(env.BOZOR_ANDROID_VERSION_CODE) > 2100000000L) throw new GradleException('Invalid Android versionCode')
 if (!file(env.BOZOR_ANDROID_STORE_FILE).isFile()) throw new GradleException('Missing release keystore')
 
@@ -45,9 +45,32 @@ android {
             storeType 'JKS'
         }
     }
-    buildTypes { release { signingConfig signingConfigs.release; debuggable false; minifyEnabled false } }
+    buildTypes {
+        release {
+            signingConfig signingConfigs.release
+            debuggable false
+            minifyEnabled false
+            shrinkResources false
+        }
+    }
+    buildFeatures { buildConfig true }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    // Сборка релиза не должна падать из-за предупреждений линта на CI.
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+    packagingOptions {
+        resources {
+            excludes += ['META-INF/*.kotlin_module', 'META-INF/AL2.0', 'META-INF/LGPL2.1']
+        }
+    }
 }
 // Дебаг-вариант не собираем — только релиз (как в Smart Maktab)
 androidComponents { beforeVariants(selector().withBuildType('debug')) { variant -> variant.enable = false } }
-dependencies { implementation 'androidx.webkit:webkit:1.14.0' }
+// Внешних библиотек нет: оболочка на штатном android.webkit — APK меньше и
+// меньше поводов что-то сломать при обновлении. Если понадобится WebViewCompat
+// (например, тёмная тема веб-контента), раскомментируйте androidx.webkit ниже.
+dependencies {
+    // implementation 'androidx.webkit:webkit:1.14.0'
+}

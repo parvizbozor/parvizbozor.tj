@@ -12,6 +12,7 @@ import './program.css'
 import { Icon } from './icons'
 import { initTheme } from './lib/theme'
 import { clearRole, goToRole, roleTitle, saveRole, storedRole, type AppRole } from './lib/role'
+import DesktopDownload from './components/desktop-download'
 
 initTheme()
 
@@ -94,6 +95,7 @@ function Entry() {
         </button>
       </div>
 
+      <DesktopDownload compact />
       <div className="pick-foot">BozorTJ · маркетплейс Таджикистана · выбор можно поменять в настройках</div>
     </div>
   )

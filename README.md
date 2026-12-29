@@ -37,7 +37,7 @@
 | Настройки | `src/config.ts` | `SUPABASE_URL` / `SUPABASE_PUBLISHABLE_KEY` / `IS_LIVE_MODE` |
 | Android | `native/android/` | WebView-wrapper (Manifest, build.gradle, keys) |
 | Windows | `native/windows/` | Electron + electron-builder (NSIS) |
-| CI | `.github/workflows/` | Только ручная сборка Android (workflow_dispatch) — авто-сборка убрана |
+| CI | `.github/workflows/` | Ручные сборки: Android APK/AAB и Windows EXE → Releases (`docs/BUILD-APPS.md`) |
 
 ## 🚀 Запуск
 
@@ -119,11 +119,28 @@ Edge Function проверяет сумму, получателя, дату и �
 - `DESIGN.md` — проект UI/UX трёх программ.
 - `marketplace-plan.md` — бизнес-модель и тарифы.
 
+## 📲 Скачать программы
+
+| Программа | Где взять |
+|---|---|
+| 🖥️ **Windows (EXE)** | [Скачать BozorTJ-Setup.exe](https://github.com/parvizbozor/parvizbozor.tj/releases/latest/download/BozorTJ-Setup.exe) — универсальный установщик (64 и 32 бита) |
+| 📱 **Android (APK)** | Actions → «BozorTJ — Android APK/AAB» → артефакт `BozorTJ-<версия>-BOTH-signed` (или Releases, тег `android-v*`) |
+| 🏬 **Google Play (AAB)** | файл `.aab` из той же сборки → Play Console |
+
+Внутри панели магазина кнопка скачивания EXE уже есть:
+**Настройки → «Программа для компьютера»**.
+
 ## 🔧 Продление и сборка
 
-- Android: см. `native/android/keys/README.md` (ключа нет в репозитории — в Google Drive).
-- Windows: `native/windows/package.json` → `npm run dist`.
-- CI: `.github/workflows/`.
+Подробно — `docs/BUILD-APPS.md`. Коротко:
+
+- **Android APK/AAB:** Actions → «BozorTJ — Android APK/AAB» (формат `APK`/`AAB`/`BOTH`).
+  Ключ подписи не в репозитории — в Google Drive (`native/android/keys/README.md`),
+  на CI подаётся секретом `ANDROID_KEYSTORE_BASE64` и сверяется по SHA-256 сертификата.
+- **Windows EXE:** Actions → «BozorTJ — Windows EXE в Releases» (версия `X.Y.Z`).
+  Сборка публикуется в Releases тегом `windows-vX.Y.Z`; постоянная ссылка —
+  `releases/latest/download/BozorTJ-Setup.exe`.
+- Локально: `cd native/windows && BOZOR_RELEASE_VERSION=1.0.0 npm run dist`.
 
 ## 🌐 Хостинг (ручной деплой)
 
