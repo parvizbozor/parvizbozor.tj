@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { AccessStatus, Category, DemoOrder, Product, Store } from './data'
 import { PLANS, fmt } from './data'
 import * as store from './store'
@@ -742,6 +742,107 @@ function ReceiptsPage(p: {
 
 /* ---------------- Настройки платформы ---------------- */
 
+/* ---------------- Пользователи (как в SmartMaktab) ---------------- */
+
+const ROLE_LABELS: Record<string, string> = {
+  super_admin: '👑 Владелец',
+  seller: '🏪 Магазин',
+  buyer: '🛒 Покупатель',
+  pending: '⏳ Без роли',
+}
+
+function ParvizAccounts(p: { notify: (m: string) => void }) {
+  const [accounts, setAccounts] = useState<store.AdminAccount[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [custom, setCustom] = useState('')
+  const [issued, setIssued] = useState<{ login: string; password: string } | null>(null)
+  const [busy, setBusy] = useState('')
+
+  async function load() {
+    setLoading(true)
+    const r = await store.adminListAccounts()
+    setLoading(false)
+    if (!r.ok) {
+      setError(r.error || 'Не удалось загрузить список аккаунтов.')
+      return
+    }
+    setError('')
+    setAccounts(r.accounts)
+  }
+
+  useEffect(() => {
+    void load()
+  }, [])
+
+  return (
+    <div className="panel" style={{ maxWidth: 900 }}>
+      <h3>👥 Пользователи</h3>
+      <div className="panel-sub">
+        Все аккаунты платформы. «🔑 Новый пароль» выдаёт пароль сразу на экране — почта не нужна (так же сделано в SmartMaktab).
+      </div>
+      <div className="field">
+        <label>Свой пароль для сброса (необязательно)</label>
+        <input value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="пусто — сгенерируем временный (BZ-XXXX-XXXX)" />
+      </div>
+      {issued && (
+        <div className="note-box" style={{ background: '#ecfdf5', borderColor: '#a7f3d0', color: '#065f46' }}>
+          ✅ Новый пароль для <b>{issued.login}</b>: <b>{issued.password}</b> — передай человеку, он сменит его в панели.
+        </div>
+      )}
+      {error && (
+        <div className="note-box" style={{ background: '#fef2f2', borderColor: '#fecaca', color: '#991b1b' }}>{error}</div>
+      )}
+      {loading ? (
+        <div className="panel-sub">Загружаем список…</div>
+      ) : (
+        <div style={{ overflowX: 'auto' }}>
+          <table className="tbl">
+            <thead>
+              <tr><th>Логин</th><th>Роль</th><th>Магазин</th><th>Последний вход</th><th /></tr>
+            </thead>
+            <tbody>
+              {accounts.map((a) => (
+                <tr key={a.id}>
+                  <td>
+                    <b>{a.login}</b>
+                    <div style={{ fontSize: 11, color: '#94a3b8' }}>{a.full_name || a.email}</div>
+                  </td>
+                  <td>{ROLE_LABELS[a.role] || a.role}</td>
+                  <td>{a.store_name || '—'}</td>
+                  <td style={{ fontSize: 12, color: '#64748b' }}>
+                    {a.last_sign_in_at ? new Date(a.last_sign_in_at).toLocaleString('ru-RU') : 'не входил'}
+                  </td>
+                  <td>
+                    <button
+                      className="chip-f"
+                      disabled={busy === a.id}
+                      onClick={async () => {
+                        setBusy(a.id)
+                        const r = await store.adminResetAccountPassword({ userId: a.id }, custom)
+                        setBusy('')
+                        if (!r.ok) { p.notify('❌ ' + (r.error || 'Не удалось сменить пароль')); return }
+                        setIssued({ login: r.login || a.login, password: r.temporaryPassword || custom })
+                        p.notify('✅ Новый пароль выдан')
+                      }}
+                    >
+                      {busy === a.id ? '…' : '🔑 Новый пароль'}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+              {!accounts.length && (
+                <tr><td colSpan={5} style={{ color: '#94a3b8' }}>Пока нет аккаунтов.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <button className="btn-primary" style={{ flex: 'none', padding: '12px 28px', marginTop: 8 }} onClick={() => void load()}>🔄 Обновить список</button>
+    </div>
+  )
+}
+
 function ParvizSettings(p: { notify: (m: string) => void; stores: Store[]; onResetLoginPassword: (login: string, newPassword: string) => void; onAssignSeller: (login: string, storeId: number) => void }) {
   const [commission, setCommission] = useState('5')
   const [supportPhone, setSupportPhone] = useState('+992 90 000 00 00')
@@ -776,6 +877,8 @@ function ParvizSettings(p: { notify: (m: string) => void; stores: Store[]; onRes
         </div>
         <button className="btn-primary" style={{ flex: 'none', padding: '12px 28px' }} onClick={() => p.notify('✅ Настройки платформы сохранены')}>Сохранить</button>
       </div>
+
+      <ParvizAccounts notify={p.notify} />
 
       <div className="panel" style={{ maxWidth: 720 }}>
         <h3>🔑 Мой пароль (вход в панель)</h3>
