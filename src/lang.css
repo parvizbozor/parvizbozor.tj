@@ -1,0 +1,130 @@
+/* Экран выбора языка и переключатель RU/TG — цвета заданы жёстко,
+   чтобы кнопки читались и в светлой, и в тёмной теме. */
+
+.lang-gate-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  background: rgba(15, 23, 42, 0.6);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+
+.lang-gate {
+  width: 100%;
+  max-width: 360px;
+  padding: 22px 20px 18px;
+  border-radius: 20px;
+  background: #ffffff;
+  color: #0f172a;
+  box-shadow: 0 24px 70px rgba(2, 6, 23, 0.45);
+}
+
+.lang-gate-title {
+  margin: 0 0 4px;
+  font-size: 20px;
+  font-weight: 800;
+  color: #0f172a;
+  -webkit-text-fill-color: #0f172a;
+}
+
+.lang-gate-sub {
+  margin: 0 0 10px;
+  font-size: 16px;
+  font-weight: 700;
+  color: #1e293b;
+  -webkit-text-fill-color: #1e293b;
+}
+
+.lang-gate-hint {
+  margin: 0 0 16px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: #475569;
+  -webkit-text-fill-color: #475569;
+}
+
+.lang-gate-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.lang-gate-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 14px 16px;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 14px;
+  background: #f8fafc;
+  color: #0f172a;
+  -webkit-text-fill-color: #0f172a;
+  font-family: inherit;
+  font-size: 17px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.12s, border-color 0.12s, background 0.12s;
+}
+
+.lang-gate-btn:hover,
+.lang-gate-btn:focus-visible {
+  border-color: #2563eb;
+  background: #eff6ff;
+  outline: none;
+}
+
+.lang-gate-btn:active {
+  transform: scale(0.99);
+}
+
+.lang-gate-flag {
+  font-size: 22px;
+  line-height: 1;
+}
+
+.lang-gate-continue {
+  width: 100%;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  -webkit-text-fill-color: #1d4ed8;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.lang-switch {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.lang-chip {
+  padding: 4px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #334155;
+  -webkit-text-fill-color: #334155;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.lang-chip.on {
+  border-color: #2563eb;
+  background: #eff6ff;
+  color: #1d4ed8;
+  -webkit-text-fill-color: #1d4ed8;
+}
