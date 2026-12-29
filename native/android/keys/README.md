@@ -1,45 +1,83 @@
-# Файл подписи BozorTJ (Android) — ПОЛОЖЕНИЕ
+# Файл подписи BozorTJ (Android) — где лежит и как подключить
 
-**Файл подписи НЕ хранится в репозитории.** Он лежит в **Google Drive** (архив с ключом + реквизитами):
+**Файл подписи НЕ хранится в репозитории.** Он лежит в закрытом архиве на **Google Drive**:
 
-📦 **Скачать архив:** https://drive.google.com/file/d/1MfRztj_kEohuCS53eBPQLM-_nCniUNxu/view?usp=drivesdk
+📦 **Актуальный архив (v2, PKCS12):**
+https://drive.google.com/file/d/1bgEhmWDyZmdrtSsdQKviAIGmG0H6GwwW/view
 
-Архе в **такое строение, как у Smart Maktab** — папка `BozorTJ_Android_Release_Key\`:
-- `bozortj-release.jks` — основной keystore (подписывает APK/AAB, `storeType JKS`)
-- `bozortj-release.cer` — сертификат (DER)
-- `ANDROID_KEYSTORE_BASE64.txt` — keystore в base64 (для GitHub secret)
-- `ANDROID_CERT_SHA256.txt` — SHA-256 сертификата (для GitHub variable)
+Что внутри (`BozorTJ_Android_Release_Key_v2_PKCS12.zip`):
 
-## Реквизиты подписи
+| Файл | Зачем |
+|---|---|
+| `bozortj-release.p12` | сам ключ подписи (PKCS12) — им подписываются APK и AAB |
+| `bozortj-release.cer` | сертификат (DER) — для Play Console |
+| `ANDROID_KEYSTORE_BASE64.txt` | тот же ключ в base64 — это значение секрета GitHub |
+| `ANDROID_CERT_SHA256.txt` | SHA-256 сертификата — значение переменной GitHub |
+| `ЧИТАЙ-МЕНЯ.txt` | те же реквизиты по-русски |
+
+## Реквизиты подписи (v2)
 
 | Параметр | Значение |
 |---|---|
 | **Alias** | `bozortj` |
-| **Password store** | `bozortj123` |
-| **Password key** | `bozortj123` |
-| **SHA-256 сертификата** | `f6b68276e2a4d63a199e2aed709be98eb860d99458ef74e0f102f7cd518b1fde` |
+| **Пароль хранилища** | `bozortj123` |
+| **Пароль ключа** | `bozortj123` |
+| **Тип хранилища** | `PKCS12` (в CI определяется автоматически) |
+| **SHA-256 сертификата** | `57023a843a9ac856c12df9d8ffe799c77669e2bdd53d9db8fbcedd4cb5d90175` |
+| **Сертификат действует до** | 01.01.2050 |
+
+## ⚠️ Что было не так со старым архивом
+
+Первый ключ (`bozortj-release.jks`, SHA-256 `f6b6…1fde`) собрал скрипт-генератор с ошибкой:
+в файл попадал **открытый** ключ вместо зашифрованного закрытого, а обязательная
+контрольная сумма хранилища не записывалась вовсе. Такой файл не читает ни `keytool`,
+ни Gradle — сборка падала с `Failed to read key bozortj from store … : null`.
+
+Поэтому ключ пересобран стандартным PKCS12 (`make_keystore.py` в этой папке).
+Старым `.jks` подписать ничего нельзя — он больше не используется.
+
+⚠️ Если приложение уже опубликовано в Google Play со старым ключом — Play не примет
+обновление с новым ключом. На момент пересборки публикации не было, поэтому всё в порядке.
 
 ## Как подключить (GitHub Actions)
 
-1. Скачайте архив, откройте `bozortj-release.jks` и получите base64:
-   `base64 -w0 bozortj-release.jks`
-2. **GitHub → репозиторий → Settings → Secrets and variables → Actions → New repository secret**:
-   - `ANDROID_KEYSTORE_BASE64` — base64 из п.1
-   - `ANDROID_KEYSTORE_PASSWORD` = `bozortj123`
-   - `ANDROID_KEY_ALIAS` = `bozortj`
-   - `ANDROID_KEY_PASSWORD` = `bozortj123`
-   - **New repository variable**: `ANDROID_CERT_SHA256` = `f6b68276e2a4d63a199e2aed709be98eb860d99458ef74e0f102f7cd518b1fde`
-3. Workflow **«BozorTJ — Android APK/AAB»** расшифрует secret, проверит сертификат по `ANDROID_CERT_SHA256` и подпишет сборку.
-   Форматы: `APK`, `AAB` или `BOTH`; при желании APK можно сразу положить в Releases (тег `android-vX.Y.Z`).
-4. Сборка для Windows (EXE) описана там же, но ключей не требует:
-   `docs/BUILD-APPS.md` и `native/windows/README.md`.
+**GitHub → репозиторий → Settings → Secrets and variables → Actions:**
+
+| Имя | Тип | Значение |
+|---|---|---|
+| `ANDROID_KEYSTORE_BASE64` | secret | содержимое `ANDROID_KEYSTORE_BASE64.txt` (одна строка base64) |
+| `ANDROID_KEYSTORE_PASSWORD` | secret | `bozortj123` |
+| `ANDROID_KEY_ALIAS` | secret | `bozortj` |
+| `ANDROID_KEY_PASSWORD` | secret | `bozortj123` |
+| `ANDROID_CERT_SHA256` | **variable** | `57023a843a9ac856c12df9d8ffe799c77669e2bdd53d9db8fbcedd4cb5d90175` |
+
+После этого workflow **«BozorTJ — Android APK/AAB»** соберёт подписанные APK и AAB:
+
+1. развернёт ключ из base64;
+2. определит тип хранилища (JKS/PKCS12), alias и пароль ключа — сам;
+3. сверит SHA-256 сертификата с переменной `ANDROID_CERT_SHA256` и остановится при несовпадении;
+4. соберёт `assembleRelease` и/или `bundleRelease`;
+5. проверит подпись (`apksigner verify`, `jarsigner -verify`);
+6. отдаст файлы `BozorTJ-<версия>.apk` и `BozorTJ-<версия>.aab` (+ в Releases, если включено).
+
+Хотите проверить всю цепочку **без секретов** — запустите тот же workflow с
+галочкой **«ПРОВЕРКА: собрать на временном ключе»** (`temp_key`). Сборка пройдёт
+целиком, APK будет помечен как `-TEMP-signed`, в Releases он не попадёт.
+
+## Если понадобится новый ключ
+
+```bash
+pip install cryptography
+python3 native/android/keys/make_keystore.py --out /tmp/keys
+```
+
+Скрипт напечатает alias, пароли, SHA-256 сертификата и base64 для секрета и
+сложит файлы (`.p12`, `.cer`, `ANDROID_KEYSTORE_BASE64.txt`,
+`ANDROID_CERT_SHA256.txt`, `ЧИТАЙ-МЕНЯ.txt`) в указанную папку.
 
 ## ⚠️ Важно (безопасность)
 
-- **Файл подписи — цифровое ождество приложения.** Никому не показывайте архив, ключ и пароли.
-- Храните архив в правильном месте: не в открытом репозитории, не в общем чате.
-- Для Google Play с этого ключа делается **upload key** — Play Console спросит при первом отправлении AAB.
-
-##make_keystore.py
-
-`make_keystore.py` в этой папке — скрипт-генератор нового ключа (если по какой-то причине нужен сменить). Запуск: `python3 make_keystore.py` (требует `cryptography`).
+- **Файл подписи — цифровое удостоверение приложения.** Никому не показывайте архив, ключ и пароли.
+- Храните архив только в закрытом месте (Google Drive / менеджер секретов), не в Git и не в чате.
+- Для Google Play этот ключ — **upload key**; сертификат `bozortj-release.cer` пригодится при первом AAB.
+- Ключ в Git не попадёт: `*.jks`, `*.p12`, `*.cer`, `*.txt` в `native/android/keys/` и архивы ключа в `.gitignore`.
