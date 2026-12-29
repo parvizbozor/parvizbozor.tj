@@ -6,6 +6,7 @@ import * as store from './store'
 import { LIVE } from './store'
 import Parviz, { ParvizLogin, ParvizRecovery } from './parviz'
 import type { Category, DemoOrder, Product, Store } from './store'
+import { initTheme } from './lib/theme'
 
 export default function ParvizApp() {
   const [parvizLoggedIn, setParvizLoggedIn] = useState(false)
@@ -140,5 +141,7 @@ export default function ParvizApp() {
     </>
   )
 }
+
+initTheme({ systemDefault: false })
 
 createRoot(document.getElementById('root')!).render(<ParvizApp />)

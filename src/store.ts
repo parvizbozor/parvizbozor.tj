@@ -341,6 +341,7 @@ export interface BuyerProfile {
   role: string
   fullName: string
   phone: string
+  city: string
 }
 
 /** Код ошибки из Edge Function (supabase-js кладёт тело ответа в error.context). */
@@ -481,11 +482,93 @@ export async function getBuyerProfile(): Promise<BuyerProfile | null> {
         role: r.profile.role || 'buyer',
         fullName: r.profile.full_name || r.profile.display_name || '',
         phone: r.profile.phone || '',
+        city: r.profile.city || '',
       }
     }
     return null
   }
   return load<BuyerProfile | null>('buyer', null)
+}
+
+// ============================================================
+// Покупатель: правка своего профиля, логина и пароля
+// ============================================================
+
+export interface ProfileUpdate {
+  fullName?: string
+  phone?: string
+  city?: string
+}
+
+/**
+ * Имя, телефон и город — через RPC update_my_profile (SECURITY DEFINER):
+ * функция трогает только строку текущего пользователя (auth.uid()).
+ */
+export async function updateMyProfile(input: ProfileUpdate): Promise<{ ok: boolean; error?: string }> {
+  if (!(LIVE && supabase)) {
+    const current = load<BuyerProfile | null>('buyer', null)
+    if (!current) return { ok: false, error: authErrorMessage('not_authenticated') }
+    save('buyer', {
+      ...current,
+      fullName: input.fullName?.trim() || current.fullName,
+      phone: input.phone?.trim() || current.phone,
+      city: input.city?.trim() || current.city || '',
+    })
+    return { ok: true }
+  }
+
+  const name = input.fullName?.trim() ?? null
+  if (name !== null && name.length < 2) return { ok: false, error: authErrorMessage('full_name_required') }
+
+  const r = await rpc<{ ok?: boolean; error?: string }>('update_my_profile', {
+    p_full_name: name,
+    p_phone: input.phone?.trim() ?? null,
+    p_city: input.city?.trim() ?? null,
+  })
+  if (r?.ok) return { ok: true }
+  return { ok: false, error: authErrorMessage(r?.error || 'profile_update_failed') }
+}
+
+/**
+ * Смена логина: логин — это синтетический email в Supabase Auth, поэтому
+ * меняем через Edge Function «change-login» (Admin API, как в SmartMaktab).
+ */
+export async function changeMyLogin(rawLogin: string): Promise<{ ok: boolean; error?: string; login?: string }> {
+  const parsed = normalizeLogin(rawLogin)
+  if (!parsed.valid) return { ok: false, error: authErrorMessage(parsed.error || 'invalid_login') }
+
+  if (!(LIVE && supabase)) {
+    const current = load<BuyerProfile | null>('buyer', null)
+    if (!current) return { ok: false, error: authErrorMessage('not_authenticated') }
+    save('buyer', { ...current, login: parsed.handle, email: parsed.email })
+    return { ok: true, login: parsed.handle }
+  }
+
+  let data: { ok?: boolean; error?: string; login?: string } | null = null
+  let failure: unknown = null
+  try {
+    const response = await supabase.functions.invoke('change-login', { body: { login: parsed.handle } })
+    data = response.data
+    failure = response.error
+  } catch (error) {
+    failure = error
+  }
+  if (failure && !data) return { ok: false, error: await functionErrorCode(failure) }
+  if (!data || data.ok !== true) return { ok: false, error: authErrorMessage(data?.error || 'login_change_failed') }
+  return { ok: true, login: data.login || parsed.handle }
+}
+
+/** Смена пароля под своей сессией — штатный supabase.auth.updateUser. */
+export async function changeMyPassword(password: string): Promise<{ ok: boolean; error?: string }> {
+  if (password.length < 6) return { ok: false, error: authErrorMessage('password_too_short') }
+  if (LIVE && supabase) {
+    const { error } = await supabase.auth.updateUser({ password })
+    if (error) return { ok: false, error: await functionErrorCode(error) }
+    return { ok: true }
+  }
+  const current = load<BuyerProfile | null>('buyer', null)
+  if (!current) return { ok: false, error: authErrorMessage('not_authenticated') }
+  return { ok: true }
 }
 
 // ============ Продавец: регистрация ============

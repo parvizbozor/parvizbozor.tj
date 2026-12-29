@@ -5,10 +5,17 @@ import './index.css'
 import * as store from './store'
 import { LIVE } from './store'
 import Shop from './shop'
+import { initTheme } from './lib/theme'
 import type { Category, DemoOrder, Product, Promo, Store, Zone } from './store'
 
+// Телефонный каркас: страница не прокручивается, прокручивается только список.
+if (typeof document !== 'undefined') document.body.classList.add('app-viewport')
+initTheme()
+
+// Название платформы — постоянное: в шапке всегда BozorTJ, а не имя первого магазина.
+const SHOP_NAME = 'BozorTJ'
+
 export default function ShopApp() {
-  const [shopName, setShopName] = useState('BozorTJ')
   const [stores, setStores] = useState<Store[]>([])
   const [categories, setCategories] = useState<Category[]>([])
   const [products, setProducts] = useState<Product[]>([])
@@ -33,9 +40,6 @@ export default function ShopApp() {
     setProducts(pr)
     const os = await store.loadStoreOrders(st[0]?.id ?? 1)
     setOrders(os)
-    if (st[0]) {
-      setShopName(st[0].name)
-    }
     setLoading(false)
   }, [])
 
@@ -83,13 +87,33 @@ export default function ShopApp() {
   }
 
   if (loading) {
+    // Скелетон: шапка и меню на месте, вместо товаров — мягкие заглушки,
+    // чтобы контент не «прыгал» при загрузке.
     return (
-      <div style={{ padding: 40, textAlign: 'center', color: '#64748b' }}>
-        <div style={{ fontSize: 22, marginBottom: 8 }}>🛒</div>
-        Загружаем BozorTJ…
-        <div style={{ fontSize: 12, marginTop: 6 }}>
-          {LIVE ? ' онлайн-режим' : ' данные в браузере'}
+      <div className="shop-app">
+        <div className="shop-head">
+          <div className="shop-head-top">
+            <div className="skel skel-logo" />
+            <div className="skel skel-pill" />
+          </div>
+          <div className="skel skel-search" />
         </div>
+        <div className="phone-scroll">
+          <div className="skel skel-banner" />
+          <div className="skel-row">
+            {[0, 1, 2, 3].map((i) => <div className="skel skel-chip" key={i} />)}
+          </div>
+          <div className="grid2">
+            {[0, 1, 2, 3, 4, 5].map((i) => <div className="skel skel-card" key={i} />)}
+          </div>
+        </div>
+        <div className="bottom-nav">
+          <button>🏠<span>Главная</span></button>
+          <button>🧱<span>Каталог</span></button>
+          <button>🛒<span>Корзина</span></button>
+          <button>📦<span>Заказы</span></button>
+        </div>
+        <div className="skel-status">{LIVE ? 'Онлайн-режим BozorTJ' : 'Демо-данные в браузере'}</div>
       </div>
     )
   }
@@ -98,7 +122,7 @@ export default function ShopApp() {
     <>
       {toast && <div className="toast">{toast}</div>}
       <Shop
-        shopName={shopName}
+        shopName={SHOP_NAME}
         products={products}
         zones={zones}
         stores={stores}

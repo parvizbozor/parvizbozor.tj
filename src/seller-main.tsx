@@ -7,6 +7,7 @@ import * as store from './store'
 import { LIVE } from './store'
 import Admin from './admin'
 import type { Category, DemoOrder, Product, Promo, Store, Zone } from './store'
+import { initTheme } from './lib/theme'
 
 export default function SellerApp() {
   const [loggedIn, setLoggedIn] = useState(false)
@@ -291,5 +292,7 @@ function SellerLogin({ onLogin, onNotify }: { onLogin: (login: string, password:
     </div>
   )
 }
+
+initTheme({ systemDefault: false })
 
 createRoot(document.getElementById('root')!).render(<SellerApp />)
