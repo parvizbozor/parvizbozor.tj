@@ -111,6 +111,37 @@ jobs:
           fi
           echo "ANDROID_CERT_SHA256=$cert_sha" >> "$GITHUB_ENV"
 
+      # ВРЕМЕННО: понять, какой пароль подходит к ключу (значения не печатаем).
+      - name: Проверка ключа
+        continue-on-error: true
+        env:
+          KS: ${{ runner.temp }}/keys/release.jks
+          STOREPASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEYPASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -uo pipefail
+          mkdir -p /tmp/diag
+          {
+            echo "=== записи в keystore:"
+            keytool -list -keystore "$KS" -storepass "$STOREPASS" 2>&1 | tail -6
+            echo "=== alias из секрета: '$ALIAS'"
+            if [ -z "$ALIAS" ]; then echo "alias ПУСТОЙ"; fi
+            if keytool -certreq -alias "$ALIAS" -keystore "$KS" -storepass "$STOREPASS" -keypass "$KEYPASS" -file /tmp/k1.pem >/tmp/diag/k1.err 2>&1; then
+              echo "пароль ключа из секрета: ПОДХОДИТ"
+            else
+              echo "пароль ключа из секрета: НЕ ПОДХОДИТ"
+              head -3 /tmp/diag/k1.err
+            fi
+            if keytool -certreq -alias "$ALIAS" -keystore "$KS" -storepass "$STOREPASS" -keypass "$STOREPASS" -file /tmp/k2.pem >/dev/null 2>&1; then
+              echo "пароль хранилища как пароль ключа: ПОДХОДИТ"
+            else
+              echo "пароль хранилища как пароль ключа: НЕ ПОДХОДИТ"
+            fi
+            if [ "$STOREPASS" = "$KEYPASS" ]; then echo "секреты store/key совпадают"; else echo "секреты store/key РАЗНЫЕ"; fi
+            if keytool -exportcert -alias "$ALIAS" -keystore "$KS" -storepass "$STOREPASS" 2>/dev/null | sha256sum | awk '{print "SHA-256 сертификата alias: "$1}'; fi
+          } 2>&1 | tee /tmp/diag/keycheck.txt
+
       - name: Build signed package
         env:
           BOZOR_ANDROID_STORE_FILE: ${{ runner.temp }}/keys/release.jks
@@ -138,6 +169,7 @@ jobs:
         run: |
           set -uo pipefail
           mkdir -p /tmp/diag
+          cat /tmp/diag/keycheck.txt >> /tmp/diag/tail.txt 2>/dev/null
           for f in native/android/gradle-apk.log native/android/gradle-aab.log; do
             [ -f "$f" ] && tail -c 45000 "$f" >> /tmp/diag/tail.txt
           done
