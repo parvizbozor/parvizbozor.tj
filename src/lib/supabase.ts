@@ -4,6 +4,25 @@ import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, IS_LIVE_MODE } from '../config'
 // Реальный Supabase-клиент (только когда ключ настроен).
 export const IS_LIVE = IS_LIVE_MODE
 
+// Ссылка из письма «сброс пароля» приходит параметрами в адресе страницы:
+//   #access_token=…&type=recovery      → надо сразу предложить новый пароль
+//   #error=…&error_description=…       → ссылка истекла/уже использована
+// Читаем ДО создания клиента: supabase-js вычищает hash при инициализации,
+// и после этого отличить вход по ссылке от обычного входа нельзя.
+function readAuthLinkParams(): URLSearchParams {
+  if (typeof window === 'undefined' || !window.location) return new URLSearchParams()
+  const hash = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : ''
+  const search = window.location.search.startsWith('?') ? window.location.search.slice(1) : ''
+  return new URLSearchParams(hash || search)
+}
+
+const authLink = readAuthLinkParams()
+
+/** Пришли по ссылке «сброс пароля» из письма. */
+export const PASSWORD_RECOVERY_LINK = authLink.get('type') === 'recovery'
+/** Ссылка битая: `otp_expired`, `access_denied` и т.п. */
+export const AUTH_LINK_ERROR = authLink.get('error_description') || authLink.get('error') || ''
+
 export const supabase: SupabaseClient | null = IS_LIVE
   ? createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
       auth: { persistSession: true, autoRefreshToken: true },

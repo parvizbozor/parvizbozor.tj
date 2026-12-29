@@ -115,6 +115,59 @@ export function ParvizLogin(p: { onLogin: (email: string, password: string) => v
   )
 }
 
+/** Экран «задайте новый пароль» — открывается по ссылке из письма. */
+export function ParvizRecovery(p: {
+  errorText?: string
+  onSave: (password: string) => Promise<{ ok: boolean; error?: string }>
+  onCancel: () => void
+}) {
+  const [pw, setPw] = useState('')
+  const [pw2, setPw2] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(
+    p.errorText ? { type: 'err', text: 'Ссылка уже недействительна. Запроси новую или смени пароль в панели.' } : null,
+  )
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault()
+    if (pw.length < 6) { setMsg({ type: 'err', text: 'Пароль слишком короткий — минимум 6 символов.' }); return }
+    if (pw !== pw2) { setMsg({ type: 'err', text: 'Пароли не совпадают.' }); return }
+    setBusy(true); setMsg(null)
+    const r = await p.onSave(pw)
+    setBusy(false)
+    if (!r.ok) { setMsg({ type: 'err', text: r.error || 'Не удалось сохранить пароль.' }); return }
+    setMsg({ type: 'ok', text: '✅ Пароль обновлён. Войди с новым паролем.' })
+  }
+
+  return (
+    <div className="login-wrap">
+      <form className="login-card" onSubmit={submit}>
+        <img className="login-icon" src="./bozortj-icon.png" alt="BozorTJ" />
+        <div className="logo" style={{ textAlign: 'center' }}>Админ <b>Парвиз</b><small>Платформа BozorTJ · владелец</small></div>
+        <h2>🔄 Новый пароль</h2>
+        <p>Ссылка из письма подтверждена. Задай новый пароль для входа.</p>
+        <div className="field">
+          <label>Новый пароль</label>
+          <input type="password" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="минимум 6 символов" />
+        </div>
+        <div className="field">
+          <label>Повтори пароль</label>
+          <input type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} placeholder="ещё раз" />
+        </div>
+        {msg && (
+          <div className="note-box" style={msg.type === 'ok' ? { background: '#ecfdf5', borderColor: '#a7f3d0', color: '#065f46' } : { background: '#fef2f2', borderColor: '#fecaca', color: '#991b1b' }}>
+            {msg.text}
+          </div>
+        )}
+        <button className="btn-primary" style={{ width: '100%', marginTop: 4 }} type="submit" disabled={busy}>
+          {busy ? 'Сохраняем…' : 'Сохранить пароль'}
+        </button>
+        <button type="button" className="chip-f" style={{ marginTop: 10 }} onClick={p.onCancel}>← Вернуться к входу</button>
+      </form>
+    </div>
+  )
+}
+
 export default function Parviz(props: ParvizProps) {
   const [page, setPage] = useState<ParvizPage>('dash')
   const [query, setQuery] = useState('')
@@ -710,6 +763,7 @@ function ParvizSettings(p: { notify: (m: string) => void; stores: Store[]; onRes
   const [resetEmail, setResetEmail] = useState('parvizbozor.tj@gmail.com')
   const [resetLogin, setResetLogin] = useState('')
   const [resetNewPassword, setResetNewPassword] = useState('')
+  const [ownPassword, setOwnPassword] = useState('')
   const [sellerLogin, setSellerLogin] = useState('')
   const [sellerStore, setSellerStore] = useState<number>(p.stores[0]?.id ?? 1)
   return (
@@ -747,6 +801,26 @@ function ParvizSettings(p: { notify: (m: string) => void; stores: Store[]; onRes
           <small style={{ color: '#94a3b8' }}>Главный админ: parvizbozor.tj@gmail.com</small>
         </div>
         <button className="btn-primary" style={{ flex: 'none', padding: '12px 28px' }} onClick={() => p.onResetPassword(resetEmail)}>✉️ Отправить запрос сброса</button>
+      </div>
+
+      <div className="panel" style={{ maxWidth: 720 }}>
+        <h3>🔑 Мой пароль (вход в панель)</h3>
+        <div className="panel-sub">Сменить свой пароль можно здесь — почта не нужна.</div>
+        <div className="field">
+          <label>Новый пароль</label>
+          <input type="password" value={ownPassword} onChange={(e) => setOwnPassword(e.target.value)} placeholder="минимум 6 символов" />
+        </div>
+        <button
+          className="btn-primary"
+          style={{ flex: 'none', padding: '12px 28px' }}
+          disabled={ownPassword.length < 6}
+          onClick={() => {
+            store.changeOwnPassword(ownPassword).then((r) => {
+              p.notify(r.ok ? '✅ Пароль обновлён' : '❌ ' + (r.error || 'Не удалось сменить пароль'))
+              if (r.ok) setOwnPassword('')
+            })
+          }}
+        >✅ Сменить мой пароль</button>
       </div>
 
       <div className="panel" style={{ maxWidth: 720 }}>

@@ -194,6 +194,25 @@ npm ci && npm run build      # затем выложить содержимое 
 из `grant execute on function public.register_by_login(...)` и
 `public.login_by_login(...)`.
 
+### 5.7. Сброс пароля
+
+Три пути, от надёжного к запасному:
+
+1. **В панели, без почты (рекомендую).** Парвиз → Настройки → «🔑 Мой пароль»:
+   новый пароль сохраняется прямо в его сессию (`auth.updateUser`). Так же
+   сбрасываются пароли магазинов/покупателей — блок «🔐 Сброс пароля магазина /
+   покупателя» (Edge Function `admin-users`, Admin API, без писем).
+2. **По ссылке из письма.** Кнопка «Сброс пароля» на `parviz.html` →
+   `resetPasswordForEmail(email, { redirectTo })`. `redirectTo` теперь передаётся
+   явно (`…/parviz.html`), поэтому письмо больше не уводит в корень
+   `parvizbozor.github.io` (там сайта нет — отсюда была ошибка). Приложение
+   распознаёт `#access_token=…&type=recovery` и показывает экран «Новый пароль»
+   (`auth.updateUser`), а на просроченную ссылку — понятное сообщение.
+3. **Supabase → Authentication → Users → Reset password** — если почта недоступна.
+
+В `uri_allow_list` добавлены `https://parvizbozor.github.io/**` и
+`https://parvizbozor.tj/**`, иначе Supabase подменяет `redirect_to` на `site_url`.
+
 ### 5.7. Если проект новый (с нуля)
 
 ```bash
