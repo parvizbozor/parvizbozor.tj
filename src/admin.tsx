@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { LanguageSwitch, useLang } from './components/lang'
+import { APP_CONTACT, APP_OWNER, APP_VERSION, PRIVACY_URL, TERMS_URL } from './lib/legal'
 import { Icon } from './icons'
 import ThemeToggle from './components/theme-toggle'
 import DesktopDownload from './components/desktop-download'
@@ -1470,6 +1471,20 @@ function SettingsPage(p: {
         <button className="btn-primary" style={{ flex: 'none', padding: '13px 30px', marginTop: 6 }} disabled={busy} onClick={save}>
           {busy ? 'Сохраняю…' : 'Сохранить настройки'}
         </button>
+      </div>
+
+      {/* О программе и документы — нужны для Google Play и просто по-человечески. */}
+      <div className="panel" style={{ maxWidth: 760 }}>
+        <h3>О программе / Дар бораи барнома</h3>
+        <div className="panel-sub">BozorTJ · версия {APP_VERSION} · {APP_OWNER} · {APP_CONTACT}</div>
+        <div style={{ display: 'grid', gap: 8, marginTop: 10 }}>
+          <a href={PRIVACY_URL} target="_blank" rel="noreferrer" style={{ color: '#1d4ed8', fontWeight: 700 }}>
+            🔒 Политика конфиденциальности · Сиёсати махфият
+          </a>
+          <a href={TERMS_URL} target="_blank" rel="noreferrer" style={{ color: '#1d4ed8', fontWeight: 700 }}>
+            📄 Пользовательское соглашение · Шартномаи корбар
+          </a>
+        </div>
       </div>
 
       {/* Программа для ПК: продавец скачивает EXE прямо из панели. */}

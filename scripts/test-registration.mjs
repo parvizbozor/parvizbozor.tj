@@ -2275,6 +2275,27 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('перевод: язык переключается в профиле покупателя', /Язык \/ Забон/.test(profile40) && /LanguageSwitch/.test(profile40))
 }
 
+// 41. Документы для Google Play, «О программе», кэш и проверка чека до отправки.
+{
+  const privacy41 = readRel('privacy.html')
+  const terms41 = readRel('terms.html')
+  const legal41 = readRel('src/lib/legal.ts')
+  const profile41 = readRel('src/buyer-profile.tsx')
+  const admin41 = readRel('src/admin.tsx')
+  const sw41 = readRel('public/sw.js')
+  const store41 = readRel('src/store.ts')
+  const dict41 = readRel('src/lib/tg-dict.ts')
+
+  check('документы: политика конфиденциальности отдельной страницей', /Политика конфиденциальности/.test(privacy41) && /Сиёсати махфият/.test(privacy41))
+  check('документы: соглашение отдельной страницей', /Пользовательское соглашение/.test(terms41) && /Шартномаи корбар/.test(terms41))
+  check('документы: ссылки на обе страницы в настройках покупателя', /PRIVACY_URL/.test(profile41) && /TERMS_URL/.test(profile41))
+  check('документы: ссылки и «О программе» в настройках магазина', /PRIVACY_URL/.test(admin41) && /О программе/.test(admin41))
+  check('документы: публичные адреса для Google Play заданы', /privacy\.html/.test(legal41) && /terms\.html/.test(legal41))
+  check('кэш: программа кэширует статику, но не данные из базы', /caches\.open/.test(sw41) && /supabase/.test(sw41))
+  check('чек: проверка повтора идёт до отправки, с деталями покупки', /lookupUsedReceipt/.test(store41) && /receiptUsedDetails/.test(readRel('src/lib/i18n.ts')))
+  check('перевод: словарь покрывает больше 600 строк интерфейса', (dict41.match(/\n\s+(?:'[^']*'|"[^"]*"|[А-Яа-яЁё][^:]*):/g) || []).length > 600)
+}
+
 // ============ Итог ============
 
 console.log(`\n${failed === 0 ? '✅' : '❌'} Проверок пройдено: ${passed}, провалено: ${failed}`)

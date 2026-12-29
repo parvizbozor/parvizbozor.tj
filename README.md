@@ -266,6 +266,19 @@ produkty, deti, sport, knigi, cveti. Продавец выбирает фото 
 - `seller_submit_payment` берёт цену и срок **из `subscription_plans`**, ловит повтор чека и возвращает `receipt_already_used` / `duplicate_receipt`.
 - Тариф «Пробный» (1 с.) выдаётся продавцу бесплатно при регистрации: `seller_ensure_store` открывает trial на срок из тарифа (15 дней) без записи в `seller_payments`, а `seller_submit_payment` на `is_trial`-тариф отвечает `trial_free` — списания нет (`supabase/migrations/038_*`).
 
+
+## 📜 Документы для Google Play и настройки
+
+- `privacy.html` — Политика конфиденциальности (RU + TG), отдельная страница.
+- `terms.html` — Пользовательское соглашение (RU + TG), отдельная страница.
+- Публичные адреса для Play Console: `https://parvizbozor.github.io/parvizbozor.tj/privacy.html` и `.../terms.html`.
+- Ссылки и блок «О программе» (версия, владелец, контакт): у покупателя — «Профиль → О программе», у продавца — «Настройки магазина → О программе».
+
+## ⚡ Кэш и скорость
+
+- `public/sw.js` — кэш программы: статика и картинки берутся из кэша, данные Supabase не кэшируются.
+- APK: `viewport-fit=cover`, отключён встроенный зум WebView, `configChanges` — при повороте экрана программа не перезагружается.
+- EXE: окно подгоняется под экран, масштаб 90% на маленьких экранах, кэш Electron включён (второй запуск быстрее).
 ## 📄 Документация
 
 - `docs/SETUP-COMPLETE.md` — настройка окружения, ключи, подпись APK, CI.

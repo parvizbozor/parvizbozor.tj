@@ -1,5 +1,6 @@
 // Самостоятельная программа BozorTJ · Покупатель (shop)
 import { Icon } from './icons'
+import { registerServiceWorker } from './lib/register-sw'
 import { useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { hideBoot } from './lib/boot'
@@ -24,6 +25,7 @@ const SHOP_NAME = 'BozorTJ'
 
 // Кэш этой программы отдельный: у покупателя, магазина и Парвиза разные данные.
 setCacheScope('shop')
+registerServiceWorker()
 
 export default function ShopApp() {
   const [stores, setStores] = useState<Store[]>([])
