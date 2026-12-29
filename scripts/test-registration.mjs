@@ -1574,7 +1574,15 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   const buildDoc = readLocal('docs/BUILD-APPS.md')
   check('сборка: инструкция описывает APK, AAB и EXE', /APK/.test(buildDoc) && /AAB/.test(buildDoc) && /BozorTJ-Setup\.exe/.test(buildDoc))
   check('сборка: в инструкции постоянная ссылка на EXE', buildDoc.includes('releases/latest/download/BozorTJ-Setup.exe'))
-  check('сборка: ключ Android не в репозитории', !/BEGIN (RSA )?PRIVATE KEY/.test(readLocal('native/android/keys/README.md')) && /Google Drive/.test(readLocal('native/android/keys/README.md')))
+  const keysReadme = readLocal('native/android/keys/README.md')
+  check('сборка: ключ Android не в репозитории', !/BEGIN (RSA )?PRIVATE KEY/.test(keysReadme) && /Google Drive/.test(keysReadme))
+  check('ключ: актуальный сертификат и тип описаны', /57023a843a9ac856c12df9d8ffe799c77669e2bdd53d9db8fbcedd4cb5d90175/.test(keysReadme) && /PKCS12/.test(keysReadme) && /bozortj123/.test(keysReadme))
+  check('ключ: в README описана замена сломанного .jks', /Failed to read key/.test(keysReadme))
+  const makeKeystore = readLocal('native/android/keys/make_keystore.py')
+  check('ключ: генератор пишет настоящий PKCS12 с закрытым ключом', /serialize_key_and_certificates/.test(makeKeystore) && /BestAvailableEncryption/.test(makeKeystore))
+  check('ключ: генератор больше не рисует JKS вручную', !/0xFEEDFEED/.test(makeKeystore) && !/struct\.pack/.test(makeKeystore))
+  const gitignore = readLocal('.gitignore')
+  check('ключ: файлы подписи в .gitignore', /\.p12/.test(gitignore) && /\.jks/.test(gitignore) && /BozorTJ_Android_Release_Key\*\.zip/.test(gitignore))
 
   // 20.2 Windows: два режима сборки.
   const winPkg = JSON.parse(readLocal('native/windows/package.json'))

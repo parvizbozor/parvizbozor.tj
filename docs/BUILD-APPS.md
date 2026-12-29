@@ -35,29 +35,45 @@ Settings → Secrets and variables → Actions:
 
 | Имя | Тип | Значение |
 |---|---|---|
-| `ANDROID_KEYSTORE_BASE64` | secret | keystore `.jks` в base64 (`base64 -w0 bozortj-release.jks`) |
+| `ANDROID_KEYSTORE_BASE64` | secret | ключ `.p12` в base64 (содержимое `ANDROID_KEYSTORE_BASE64.txt` из архива) |
 | `ANDROID_KEYSTORE_PASSWORD` | secret | `bozortj123` |
 | `ANDROID_KEY_ALIAS` | secret | `bozortj` |
 | `ANDROID_KEY_PASSWORD` | secret | `bozortj123` |
-| `ANDROID_CERT_SHA256` | **variable** | `f6b68276e2a4d63a199e2aed709be98eb860d99458ef74e0f102f7cd518b1fde` |
+| `ANDROID_CERT_SHA256` | **variable** | `57023a843a9ac856c12df9d8ffe799c77669e2bdd53d9db8fbcedd4cb5d90175` |
 | `SUPABASE_URL` | secret | `https://frqsaojckmhfwfxgaxfr.supabase.co` |
 | `SUPABASE_PUBLISHABLE_KEY` | secret | `sb_publishable_2-6RM40z2DNYDtqNL8CbQQ_YJfwaJ3N` |
 
 Сам архив с ключом в репозитории **не лежит** — он на Google Drive
-(`native/android/keys/README.md`).
+(ссылка и реквизиты в `native/android/keys/README.md`). Ключ — **PKCS12**,
+сертификат действует до 2050 года.
+
+> Первый ключ (`.jks`, SHA-256 `f6b6…1fde`) оказался непригодным: генератор
+> записал открытый ключ вместо закрытого. Он заменён на PKCS12, поэтому
+> `ANDROID_KEYSTORE_BASE64` и `ANDROID_CERT_SHA256` нужно обновить один раз
+> на новые значения из таблицы выше.
 
 ### Что делает workflow
 
 1. Проверяет формат версии и `versionCode`.
 2. Ставит JDK 17, Gradle 8.13, Android SDK 36 (build-tools 36.0).
-3. Достаёт keystore из `ANDROID_KEYSTORE_BASE64`, считает SHA-256 сертификата
-   (`scripts/cert-sha256.py`) и **останавливается**, если он не равен
-   `ANDROID_CERT_SHA256`. Так невозможно случайно выпустить сборку чужим ключом.
+3. Готовит ключ скриптом `scripts/android-keystore.sh`: разворачивает
+   `ANDROID_KEYSTORE_BASE64`, определяет тип хранилища (JKS/PKCS12), находит
+   alias с ключом, подбирает пароль ключа и сверяет SHA-256 сертификата с
+   `ANDROID_CERT_SHA256`. При несовпадении сборка останавливается — чужим
+   ключом подписать невозможно.
 4. `assembleRelease` и/или `bundleRelease` — только подписанный release.
 5. Проверяет подпись: `apksigner verify --print-certs` для APK, `jarsigner -verify`
    для AAB.
 6. Переименовывает файлы в `BozorTJ-<версия>.apk` / `.aab` и отдаёт артефактом
    (хранится 14 дней). Если включён `publish_release` — APK ещё и в Releases.
+
+### Проверка без секретов
+
+В запуске workflow есть галочка **«ПРОВЕРКА: собрать на временном ключе»**
+(`temp_key`). Тогда ключ генерируется прямо на runner, вся цепочка сборки и
+проверки подписи выполняется, но артефакт называется с пометкой `-TEMP-signed`
+и в Releases не публикуется. Так удобно убедиться, что код и Gradle в порядке,
+не трогая боевой ключ.
 
 ### Google Play
 
