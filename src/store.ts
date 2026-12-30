@@ -2234,12 +2234,13 @@ export async function submitSellerPayment(input: {
   note?: string
   cardId?: number | null
   autoCheck?: Record<string, unknown>
-}): Promise<{ ok: boolean; error?: string; id?: number }> {
+}): Promise<{ ok: boolean; error?: string; id?: number; verdict?: string }> {
   if (!(LIVE && supabase)) return { ok: true, id: 0 }
   const r = await rpc<{
     ok?: boolean
     error?: string
     id?: number
+    verdict?: string
     used_for_order?: number | string | null
     used_kind?: string
   }>('seller_submit_payment', {
@@ -2251,7 +2252,7 @@ export async function submitSellerPayment(input: {
     p_card_id: input.cardId ?? null,
     p_auto_check: input.autoCheck ?? {},
   })
-  if (r?.ok) return { ok: true, id: r.id }
+  if (r?.ok) return { ok: true, id: r.id, verdict: r.verdict }
   if (r?.error === 'receipt_already_used') {
     const n = r.used_for_order ? String(r.used_for_order) : ''
     return { ok: false, error: n ? t('plan.receiptUsedOrder', { n }) : t('plan.receiptUsedPlan') }

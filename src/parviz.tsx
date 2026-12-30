@@ -1270,6 +1270,7 @@ function AutoCheckBlock(p: { r: store.SellerPayment }) {
       <b>
         {verdict === 'ok' ? '✓ Автопроверка: сумма сходится' : verdict === 'bad' ? `⚠️ Автопроверка: не хватает ${Math.abs(diff)} с.` : '🔍 Автопроверка: сумма не распознана'}
       </b>
+      {auto.verdict ? <div className="ac-verdict">📋 {String(auto.verdict)}</div> : null}
       <div className="ac-meta">
         {amount != null && <>в чеке <b>{fmt(amount)} с.</b> · тариф {fmt(r.amount)} с.</>}
         {status && <> · операция: {status}</>}
