@@ -161,6 +161,17 @@ jobs:
             gradle --no-daemon :app:bundleRelease 2>&1 | tee gradle-aab.log
           fi
 
+      # Лог gradle — чтобы ошибку сборки было видно без скачивания логов.
+      - name: Лог сборки (при ошибке)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gradle-logs
+          path: |
+            native/android/gradle-apk.log
+            native/android/gradle-aab.log
+          if-no-files-found: ignore
+
       - name: Verify signature
         run: |
           set -euo pipefail
