@@ -132,6 +132,21 @@ jobs:
             ANDROID_KEY_ALIAS=bozortj bash scripts/android-keystore.sh "$KS"
           echo "::warning title=Временный ключ::Сборка проверочная: APK подписан временным ключом, публиковать нельзя"
 
+      # Сайт кладём внутрь APK (assets/www): приложение открывается мгновенно
+      # даже без сети, а данные подтягивает из Supabase, когда связь есть.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Собрать сайт и вложить в APK
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run build
+          node scripts/sync-android-assets.mjs
+          ls native/android/app/src/main/assets/www | head
+
       - name: Build signed package
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}

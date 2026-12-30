@@ -20,6 +20,10 @@
   <!-- Сохранение скачанного файла на старых версиях (Android 10+ пишет без разрешения) -->
   <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28"/>
 
+  <!-- Геолокация: только по кнопке «Моё местоположение» в выборе адреса -->
+  <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+  <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+
   <!-- Прогресс загрузки и сообщения магазина в шторке -->
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
 

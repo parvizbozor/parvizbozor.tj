@@ -38,3 +38,6 @@ tmp/
 
 # Промежуточные файлы поиска картинок
 image-search/
+
+# Копия сайта внутри APK — собирается скриптом scripts/sync-android-assets.mjs
+native/android/app/src/main/assets/www

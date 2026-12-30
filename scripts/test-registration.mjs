@@ -1659,7 +1659,16 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('android: тема приложения подключена', manifest.includes('android:theme="@style/AppTheme"'))
   check('android: активити экспортирована (требование Android 12+)', manifest.includes('android:exported="true"'))
   check('android: иконка адаптивная', manifest.includes('android:icon="@mipmap/ic_launcher"'))
-  check('android: лишних разрешений нет', !/android\.permission\.(CAMERA|RECORD_AUDIO|FOREGROUND_SERVICE|ACCESS_FINE_LOCATION|ACCESS_BACKGROUND_LOCATION)/.test(manifest))
+  check('android: лишних разрешений нет', !/android\.permission\.(CAMERA|RECORD_AUDIO|FOREGROUND_SERVICE|ACCESS_BACKGROUND_LOCATION)/.test(manifest))
+  check('android: геолокация только по кнопке «Моё местоположение»',
+    /ACCESS_FINE_LOCATION/.test(manifest) && /ACCESS_COARSE_LOCATION/.test(manifest) &&
+      /onGeolocationPermissionsShowPrompt/.test(readLocal('native/android/app/src/main/java/tj/bozortj/app/MainActivity.java')) &&
+      /__geoRetry/.test(readLocal('src/components/location-sheet.tsx')))
+  check('android: копия сайта внутри APK и мост уведомлений',
+    /file:\/\/\/android_asset\/www\/index\.html/.test(readLocal('native/android/app/src/main/java/tj/bozortj/app/MainActivity.java')) &&
+      /addJavascriptInterface\(new NativeBridge\(\), "BozorNative"\)/.test(readLocal('native/android/app/src/main/java/tj/bozortj/app/MainActivity.java')) &&
+      /showLocalNotification/.test(readLocal('native/android/app/src/main/java/tj/bozortj/app/MainActivity.java')) &&
+      /sync-android-assets\.mjs/.test(readLocal('.github/workflows/bozortj-signed-release.yml')))
   check('android: название из ресурсов', manifest.includes('android:label="@string/app_name"'))
   const styles = readLocal('native/android/app/src/main/res/values/styles.xml')
   check('android: тема без панели действий', /parent="android:Theme\.Material\.NoActionBar"/.test(styles))
