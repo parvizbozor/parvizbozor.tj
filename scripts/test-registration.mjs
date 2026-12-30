@@ -2553,6 +2553,48 @@ console.log('\n19. Дизайн продавца и админки, одно п�
       fn46.split('...notFoundParsed(missingText)').length === 3)
 }
 
+// 47. Оригиналы чеков (письма из банков, 30.12.2026): подписи полей другие.
+{
+  const fn47 = readRel('supabase/functions/verify-payment-receipt/index.ts')
+  const fnMod47 = await import('../supabase/functions/verify-payment-receipt/index.ts')
+  const amonatOrig = [
+    'Дата: 01.12.2026 22:44',
+    'Номер транзакции: 107725195',
+    'Название услуги: DC Кошелек',
+    'Счет зачисления: 992206800600',
+    'Счет списания: 9762***AMO***3242',
+    'Сумма списания: 1500.00 TJS',
+    'Комиссия: 15.00 TJS',
+    'Итого: 1515.00 TJS',
+    'DC СБ РТ «Амонатбонк» Исполнен',
+  ].join(String.fromCharCode(10))
+  const dcityOrig = [
+    'ЗАО "Душанбе Сити Банк"',
+    'ИНН: 510022404',
+    'Дата операции: 29.12.2026',
+    'Время операции: 21:38:41',
+    'Номер операции: 2341579769',
+    'Поставщик: DC (по номеру телефона)',
+    'Счет отправителя: 9762***1826',
+    'Счет получателя: 992206800600',
+    'Сумма операции: 2.00 TJS',
+    'Комиссия:: 0.00 TJS',
+    'Статус: Успешный',
+    'ОПЕРАЦИЯ ВЫПОЛЛНЕНА',
+  ].join(String.fromCharCode(10))
+
+  const ao = fnMod47.parseBankReceipt(amonatOrig)
+  check('оригинал DC Кошелек: банк, номер транзакции и счета', ao.bank === 'amonat' && ao.operation === '107725195' && ao.recipient === '992206800600' && ao.sender === '9762***AMO***3242')
+  check('оригинал DC Кошелек: сумма, комиссия, итого, дата', ao.amount === 1500 && ao.fee === 15 && ao.total === 1515 && ao.dateISO === '2026-12-01T22:44:00+05:00' && ao.statusConfirmed === true)
+
+  const do47 = fnMod47.parseBankReceipt(dcityOrig)
+  check('оригинал DC City: банк и номер операции (в оригинале он есть)', do47.bank === 'dcity' && do47.operation === '2341579769')
+  check('оригинал DC City: «Сумма операции», «Комиссия::», дата и время отдельными строками', do47.amount === 2 && do47.fee === 0 && do47.dateISO === '2026-12-29T21:38:41+05:00')
+  check('оригинал DC City: счет отправителя и счет получателя', do47.sender === '9762***1826' && do47.recipient === '992206800600')
+  check('оригинал DC City: «Статус: Успешный» + штамп «ОПЕРАЦИЯ ВЫПОЛЛНЕНА»', do47.statusConfirmed === true)
+  check('оригинал DC City: «Итого» нет — total не выдумывается', do47.total === null)
+}
+
 // ============ Итог ============
 
 console.log(`\n${failed === 0 ? '✅' : '❌'} Проверок пройдено: ${passed}, провалено: ${failed}`)
