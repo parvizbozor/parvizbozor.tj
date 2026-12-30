@@ -2543,6 +2543,14 @@ console.log('\n19. Дизайн продавца и админки, одно п�
       coreMod.parseReceiptText(amonatShot).amount_declared === 1500 &&
       coreMod.parseReceiptText(dcShot).amount_declared === 2 &&
       coreMod.parseReceiptText(dcShot).provider_code === 'dcity')
+  check('функция: OCR по ссылке идёт через POST /parse/image с полем url (не 404 imageurl)',
+    !/ocr\.space\/parse\/imageurl/.test(fn46) &&
+      /fetch\('https:\/\/api\.ocr\.space\/parse\/image'/.test(fn46) &&
+      /new URLSearchParams\(\{ url, language: 'rus', OCREngine: '2', scale: 'true', isTable: 'false' \}\)/.test(fn46))
+  check('функция: при «заказа нет» отдаёт, что поняла из чека (проверка без записи в базу)',
+    /const notFoundParsed = \(text: string\) =>/.test(fn46) &&
+      /return reply\(\{ \.\.\.notFoundParsed\(missingText\), ok: false, error: 'order_not_found', receipt_checked: true \}\)/.test(fn46) &&
+      fn46.split('...notFoundParsed(missingText)').length === 3)
 }
 
 // ============ Итог ============

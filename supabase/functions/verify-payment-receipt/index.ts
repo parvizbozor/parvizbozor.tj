@@ -696,6 +696,26 @@ Deno.serve(async (req: Request) => {
       return found
     }
 
+    /** Что поняли из текста чека — отдаём в ответ, когда заказа нет (проверка без записи в базу). */
+    const notFoundParsed = (text: string) => {
+      const b = parseBankReceipt(text)
+      return {
+        parsed: {
+          bank: b.bank,
+          bank_label: b.bankLabel,
+          amount: b.amount,
+          fee: b.fee,
+          total: b.total,
+          receipt_number: b.operation || parseOperationNumber(text),
+          receipt_at: b.dateISO || parseReceiptAt(text),
+          recipient: b.recipient || parseRecipient(text),
+          sender: b.sender,
+          status_confirmed: b.bank ? b.statusConfirmed : looksSuccessfulByProvider(text, detectProvider(text)),
+          provider_code: b.bank || detectProvider(text),
+        },
+      }
+    }
+
     if (!orderId) {
       const ocrMissing = await ocrAny(ocrKey, imageBase64, receiptUrl)
       const missingText = ocrMissing.text || ocrText
@@ -704,7 +724,7 @@ Deno.serve(async (req: Request) => {
       const legacyNoOrder = await legacyUsed(missingText)
       if (legacyNoOrder)
         return alreadyUsedReply({ order_number: legacyNoOrder.number, kind: 'order', used_at: legacyNoOrder.usedAt })
-      return reply({ ok: false, error: 'order_not_found', receipt_checked: true })
+      return reply({ ...notFoundParsed(missingText), ok: false, error: 'order_not_found', receipt_checked: true })
     }
 
     // 1) Заказ проверяем ДО распознавания: нет заказа или уже оплачен — OCR не нужен.
@@ -719,7 +739,7 @@ Deno.serve(async (req: Request) => {
       const legacyMissing = await legacyUsed(missingText)
       if (legacyMissing)
         return alreadyUsedReply({ order_number: legacyMissing.number, kind: 'order', used_at: legacyMissing.usedAt })
-      return reply({ ok: false, error: 'order_not_found', receipt_checked: true })
+      return reply({ ...notFoundParsed(missingText), ok: false, error: 'order_not_found', receipt_checked: true })
     }
     if (order.payment_status === 'paid') {
       return reply({ ok: true, status: 'paid', already_paid: true, order_id: order.id, number: order.number })
