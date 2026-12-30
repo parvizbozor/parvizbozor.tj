@@ -2014,7 +2014,7 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('чек: «не прошёл проверку» больше не пугает покупателя', !/Чек не прошёл проверку/.test(shop28) && !/payResult === 'rejected'/.test(shop28))
   check('чек: фото сжимается до отправки', /export async function receiptImageBase64/.test(store28) && /maxBytes: 220 \* 1024/.test(store28))
   check('чек: фото уходит в хранилище для продавца', /uploadOrderReceipt/.test(store28) && /uploadOrderReceipt\(payStoreId/.test(shop28))
-  check('чек: запасной путь мимо функции', /submit_payment_receipt_v2/.test(store28) && /if \(r && r\.ok\) return \{ \.\.\.r/.test(store28))
+  check('чек: запасной путь мимо функции', /submit_payment_receipt_v2/.test(store28) && /if \(r && r\.ok\) \{/.test(store28))
   check('чек: в базе сумма не распозналась — берём сумму заказа', /v_amount := coalesce\(nullif\(p_amount, 0\), v_expected\)/.test(mig28))
   check('чек: база не отклоняет оплату без нужды', /'status', 'paid'/.test(mig28) && /'status', 'underpaid'/.test(mig28) && /'status', 'pending'/.test(mig28))
   check('чек: продавец видит фото чека в заказе', /loadOrderReceipt/.test(store28) && /Чек от покупателя/.test(admin28) && /get_order_receipt/.test(mig28))
@@ -2180,8 +2180,8 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('база: чек без номера операции не отбивается, а идёт продавцу',
     /Номер операции не распознан — продавец сверит чек вручную/.test(mig35) && !/v_status := 'rejected'/.test(mig35))
 
-  check('функция: OCR с повторной попыткой и таймаутом 20 секунд',
-    /for \(const engine of \['2', '1'\]\)/.test(fn35) && /AbortController/.test(fn35) && /20_000/.test(fn35))
+  check('функция: OCR с повторной попыткой и таймаутом (9 секунд на движок)',
+    /for \(const engine of \['2', '1'\]\)/.test(fn35) && /AbortController/.test(fn35) && /9_000/.test(fn35))
   check('функция: источник распознавания помечается как ocr_space',
     /source: ocrRan \? 'ocr_space'/.test(fn35))
   check('функция: банк определяется по тексту чека, а не по кнопке покупателя',
@@ -2214,7 +2214,7 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('повтор: счётчик нарушений хранится в базе', /create table if not exists public\.receipt_fraud_strikes/.test(mig36) && /insert into public\.receipt_fraud_strikes/.test(mig36))
 
   check('лимит OCR: заказ проверяем до распознавания', /const order = await findOrder/.test(fn36) && /payment_status === 'paid'/.test(fn36))
-  check('лимит OCR: повторный файл отбиваем без OCR', fn36.indexOf('findUsedReceipt(supabaseUrl, serviceKey, order.id') < fn36.indexOf('const ocr = await ocrReceipt'))
+  check('лимит OCR: повторный файл отбиваем без OCR', fn36.indexOf('findUsedReceipt(supabaseUrl, serviceKey, order.id') < fn36.indexOf('const ocr = await ocrAny'))
   check('лимит OCR: после оплаты черновик очищается целиком', /setPayPhoto\(null\)[\s\S]{0,120}setPayHash\(''\)/.test(shop36))
 
   check('все ответы базы понимаются покупателем', /receipt_already_used/.test(store36) && /duplicate_own_receipt/.test(store36) && /fraud_other_user/.test(store36))
@@ -2408,9 +2408,60 @@ console.log('\n19. Дизайн продавца и админки, одно п�
     /const digitsOf = \(value: unknown\) => \{[\s\S]{0,220}digits\.length > 9 \? digits\.slice\(-9\)/.test(fn44))
   check('покупатель: «заказ не найден» от функции не мешает проверить заказ в базе',
     !/r\.error === 'order_not_found'\)\s*\)/.test(readRel('src/store.ts')) &&
-      /r\.error === 'receipt_already_used' \|\|[\s\S]{0,200}r\.error === 'receipt_required'\)/.test(readRel('src/store.ts')))
+      /r\.error === 'receipt_already_used' \|\|[\s\S]{0,200}r\.error === 'receipt_required'/.test(readRel('src/store.ts')))
   const sw44 = readRel('public/sw.js')
   check('обновление: service worker не отдаёт старую сборку', /bozortj-v2/.test(sw44) && /fetch\(req, \{ cache: 'reload' \}\)/.test(sw44))
+}
+
+// 45. Один чек на заказ, вердикт продавцу, стабильный статус (30.12.2026).
+{
+  const store45 = readRel('src/store.ts')
+  const admin45 = readRel('src/admin.tsx')
+  const shop45 = readRel('src/shop.tsx')
+  const i18n45 = readRel('src/lib/i18n.ts')
+  const mig50 = readRel('supabase/migrations/050_receipt_one_per_order.sql')
+  const mig51 = readRel('supabase/migrations/051_seller_reject_receipt.sql')
+  const backfill45 = readRel('supabase/functions/receipt-ocr-backfill/index.ts')
+
+  check('фото чека храним JPEG: OCR.space webp не читает',
+    /maxBytes: 200 \* 1024, quality: 0\.8, preferWebp: false/.test(store45))
+  check('покупатель: «чек уже отправлен» и «слишком много попыток» — не уходят в запасной путь',
+    /r\.error === 'receipt_already_sent' \|\|[\s\S]{0,80}r\.error === 'too_many_attempts'\)/.test(store45))
+  check('текст: «чек уже отправлен на проверку» и «слишком много попыток»',
+    /'pay\.receiptSent': \[/.test(i18n45) && /'err\.tooMany': \[/.test(i18n45) &&
+      /receipt_already_sent'\) return t\('pay\.receiptSent'\)/.test(store45))
+  check('покупатель: отказ по «уже отправлен» показывает текст с объяснением',
+    /res\.error === 'receipt_already_sent'[\s\S]{0,160}pay\.receiptSent/.test(shop45))
+  check('продавец: видит, если чек уже использован для другого заказа',
+    /receipt\.usedForOrder[\s\S]{0,300}Этот чек уже использован для оплаты заказа №/.test(admin45))
+  check('продавец: может отклонить чек, чтобы покупатель прислал другой',
+    /store\.rejectReceipt\(o\.id\)/.test(admin45) && /🚫 Отклонить чек/.test(admin45) &&
+      /seller_reject_receipt/.test(store45))
+  check('статус не «прыгает»: заказы у продавца и в админке перечитываются сразу',
+    /get_chain_orders[\s\S]{0,160}\}, 0\)/.test(store45) &&
+      /get_store_orders[\s\S]{0,400}\}, 0\)/.test(store45) &&
+      /get_all_orders[\s\S]{0,300}\}, 0\)/.test(store45))
+  check('после отправки чека свой кэш заказов чистится', /if \(res\.ok\) bustCache\('orders:'\)/.test(store45))
+
+  check('база: один чек на заказ, пока продавец не решил',
+    /v_pending public\.payment_submissions/.test(mig50) &&
+      /s\.status = 'pending'[\s\S]{0,300}'receipt_already_sent'/.test(mig50) &&
+      /s\.status = 'pending'[\s\S]{0,300}order by s\.id desc limit 1/.test(mig50))
+  check('база: продавец видит, если этот чек уже оплачивал другой заказ',
+    /'used_for_order', v_used_num, 'used_for_at', v_used_at/.test(mig50) &&
+      /s2\.receipt_key = v_sub\.receipt_key/.test(mig50))
+  check('база: продавец может отклонить чек — заказ снова «не оплачен»',
+    /create or replace function public\.seller_reject_receipt\(p_order_id integer, p_note text/.test(mig51) &&
+      /set status = 'rejected'[\s\S]{0,300}payment_status = 'unpaid'/.test(mig51) &&
+      /grant execute on function public\.seller_reject_receipt\(integer, text\) to authenticated, service_role/.test(mig51))
+
+  check('распознавание по ссылке: OCR.space /parse/imageurl — только GET, поэтому POST /parse/image с url',
+    !/parse\/imageurl',/.test(backfill45) && /parse\/image'[\s\S]{0,400}url, language: 'rus'/.test(backfill45))
+  check('распознавание: webp не читается — честно говорим «проверьте вручную»',
+    /isWebp[\s\S]{0,260}Фото в формате webp/.test(backfill45))
+  check('распознавание: вердикт продавцу — «уже использован для заказа №…»',
+    /Этот чек уже использован для оплаты заказа №\$\{usedNumber\}/.test(backfill45) &&
+      /receipt_used_anywhere/.test(backfill45))
 }
 
 // ============ Итог ============

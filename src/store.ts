@@ -174,7 +174,7 @@ export async function loadStoreOrders(storeId: number): Promise<DemoOrder[]> {
       if (fromRpc.length) return fromRpc
       const { data } = await db.from('orders').select('*').eq('store_id', storeId)
       return mapRows(data, toOrder)
-    }, 20_000)
+    }, 0)
   }
   return load<DemoOrder[]>('orders', SEED_ORDERS).filter((o) => (o as any).store_id === storeId)
 }
@@ -187,7 +187,7 @@ export async function loadAllOrders(): Promise<DemoOrder[]> {
       if (fromRpc.length) return fromRpc
       const rows = await select('orders', '*')
       return mapRows(rows, toOrder)
-    }, 20_000)
+    }, 0)
   }
   return load<DemoOrder[]>('orders', SEED_ORDERS)
 }
@@ -1040,7 +1040,7 @@ export async function loadChainOrders(storeId: number): Promise<DemoOrder[]> {
     return swr(`orders:chain:${storeId}`, async () => {
       const r = await rpc<unknown>('get_chain_orders', { p_store_id: storeId })
       return mapRows(r, toOrder)
-    }, 20_000)
+    }, 0)
   }
   return load<DemoOrder[]>('orders', SEED_ORDERS)
 }
@@ -1111,7 +1111,9 @@ export async function uploadReceiptPhoto(storeId: number, file: File | Blob, fil
     return { ok: false, error: 'Чек можно приложить только в онлайн-режиме.' }
   }
   try {
-    const blob = await compressImage(file, { maxSide: 1400, maxBytes: 200 * 1024, quality: 0.8 })
+    // JPEG, а не webp: OCR.space webp не читает — из-за этого чек уходил продавцу «на проверку»
+    // без номера операции. JPEG читается и по ссылке, и по base64 из браузера.
+    const blob = await compressImage(file, { maxSide: 1400, maxBytes: 200 * 1024, quality: 0.8, preferWebp: false })
     const contentType = blob.type || 'image/jpeg'
     const ext = contentType.includes('webp') ? 'webp' : contentType.includes('png') ? 'png' : 'jpg'
     const safe = (fileName || 'receipt').toLowerCase().replace(/[^a-z0-9.-]/g, '-').replace(/\.(jpe?g|png|webp|heic|heif)$/, '').slice(-28) || 'receipt'
@@ -1733,7 +1735,10 @@ export async function submitPayment(
         receipt_hash: receiptHash,
       },
     )
-    if (r && r.ok) return { ...r, mismatch: Boolean(r.recipient_mismatch), note: r.note }
+    if (r && r.ok) {
+      bustCache('orders:')
+      return { ...r, mismatch: Boolean(r.recipient_mismatch), note: r.note }
+    }
 
     // Функция уже вынесла точный вердикт — запасной путь тут не нужен,
     // иначе он обошёл бы защиту «один чек = одна оплата».
@@ -1745,9 +1750,11 @@ export async function submitPayment(
       (r.error === 'receipt_already_used' ||
         r.error === 'duplicate_own_receipt' ||
         r.error === 'fraud_other_user' ||
-        r.error === 'receipt_required')
+        r.error === 'receipt_required' ||
+        r.error === 'receipt_already_sent' ||
+        r.error === 'too_many_attempts')
     ) {
-      const extra = r as { used_for_order?: number; prev_order?: number; prev_used_at?: string; strike_count?: number }
+      const extra = r as { used_for_order?: number; prev_order?: number; prev_used_at?: string; strike_count?: number; note?: string }
       return {
         ok: false,
         error: r.error,
@@ -1755,6 +1762,7 @@ export async function submitPayment(
         prevOrder: extra.prev_order,
         prevUsedAt: extra.prev_used_at ? String(extra.prev_used_at).slice(0, 10) : '',
         strikeCount: extra.strike_count,
+        note: extra.note ? String(extra.note) : '',
       }
     }
 
@@ -1800,6 +1808,7 @@ export async function submitPayment(
       duplicate?: boolean
     } | null
     if (!res) return { ok: false, error: 'network_error' }
+    if (res.ok) bustCache('orders:')
     if (res.ok === false)
       return {
         ok: false,
@@ -1830,8 +1839,24 @@ export function paymentErrorText(code: string, orderNumber?: number | null): str
   if (code === 'receipt_required') return t('err.receiptRequired')
   if (code === 'receipt_already_used' || code === 'duplicate_own_receipt') return t('err.receiptUsed')
   if (code === 'fraud_other_user') return t('err.otherUser')
+  if (code === 'receipt_already_sent') return t('pay.receiptSent')
+  if (code === 'too_many_attempts') return t('err.tooMany')
   if (code === 'network_error') return t('err.network')
   return t('err.generic')
+}
+
+/**
+ * Продавец отклонил чек, который ждёт проверки: заказ снова «не оплачен»,
+ * покупатель может прислать другой чек (пока чек на проверке, второй не принимается).
+ */
+export async function rejectReceipt(orderId: number, note = ''): Promise<{ ok: boolean; error?: string }> {
+  if (!(LIVE && supabase)) return { ok: true }
+  const r = await rpc<{ ok?: boolean; error?: string }>('seller_reject_receipt', { p_order_id: orderId, p_note: note })
+  if (r?.ok) {
+    bustCache('orders:')
+    return { ok: true }
+  }
+  return { ok: false, error: authErrorMessage(r?.error || 'reject_failed') }
 }
 
 /** Чек, который прислал покупатель (для карточки заказа у продавца). */
@@ -1848,6 +1873,12 @@ export interface OrderReceipt {
   number: string
   /** Дата и время перевода из чека. */
   at: string
+  /** Этот же чек уже использован для оплаты другого заказа (номер заказа). */
+  usedForOrder?: number
+  /** Когда его использовали. */
+  usedForAt?: string
+  /** Номер операции в чеке не распознали. */
+  ocrMissing?: boolean
 }
 
 export async function loadOrderReceipt(orderId: number): Promise<OrderReceipt | null> {
@@ -1865,6 +1896,9 @@ export async function loadOrderReceipt(orderId: number): Promise<OrderReceipt | 
     note: String(r.note ?? ''),
     number: String(r.receipt_number ?? ''),
     at: r.receipt_at ? toDateTimeHuman(r.receipt_at as string) : '',
+    usedForOrder: Number(r.used_for_order ?? 0) || undefined,
+    usedForAt: r.used_for_at ? String(r.used_for_at).slice(0, 10).split('-').reverse().join('.') : '',
+    ocrMissing: Boolean(r.ocr_missing),
   }
 }
 

@@ -178,7 +178,7 @@ export async function findUsedReceipt(
     })
     const rows = await res.json().catch(() => [])
     if (!Array.isArray(rows)) return null
-    for (const row of rows.slice(0, 25)) {
+    for (const row of rows.slice(0, 8)) {
       const url = String(row?.url || '')
       if (!url) continue
       const file = await fetch(url).catch(() => null)
@@ -193,14 +193,14 @@ export async function findUsedReceipt(
   }
 }
 
-/** Распознавание чека на сервере: движок 2, затем 1, таймаут 20 секунд. */
+/** Распознавание чека на сервере: движок 2, затем 1, таймаут 9 секунд на движок. */
 async function ocrReceipt(ocrKey: string, imageBase64: string): Promise<{ text: string; ran: boolean }> {
   if (!ocrKey || imageBase64.length <= 32) return { text: '', ran: false }
   const payload = imageBase64.includes(',') ? imageBase64 : `data:image/jpeg;base64,${imageBase64}`
   for (const engine of ['2', '1']) {
     try {
       const controller = new AbortController()
-      const timer = setTimeout(() => controller.abort(), 20_000)
+      const timer = setTimeout(() => controller.abort(), 9_000)
       const res = await fetch('https://api.ocr.space/parse/image', {
         method: 'POST',
         headers: { apikey: ocrKey, 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -223,6 +223,21 @@ async function ocrReceipt(ocrKey: string, imageBase64: string): Promise<{ text: 
     } catch (err) {
       console.warn('ocr failed', engine, (err as Error)?.message)
     }
+  }
+  return { text: '', ran: false }
+}
+
+/**
+ * Распознавание чека: сначала по картинке из браузера, а если её не прислали —
+ * по сохранённому в хранилище файлу. Так номер операции появляется и у чеков,
+ * которые пришли без распознавания (например, когда функция не успела ответить).
+ */
+async function ocrAny(ocrKey: string, imageBase64: string, receiptUrl: string): Promise<{ text: string; ran: boolean }> {
+  const first = await ocrReceipt(ocrKey, imageBase64)
+  if (first.text) return first
+  if (receiptUrl) {
+    const byUrl = await ocrReceiptUrl(ocrKey, receiptUrl)
+    if (byUrl) return { text: byUrl, ran: true }
   }
   return { text: '', ran: false }
 }
@@ -408,7 +423,7 @@ async function findUsedLegacyReceipt(
     const rows = await res.json().catch(() => [])
     if (!Array.isArray(rows)) return null
     const newNorm = normOcr(newOcrText)
-    for (const row of rows.slice(0, 25)) {
+    for (const row of rows.slice(0, 8)) {
       const stored = String(row?.ocr_text || '').trim()
       if (stored && stored !== OCR_PLACEHOLDER) continue
       const fileUrl = String(row?.receipt_url || '').trim()
@@ -465,9 +480,6 @@ Deno.serve(async (req: Request) => {
     const clientAmount = Number(body.amount_declared) > 0 ? Number(body.amount_declared) : null
     let ocrText = String(body.receipt_text || body.ocr_text || '').trim()
 
-    const reply = (payload: Record<string, unknown>) =>
-      new Response(JSON.stringify(payload), { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
-
     // Отпечаток фото считаем только здесь, по байтам картинки. Значение receipt_hash
     // из тела запроса больше не принимаем: браузеру верить нельзя, иначе отпечаток
     // можно подделать и обойти защиту «один чек = одна оплата».
@@ -513,7 +525,7 @@ Deno.serve(async (req: Request) => {
     }
 
     if (!orderId) {
-      const ocrMissing = await ocrReceipt(ocrKey, imageBase64)
+      const ocrMissing = await ocrAny(ocrKey, imageBase64, receiptUrl)
       const missingText = ocrMissing.text || ocrText
       const used = await usedAnywhere(missingText)
       if (used && used.found) return alreadyUsedReply(used)
@@ -528,7 +540,7 @@ Deno.serve(async (req: Request) => {
     if (!order) {
       // Заказ не нашёлся. Но если этот чек уже применяли — говорим именно об этом,
       // а не «заказ не найден»: покупатель должен понять, что чек уже использован.
-      const ocrMissing = await ocrReceipt(ocrKey, imageBase64)
+      const ocrMissing = await ocrAny(ocrKey, imageBase64, receiptUrl)
       const missingText = ocrMissing.text || ocrText
       const used = await usedAnywhere(missingText)
       if (used && used.found) return alreadyUsedReply(used)
@@ -548,7 +560,7 @@ Deno.serve(async (req: Request) => {
     }
 
     // 3) Только теперь распознаём новый чек.
-    const ocr = await ocrReceipt(ocrKey, imageBase64)
+    const ocr = await ocrAny(ocrKey, imageBase64, receiptUrl)
     if (ocr.text) ocrText = ocr.text
     const ocrRan = ocr.ran
 
