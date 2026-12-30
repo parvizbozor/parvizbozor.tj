@@ -2354,7 +2354,7 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('баг 1: если профиль знает магазин, а список пуст — панель перечитывает', /retriedEmptyChain/.test(sellerMain43) && /profile\?\.storeId/.test(sellerMain43))
 
   check('баг 2: «Мои заказы» покупателя идут через loadMyOrders, а не по первому магазину', /loadMyOrders\(''\)/.test(shopMain43) && !/loadStoreOrders\(st\[0\]/.test(shopMain43))
-  check('баг 2: заказ сохраняется в браузере сразу после оформления', /saveLocalOrder\(order\)/.test(store43) && /LOCAL_ORDERS_KEY = 'my-orders'/.test(store43))
+  check('баг 2: заказ сохраняется в браузере сразу после оформления', /saveLocalOrder\(order\)/.test(store43) && /LOCAL_ORDERS_KEY = 'my-orders-v2'/.test(store43))
   check('баг 2: гостю сервер не отдаёт чужие заказы — запрос только со своей почтой', /if \(who\) \{[\s\S]{0,220}ilike\('buyer_email', who\)/.test(store43))
   check('баг 2: после оплаты чек помечается «на проверке» в локальной копии', /paymentStatus: res\.status === 'paid' \? 'paid'/.test(shop43))
   check('баг 2: гость обновляет статус своего заказа кнопкой', /refreshGuestOrder/.test(shop43) && /getGuestOrder/.test(store43))

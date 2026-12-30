@@ -199,7 +199,9 @@ export async function loadAllOrders(): Promise<DemoOrder[]> {
 // в разделе «Мои заказы» вместе с заказами вошедшего покупателя.
 // Чужие заказы так не видны: сервер для гостя пуст.
 
-const LOCAL_ORDERS_KEY = 'my-orders'
+// Копии заказов в браузере. Версия в имени ключа: при смене версии старые копии
+// (например, после полной очистки заказов на сервере) сами пропадают с экрана.
+const LOCAL_ORDERS_KEY = 'my-orders-v2'
 
 export function loadLocalOrders(): DemoOrder[] {
   const list = load<DemoOrder[]>(LOCAL_ORDERS_KEY, [])

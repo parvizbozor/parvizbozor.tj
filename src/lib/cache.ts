@@ -34,7 +34,7 @@ export function cacheScope(): string {
  * Версия формата. Меняем — старый кэш выкидывается, чтобы после обновления
  * программы не показывать устаревшую структуру данных.
  */
-const VERSION = 'v4'
+const VERSION = 'v5'
 
 /** Событие «кэш обновился в фоне» — экраны по нему перечитывают данные. */
 export const CACHE_EVENT = 'bozortj:cache-updated'
