@@ -1861,6 +1861,21 @@ export async function rejectReceipt(orderId: number, note = ''): Promise<{ ok: b
   return { ok: false, error: authErrorMessage(r?.error || 'reject_failed') }
 }
 
+/**
+ * Продавец подтвердил, что деньги реально пришли на счёт.
+ * До этого заказ «не оплачен»: оплата проходит только по подтверждению продавца,
+ * чек сам ничего не решает.
+ */
+export async function confirmReceipt(orderId: number, note = ''): Promise<{ ok: boolean; error?: string }> {
+  if (!(LIVE && supabase)) return { ok: true }
+  const r = await rpc<{ ok?: boolean; error?: string }>('seller_confirm_receipt', { p_order_id: orderId, p_note: note })
+  if (r?.ok) {
+    bustCache('orders:')
+    return { ok: true }
+  }
+  return { ok: false, error: authErrorMessage(r?.error || 'confirm_failed') }
+}
+
 /** Чек, который прислал покупатель (для карточки заказа у продавца). */
 export interface OrderReceipt {
   id: number
@@ -1881,6 +1896,14 @@ export interface OrderReceipt {
   usedForAt?: string
   /** Номер операции в чеке не распознали. */
   ocrMissing?: boolean
+  /** Банк чека (код) и как он называется. */
+  bank?: string
+  bankLabel?: string
+  /** Отправитель перевода (счёт/карта, с которой ушли деньги). */
+  sender?: string
+  /** Комиссия и итог из чека. */
+  fee?: number | null
+  total?: number | null
 }
 
 export async function loadOrderReceipt(orderId: number): Promise<OrderReceipt | null> {
@@ -1901,6 +1924,11 @@ export async function loadOrderReceipt(orderId: number): Promise<OrderReceipt | 
     usedForOrder: Number(r.used_for_order ?? 0) || undefined,
     usedForAt: r.used_for_at ? String(r.used_for_at).slice(0, 10).split('-').reverse().join('.') : '',
     ocrMissing: Boolean(r.ocr_missing),
+    bank: String(r.bank ?? ''),
+    bankLabel: String(r.bank_label ?? ''),
+    sender: String(r.sender ?? ''),
+    fee: r.fee == null || r.fee === '' ? null : Number(r.fee),
+    total: r.total == null || r.total === '' ? null : Number(r.total),
   }
 }
 

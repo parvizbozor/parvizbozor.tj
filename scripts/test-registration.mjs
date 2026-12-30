@@ -2435,8 +2435,14 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('продавец: видит, если чек уже использован для другого заказа',
     /receipt\.usedForOrder[\s\S]{0,300}Этот чек уже использован для оплаты заказа №/.test(admin45))
   check('продавец: может отклонить чек, чтобы покупатель прислал другой',
-    /store\.rejectReceipt\(o\.id\)/.test(admin45) && /🚫 Отклонить чек/.test(admin45) &&
+    /store\.rejectReceipt\(o\.id\)/.test(admin45) && /Денег нет — отклонить/.test(admin45) &&
       /seller_reject_receipt/.test(store45))
+  check('продавец: подтверждает, что деньги пришли — только после этого заказ оплачен',
+    /store\.confirmReceipt\(o\.id\)/.test(admin45) && /Деньги пришли — оплачено/.test(admin45) &&
+      /seller_confirm_receipt/.test(store45) && /confirmReceipt/.test(store45))
+  check('фото чека продавцу не показываем: в карточке заказа нет ни img, ни «Открыть фото»',
+    !/Открыть фото чека/.test(admin45) && !/<img src=\{receipt\.url\}/.test(admin45) &&
+      /только цифры, фото не показываем/.test(admin45))
   check('статус не «прыгает»: заказы у продавца и в админке перечитываются сразу',
     /get_chain_orders[\s\S]{0,160}\}, 0\)/.test(store45) &&
       /get_store_orders[\s\S]{0,400}\}, 0\)/.test(store45) &&

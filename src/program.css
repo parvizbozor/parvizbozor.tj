@@ -1192,3 +1192,77 @@ html:root #root .au .login-card h2{color:#fff!important;-webkit-text-fill-color:
 .eta-chip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:5px 10px;font-size:11.5px;font-weight:800;color:#475569}
 .eta-chip.on{background:var(--grad);border-color:transparent;color:#fff}
 .eta-input{width:72px;border:1px solid var(--line);border-radius:10px;padding:5px 8px;font-size:12px;font-weight:800}
+
+/* Колокольчик уведомлений продавца */
+.seller-bell {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  z-index: 60;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 1px solid #e2e8f0;
+  background: #fff;
+  font-size: 18px;
+  line-height: 1;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.12);
+  cursor: pointer;
+}
+.seller-bell-n {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: #ef4444;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+}
+.seller-bell-panel {
+  position: fixed;
+  top: 62px;
+  right: 12px;
+  z-index: 61;
+  width: min(340px, calc(100vw - 24px));
+  max-height: 60vh;
+  overflow: auto;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.18);
+  padding: 10px 12px 12px;
+}
+.seller-bell-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.seller-bell-head button {
+  border: 0;
+  background: transparent;
+  font-size: 16px;
+  cursor: pointer;
+}
+.seller-bell-item {
+  border-top: 1px solid #f1f5f9;
+  padding: 8px 0;
+  line-height: 1.35;
+}
+.seller-bell-item.unread {
+  background: #f0f9ff;
+  margin: 0 -6px;
+  padding: 8px 6px;
+  border-radius: 8px;
+}
+.seller-bell-empty {
+  font-size: 12px;
+  color: #94a3b8;
+  line-height: 1.4;
+}

@@ -1,5 +1,5 @@
 // Самостоятельная программа BozorTJ · Панель магазина (seller)
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { registerServiceWorker } from './lib/register-sw'
 import { LanguageGate } from './components/lang'
 import { createRoot } from 'react-dom/client'
@@ -39,6 +39,10 @@ export default function SellerApp() {
   const [stockMoves, setStockMoves] = useState<StockMove[]>([])
   const [toast, setToast] = useState('')
   const [loading, setLoading] = useState(true)
+  /** Уведомления продавцу: новый чек, заказ, тариф. */
+  const [notes, setNotes] = useState<store.AppNotification[]>([])
+  const [bellOpen, setBellOpen] = useState(false)
+  const lastNoteId = useRef<number>(0)
   /** Кто вошёл: логин, роль и магазин из профиля. */
   const [profile, setProfile] = useState<{ login: string; role: string; storeId: number | null } | null>(null)
   const [autoTried, setAutoTried] = useState(false)
@@ -78,6 +82,19 @@ export default function SellerApp() {
     const [stockMap, moves] = await Promise.all([store.loadChainStock(), store.loadStockMoves(40)])
     setStockMap(stockMap)
     setStockMoves(moves)
+    // Уведомления: новый чек или заказ — звук и всплывающее сообщение.
+    try {
+      const list = await store.loadMyNotifications(12)
+      const newest = list.reduce((m, n) => Math.max(m, n.id), 0)
+      if (newest > lastNoteId.current) {
+        if (lastNoteId.current > 0) {
+          notify('🔔 Новое уведомление — проверьте заказы и чеки')
+          playBeep()
+        }
+        lastNoteId.current = newest
+      }
+      setNotes(list)
+    } catch { /* уведомления не критичны */ }
     setLoading(false)
   }, [storeId])
 
@@ -370,9 +387,43 @@ export default function SellerApp() {
     )
   }
 
+  const unread = notes.filter((n) => !n.read).length
+
   return (
     <>
       {toast && <div className="toast">{toast}</div>}
+      {loggedIn && (
+        <button
+          type="button"
+          className="seller-bell"
+          onClick={() => {
+            setBellOpen((v) => !v)
+            if (unread) store.markNotificationsRead().then(() => { setNotes((list) => list.map((n) => ({ ...n, read: true }))) }).catch(() => {})
+          }}
+          title="Уведомления"
+        >
+          🔔{unread > 0 && <span className="seller-bell-n">{unread}</span>}
+        </button>
+      )}
+      {loggedIn && bellOpen && (
+        <div className="seller-bell-panel">
+          <div className="seller-bell-head">
+            <b>🔔 Уведомления</b>
+            <button type="button" onClick={() => setBellOpen(false)}>✕</button>
+          </div>
+          {notes.length === 0 ? (
+            <div className="seller-bell-empty">Пока пусто — здесь появится «Покупатель прислал чек» и новый заказ.</div>
+          ) : (
+            notes.map((n) => (
+              <div key={n.id} className={`seller-bell-item ${n.read ? '' : 'unread'}`}>
+                <div style={{ fontWeight: 700 }}>{n.title}</div>
+                <div style={{ fontSize: 12, color: '#64748b' }}>{n.body}</div>
+                <div style={{ fontSize: 11, color: '#94a3b8' }}>{n.createdAt}</div>
+              </div>
+            ))
+          )}
+        </div>
+      )}
       {loggedIn ? (
         <Admin
           shopName={shopName}
@@ -674,3 +725,21 @@ createRoot(document.getElementById('root')!).render(
   </LanguageGate>,
 )
 hideBoot()
+
+/** Короткий звук на уведомление (Web Audio, без файлов и без сети). */
+function playBeep() {
+  try {
+    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+    if (!Ctx) return
+    const ctx = new Ctx()
+    const osc = ctx.createOscillator()
+    const gain = ctx.createGain()
+    osc.type = 'sine'
+    osc.frequency.value = 880
+    gain.gain.value = 0.15
+    osc.connect(gain)
+    gain.connect(ctx.destination)
+    osc.start()
+    window.setTimeout(() => { osc.stop(); void ctx.close() }, 450)
+  } catch { /* звук не критичен */ }
+}
