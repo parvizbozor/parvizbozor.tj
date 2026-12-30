@@ -474,9 +474,6 @@ public final class MainActivity extends Activity {
             startDownload();
             return;
         }
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-    }
-
         if (requestCode == REQ_LOCATION_PERM) {
             boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
             if (geoCallback != null) {
@@ -489,7 +486,10 @@ public final class MainActivity extends Activity {
             } else {
                 toast("Без разрешения геолокацию не определить — выберите город в списке");
             }
+            return;
         }
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+    }
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
