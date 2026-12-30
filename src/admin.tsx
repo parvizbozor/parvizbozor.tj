@@ -882,17 +882,17 @@ function OrderDetailModal(p: {
 
         {receipt && (
           <div className="note-box" style={{ marginTop: 12, background: '#f8fafc' }}>
-            <div style={{ fontWeight: 700, marginBottom: 6 }}>🧾 Чек от покупателя</div>
+            <div style={{ fontWeight: 700, marginBottom: 6 }}>🧾 Чек от покупателя — только цифры, фото не показываем</div>
             <div style={{ fontSize: 13, color: '#334155' }}>
-              Сумма: <b>{fmt(receipt.amount)} с.</b> · {receipt.createdAt} · {receipt.status === 'approved' ? 'принят' : receipt.status === 'underpaid' ? 'недоплата' : 'на проверке'}
+              Сумма: <b>{fmt(receipt.amount)} с.</b> · {receipt.createdAt} · {receipt.status === 'approved' ? 'деньги подтверждены' : receipt.status === 'underpaid' ? 'недоплата' : receipt.status === 'rejected' ? 'отклонён' : 'ждёт вашего подтверждения'}
             </div>
             <div style={{ fontSize: 12, color: '#64748b', marginTop: 4 }}>
+              {receipt.bankLabel || receipt.provider ? <>Банк: <b>{receipt.bankLabel || providerLabel(receipt.provider)}</b> · </> : null}
               {receipt.at ? <>Перевод: <b>{receipt.at}</b> · </> : null}
-              {receipt.number
-                ? <>№ операции <b>{receipt.number}</b></>
-                : receipt.ocrMissing
-                  ? 'номер операции не распознан — сверьте чек вручную'
-                  : 'номер операции не распознан'}
+              {receipt.number ? <>№ операции <b>{receipt.number}</b></> : 'номер операции не распознан'}
+              {receipt.sender ? <> · отправитель <b>{receipt.sender}</b></> : null}
+              {receipt.fee != null ? <> · комиссия <b>{fmt(receipt.fee)} с.</b></> : null}
+              {receipt.total != null ? <> · итого <b>{fmt(receipt.total)} с.</b></> : null}
             </div>
             {receipt.usedForOrder ? (
               <div style={{ marginTop: 6, fontSize: 13, fontWeight: 700, color: '#991b1b', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8, padding: '8px 10px' }}>
@@ -905,10 +905,25 @@ function OrderDetailModal(p: {
                 ⚠️ {receipt.note}
               </div>
             )}
-            {receipt.status === 'pending' && (
+            {(receipt.status === 'pending' || receipt.status === 'underpaid') && (
               <div style={{ marginTop: 10 }}>
                 <button
+                  className="btn-primary"
+                  onClick={async () => {
+                    const r = await store.confirmReceipt(o.id)
+                    if (!r.ok) {
+                      p.notify(`⚠️ ${r.error || 'Не удалось подтвердить оплату'}`)
+                      return
+                    }
+                    p.notify(`💰 Заказ №${o.number} оплачен — можно принимать и отправлять в доставку`)
+                    p.onUpdate({})
+                  }}
+                >
+                  💰 Деньги пришли — оплачено
+                </button>
+                <button
                   className="btn-cancel"
+                  style={{ marginLeft: 8 }}
                   onClick={async () => {
                     const r = await store.rejectReceipt(o.id)
                     if (!r.ok) {
@@ -919,20 +934,12 @@ function OrderDetailModal(p: {
                     p.onUpdate({})
                   }}
                 >
-                  🚫 Отклонить чек
+                  🚫 Денег нет — отклонить
                 </button>
                 <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
-                  Заказ снова станет «не оплачен», и покупатель сможет прислать другой чек.
+                  Проверьте зачисление в приложении банка. Фото чека не показываем — решение принимаете вы, заказ станет «оплачен» только после вашего «Деньги пришли».
                 </div>
               </div>
-            )}
-            {receipt.url ? (
-              <a href={receipt.url} target="_blank" rel="noreferrer" style={{ display: 'inline-block', marginTop: 8 }}>
-                <img src={receipt.url} alt="чек" style={{ maxWidth: 220, borderRadius: 10, border: '1px solid #e2e8f0' }} />
-                <div style={{ fontSize: 12, marginTop: 4 }}>Открыть фото чека</div>
-              </a>
-            ) : (
-              <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>Покупатель прислал чек текстом — фото нет.</div>
             )}
           </div>
         )}

@@ -666,9 +666,16 @@ export default function Shop(props: ShopProps) {
   }
 
   const [orderBusy, setOrderBusy] = useState<number | null>(null)
+  /** Часы для шкалы «сборка → доставка»: тикают локально, сервер не трогаем. */
+  const [nowTick, setNowTick] = useState(() => Date.now())
+  useEffect(() => {
+    const id = window.setInterval(() => setNowTick(Date.now()), 15000)
+    return () => window.clearInterval(id)
+  }, [])
 
   /** Покупатель: «получено», «отменить» (пока не приняли) или «удалить» отменённый. */
   const orderAction = async (o: DemoOrder, action: 'received' | 'cancel' | 'delete') => {
+    if (action === 'received' && !(await askConfirm('Действительно ли вы получили посылку?', { text: 'Если нажали случайно — «Нет», заказ останется в доставке.', confirmLabel: 'Да, получил', danger: false }))) return
     if (action === 'cancel' && !(await askConfirm(`Отменить заказ №${o.number}?`, { text: 'Магазин получит отмену и не повезёт заказ.', confirmLabel: 'Да, отменить', danger: false }))) return
     if (action === 'delete' && !(await askConfirm('Удалить заказ из списка?', { text: 'Он исчезнет из ваших заказов.', confirmLabel: 'Да, удалить' }))) return
     setOrderBusy(o.id)
@@ -1584,7 +1591,16 @@ export default function Shop(props: ShopProps) {
                 <div className="empty-state"><div className="big"><Icon e="📦" /></div><h3>Заказов пока нет</h3></div>
               )}
               {[...orders].sort((a, b) => b.number - a.number).map((o) => {
-                const idx = STATUS_FLOW.indexOf(o.status)
+                // Пока курьер едет: первые 30% времени показываем «Сборка», остальное — «Доставка».
+                let idx = STATUS_FLOW.indexOf(o.status)
+                let etaLeft = 0
+                if (o.status === 'delivering' && o.etaAt && o.etaMinutes && o.etaMinutes > 0) {
+                  const eta = new Date(o.etaAt).getTime()
+                  const total = o.etaMinutes * 60000
+                  const left = Math.max(0, eta - nowTick)
+                  etaLeft = Math.ceil(left / 60000)
+                  idx = left > total * 0.7 ? 2 : 3
+                }
                 return (
                   <div className="order-card" key={o.id}>
                     <div className="oc-top">
@@ -1620,11 +1636,16 @@ export default function Shop(props: ShopProps) {
                       <span className={`pill ${o.paymentStatus}`}>
                         {o.paymentStatus === 'paid' ? '✓ Оплачен'
                           : o.paymentStatus === 'underpaid' ? '⚠ Недоплата'
-                          : o.paymentStatus === 'pending' ? '⏳ Чек на проверке'
+                          : o.paymentStatus === 'pending' ? '⏳ Ждём продавца'
                           : 'Оплата при получении'}
                       </span>
                       <b style={{ fontSize: 15 }}>Итого: {fmt(o.total)} с.</b>
                     </div>
+                    {o.status === 'delivering' && o.etaAt ? (
+                      <div style={{ marginTop: 6, fontSize: 12, color: '#475569' }}>
+                        🚚 {etaLeft > 0 ? `Прибудет примерно через ${etaLeft} мин` : 'Курьер уже должен быть на месте'} · <b>{whenText(o.etaAt)}</b>
+                      </div>
+                    ) : null}
                     {o.paymentMethod === 'online_pending' && o.paymentStatus !== 'paid' && o.status !== 'cancelled' && (
                       <button className="oc-pay" onClick={() => { setLastOrderNumber(o.number); setScreen('pay') }}>
                         <Icon e="💳" /> Перевести оплату
