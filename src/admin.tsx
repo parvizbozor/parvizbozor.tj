@@ -26,7 +26,7 @@ export const ACCESS_LABELS: Record<Store['access'], string> = {
   blocked: 'Заблокирован',
 }
 
-type AdminPage = 'dash' | 'products' | 'stock' | 'branches' | 'orders' | 'promos' | 'delivery' | 'payments' | 'plan' | 'settings'
+type AdminPage = 'dash' | 'products' | 'stock' | 'branches' | 'orders' | 'promos' | 'delivery' | 'payments' | 'plan' | 'settings' | 'reviews'
 
 interface AdminProps {
   shopName: string
@@ -90,6 +90,7 @@ const PAGE_TITLES: Record<AdminPage, { title: string; sub: string }> = {
   plan: { title: 'Мой тариф', sub: 'Текущий тариф, сколько дней осталось и как продлить' },
   payments: { title: 'Оплата и реквизиты', sub: 'Как покупатель платит за заказ: способы оплаты и ваша карта' },
   settings: { title: 'Настройки магазина', sub: 'Название, телефон и контакты — видно в магазине' },
+  reviews: { title: 'Отзывы покупателей', sub: 'Что пишут о ваших товарах — и ваш ответ покупателю' },
 }
 
 /** Сеть магазина: головной первым, дальше филиалы. */
@@ -155,6 +156,7 @@ export default function Admin(props: AdminProps) {
     { key: 'delivery', icon: '🚚', label: 'Доставка' },
     { key: 'payments', icon: '💳', label: 'Оплата' },
     { key: 'plan', icon: '💳', label: 'Мой тариф' },
+    { key: 'reviews', icon: '⭐', label: 'Отзывы' },
     { key: 'settings', icon: '⚙️', label: 'Настройки' },
   ]
 
@@ -398,6 +400,10 @@ export default function Admin(props: AdminProps) {
             onSavePayment={props.onSavePayment}
             onSaveMethods={props.onSavePaymentMethods}
           />
+        )}
+
+        {page === 'reviews' && selectedStore && (
+          <SellerReviewsPage key={`rev-${selectedStore.id}`} notify={props.notify} />
         )}
 
         {page === 'settings' && selectedStore && (
@@ -2328,5 +2334,70 @@ function PlanPage(p: { store: Store; headStore: Store; notify: (m: string) => vo
         </div>
       )}
     </>
+  )
+}
+
+/* ---------------- Отзывы покупателей ---------------- */
+
+function SellerReviewsPage(p: { notify: (m: string) => void }) {
+  const [rows, setRows] = useState<store.ProductReview[]>([])
+  const [loading, setLoading] = useState(true)
+  const [draft, setDraft] = useState<Record<number, string>>({})
+  const [busy, setBusy] = useState(0)
+
+  useEffect(() => {
+    let alive = true
+    store.loadSellerReviews(30)
+      .then((list) => { if (alive) { setRows(list); setLoading(false) } })
+      .catch(() => { if (alive) setLoading(false) })
+    return () => { alive = false }
+  }, [])
+
+  const send = async (id: number) => {
+    const text = (draft[id] || '').trim()
+    if (!text) return
+    setBusy(id)
+    const r = await store.replySellerReview(id, text)
+    setBusy(0)
+    if (!r.ok) { p.notify('⚠️ ' + (r.error || 'Не удалось отправить ответ')); return }
+    setRows((list) => list.map((x) => (x.id === id ? { ...x, reply: text } : x)))
+    setDraft((d) => ({ ...d, [id]: '' }))
+    p.notify('✅ Ответ отправлен покупателю')
+  }
+
+  return (
+    <div className="panel" style={{ maxWidth: 760 }}>
+      <h3>⭐ Отзывы покупателей</h3>
+      <div className="panel-sub">Отзыв может оставить только тот, кто получил товар. Здесь вы отвечаете покупателю — ответ увидят все.</div>
+      {loading && <div className="hint">Загружаю отзывы…</div>}
+      {!loading && rows.length === 0 && <div className="empty-state"><div className="big">⭐</div><h3>Отзывов пока нет</h3><p>Они появятся, когда покупатели получат заказы и нажмут «Получил».</p></div>}
+      {rows.map((r) => (
+        <div className="rev-item" key={r.id} style={{ marginTop: 8 }}>
+          <div className="rev-top">
+            <b>{r.author}</b>
+            <span className="rev-stars">{'★'.repeat(r.rating)}</span>
+            <span className="rev-date">{r.createdAt}</span>
+          </div>
+          <div style={{ fontSize: 11.5, color: '#64748b', marginTop: 2 }}>{r.productName}</div>
+          {r.text ? <div className="rev-text">{r.text}</div> : null}
+          {r.reply ? (
+            <div className="rev-reply"><b>Ваш ответ:</b> {r.reply}</div>
+          ) : (
+            <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
+              <input
+                className="rev-input"
+                placeholder="Ответить покупателю…"
+                value={draft[r.id] || ''}
+                maxLength={600}
+                onChange={(e) => setDraft((d) => ({ ...d, [r.id]: e.target.value }))}
+              />
+              <button className="rev-add" disabled={busy === r.id} onClick={() => send(r.id)}>
+                {busy === r.id ? '…' : 'Ответить'}
+              </button>
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
   )
 }

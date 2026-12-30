@@ -1323,7 +1323,7 @@ console.log('\n16. Этап 7 — дизайн, переключатель те�
     const src = readFileSync(new URL(file, import.meta.url), 'utf8')
     check(`дизайн: морская тема в программе ${name}`, /import '\.\/sea-theme\.css'/.test(src))
   }
-  check('дизайн: морское стекло нижней навигации', /\.bottom-nav[\s\S]{0,400}backdrop-filter:blur/.test(sea))
+  check('дизайн: морская нижняя навигация без blur — не тормозит', /\.bottom-nav, :root\[data-theme="dark"\] \.bottom-nav/.test(sea) && !/\.bottom-nav[^}]*backdrop-filter/.test(sea))
   check('дизайн: морской сайдбар панелей', /\.admin-side, \.admin-side\.parviz \{ background:linear-gradient/.test(sea))
   check('дизайн: стеклянные панели и карточки', /\.admin-shell \.stat-card, \.admin-shell \.panel \{/.test(sea))
 
@@ -1385,9 +1385,15 @@ console.log('\n17. Покупатель — дизайн 1:1 по макету �
   check('макет: стеклянная шапка', /\.shop-app \.shop-head \{[\s\S]{0,300}backdrop-filter: blur\(12px\)/.test(sea))
 
   // 17.3 Hero-карусель на три слайда с автопрокруткой.
-  check('макет: три слайда баннера', /const HERO_SLIDES: \{[\s\S]{0,160}title: \(city\?: string\) => string[\s\S]{0,120}\}\[\] = \[/.test(shopD) && /kicker: 'Данғара · Таджикистан'/.test(shopD))
-  check('макет: слайды из макета', /Скидка 10% по промокоду SALE10/.test(shopD) && /Бесплатная доставка по Душанбе/.test(shopD) && /Всё нужное рядом/.test(shopD))
-  check('макет: автопрокрутка раз в 5 секунд', /setInterval\(\(\) => setSlide\(\(s\) => \(s \+ 1\) % 3\), 5000\)/.test(shopD))
+  check('баннер: три окна обновлений собираются из данных магазина',
+    /function buildHeroSlides\(products: Product\[\], promos: Promo\[\], city\?: string\): HeroSlide\[\]/.test(shopD) &&
+      /Лучшая скидка сегодня/.test(shopD) && /Промокод дня/.test(shopD) && /Товар дня/.test(shopD) && !/const HERO_SLIDES/.test(shopD))
+  check('баннер: лучшая скидка и лучший промокод считаются автоматически',
+    /p\.discount > 0\)\.sort\(\(a, b\) => b\.discount - a\.discount\)/.test(shopD) &&
+      /p\.active && p\.percent > 0\)\.sort\(\(a, b\) => b\.percent - a\.percent\)/.test(shopD) &&
+      /promoCode: best\.code/.test(shopD))
+  check('баннер: автопрокрутка раз в 5 секунд по числу активных слайдов',
+    /setInterval\(\(\) => setSlide\(\(s\) => \(s \+ 1\) % total\), 5000\)/.test(shopD) && /heroSlides\.length > 1 && heroSlides\.map/.test(shopD))
   check('макет: таймер останавливается вне главной', /if \(screen !== 'home'\) return/.test(shopD) && /clearInterval\(t\)/.test(shopD))
   check('макет: полоска точек под баннером', /className="dots-sea"/.test(shopD) && /\.dots-sea \{/.test(sea))
   check('макет: точка активного слайда', /\.dots-sea button\.on \{/.test(sea))
@@ -1552,7 +1558,7 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('один app: две программы на выбор', /Я покупатель/.test(entrySrc) && /Я продавец/.test(entrySrc))
   check('один app: выбор запоминается', /saveRole\(role\)/.test(entrySrc) && /storedRole\(\)/.test(entrySrc))
   check('один app: выбор запоминается и программа открывается сама',
-    /AUTO_OPEN_DELAY/.test(entrySrc) && /goToRole\(saved\)/.test(entrySrc) && /Продолжить как/.test(entrySrc))
+    /goToRole\(saved\)/.test(entrySrc) && /storedRole\(\)/.test(entrySrc) && /Продолжить как/.test(entrySrc))
   check('один app: панель Парвиза скрыта от обычных людей',
     /adminVisible/.test(entrySrc) && /tapLogo/.test(entrySrc) && !/className="pick-ghost" onClick=\{\(\) => \{ window\.location\.href = '\.\/parviz\.html' \}\}/.test(entrySrc))
   check('один app: можно сменить программу', /Сменить программу/.test(entrySrc) && /clearRole\(\)/.test(entrySrc))
@@ -1653,7 +1659,16 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('android: тема приложения подключена', manifest.includes('android:theme="@style/AppTheme"'))
   check('android: активити экспортирована (требование Android 12+)', manifest.includes('android:exported="true"'))
   check('android: иконка адаптивная', manifest.includes('android:icon="@mipmap/ic_launcher"'))
-  check('android: лишних разрешений нет', !/android\.permission\.(CAMERA|RECORD_AUDIO|FOREGROUND_SERVICE|ACCESS_FINE_LOCATION|ACCESS_BACKGROUND_LOCATION)/.test(manifest))
+  check('android: лишних разрешений нет', !/android\.permission\.(CAMERA|RECORD_AUDIO|FOREGROUND_SERVICE|ACCESS_BACKGROUND_LOCATION)/.test(manifest))
+  check('android: геолокация только по кнопке «Моё местоположение»',
+    /ACCESS_FINE_LOCATION/.test(manifest) && /ACCESS_COARSE_LOCATION/.test(manifest) &&
+      /onGeolocationPermissionsShowPrompt/.test(readLocal('native/android/app/src/main/java/tj/bozortj/app/MainActivity.java')) &&
+      /__geoRetry/.test(readLocal('src/components/location-sheet.tsx')))
+  check('android: копия сайта внутри APK и мост уведомлений',
+    /file:\/\/\/android_asset\/www\/index\.html/.test(readLocal('native/android/app/src/main/java/tj/bozortj/app/MainActivity.java')) &&
+      /addJavascriptInterface\(new NativeBridge\(\), "BozorNative"\)/.test(readLocal('native/android/app/src/main/java/tj/bozortj/app/MainActivity.java')) &&
+      /showLocalNotification/.test(readLocal('native/android/app/src/main/java/tj/bozortj/app/MainActivity.java')) &&
+      /sync-android-assets\.mjs/.test(readLocal('.github/workflows/bozortj-signed-release.yml')))
   check('android: название из ресурсов', manifest.includes('android:label="@string/app_name"'))
   const styles = readLocal('native/android/app/src/main/res/values/styles.xml')
   check('android: тема без панели действий', /parent="android:Theme\.Material\.NoActionBar"/.test(styles))
@@ -1719,7 +1734,7 @@ console.log('\n19. Дизайн продавца и админки, одно п�
 
   // 21.3 Фото только файлом + сжатие.
   check('фото: ссылку (URL) вставлять больше нельзя', !/вставь ссылку на фото/.test(adminTs21) && /Выбрать из коллекции фото/.test(adminTs21))
-  check('фото: сжатие в браузере перед загрузкой', /compressImage\(file, \{ maxSide: 1000, maxBytes: 110 \* 1024/.test(storeTs21))
+  check('фото: сжатие в браузере перед загрузкой', /compressImage\(file, \{ maxSide: 1280, maxBytes: 120 \* 1024/.test(storeTs21) && /extForMime\(contentType\)/.test(storeTs21))
   check('фото: уменьшаем разрешение и качество (webp/jpeg)', /maxSide/.test(imageLib) && /toBlob\(canvas, type, quality\)/.test(imageLib) && /image\/webp/.test(imageLib))
   check('фото: подсказка про экономию места', /уменьшается до ~1000 px и ~110 КБ/.test(adminTs21))
 
@@ -1765,7 +1780,7 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('платежи: бакет для чеков создан', /insert into storage\.buckets[\s\S]{0,200}payment-receipts/.test(mig22))
   check('оплата тарифа: фото чека загружается файлом', /uploadReceiptPhoto/.test(storeTs21) && /Фото чека/.test(adminTs21))
   check('оплата тарифа: текст перевода стал необязательным', /Текст перевода — по желанию/.test(adminTs21))
-  check('оплата тарифа: чек сжимается перед отправкой', /maxSide: 1400, maxBytes: 200 \* 1024/.test(storeTs21))
+  check('оплата тарифа: чек сжимается перед отправкой', /maxSide: 1400, maxBytes: 220 \* 1024/.test(storeTs21))
 
   // ============ 22. Гибридный режим, запуск и разрешения Android ============
 
@@ -1814,7 +1829,7 @@ console.log('\n19. Дизайн продавца и админки, одно п�
 
   // 22.3 Запуск: выбор запоминается, админка Парвиза скрыта.
   check('запуск: программа открывается сама в следующий раз',
-    /AUTO_OPEN_DELAY/.test(entrySrc22) && /goToRole\(saved\)/.test(entrySrc22))
+    /goToRole\(saved\)/.test(entrySrc22) && !/AUTO_OPEN_DELAY/.test(entrySrc22))
   check('запуск: кнопка «Сменить программу» осталась', /Сменить программу/.test(entrySrc22) && /clearRole\(\)/.test(entrySrc22))
   check('запуск: панель Парвиза не видна обычному человеку',
     /adminVisible/.test(entrySrc22) && /tapLogo/.test(entrySrc22) && /query\('admin'\)/.test(entrySrc22))
@@ -1881,7 +1896,8 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('главная: баннер с цифрами и плавным появлением', /\.hero-stats \{/.test(indexCssN) && /@keyframes heroIn/.test(indexCssN))
 
   check('запуск: заставка вместо пустого экрана', /id="boot"/.test(readRel('index.html')) && /hideBoot/.test(bootSrc))
-  check('запуск: при автозапуске не мелькает выбор роли', /if \(autoOpening && saved && !changing\)/.test(entrySrc23))
+  check('запуск: при автозапуске не мелькает выбор роли', /if \(saved && !forceChange && !changing\) return null/.test(entrySrc23) &&
+    !/Открываем программу/.test(entrySrc23))
   check('иконки: выход нарисован SVG, без ⏻', !/⏻/.test(adminSrc23) && !/⏻/.test(parvizSrc) && /className="logout-btn"/.test(adminSrc23))
   check('тексты: без технических слов про сервер и Supabase', !/Фото не загрузилось на сервер/.test(adminSrc23) && !/Почта Supabase/.test(authSrc))
 
@@ -2410,7 +2426,13 @@ console.log('\n19. Дизайн продавца и админки, одно п�
     !/r\.error === 'order_not_found'\)\s*\)/.test(readRel('src/store.ts')) &&
       /r\.error === 'receipt_already_used' \|\|[\s\S]{0,200}r\.error === 'receipt_required'/.test(readRel('src/store.ts')))
   const sw44 = readRel('public/sw.js')
-  check('обновление: service worker не отдаёт старую сборку', /bozortj-v2/.test(sw44) && /fetch\(req, \{ cache: 'reload' \}\)/.test(sw44))
+  check('обновление: service worker не отдаёт старую сборку', /bozortj-v3/.test(sw44) && /fetch\(req, \{ cache: 'reload' \}\)/.test(sw44))
+  check('кэш: каталог обновляется в фоне, заказы и уведомления — только из сети',
+    /bozortj-catalog-v1/.test(sw44) && /\/rpc\\\/\(get_products\|get_store_products\|get_catalog\)\$/.test(sw44) &&
+      /\/rest\\\/v1\\\/\(stores\|categories\|zones\|promos\|subscription_plans\|payment_cards\)/.test(sw44) &&
+      !/notifications|my_notifications/.test(sw44) && !/orders/.test(sw44.replace(/get_store_orders/g, '')))
+  check('офлайн: покупателю видно, что данные из кэша, и оплата заблокирована',
+    /offline-strip/.test(readRel('src/shop.tsx')) && /Нет сети — показываем из кэша/.test(readRel('src/shop.tsx')))
 }
 
 // 45. Один чек на заказ, вердикт продавцу, стабильный статус (30.12.2026).
@@ -2424,7 +2446,7 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   const backfill45 = readRel('supabase/functions/receipt-ocr-backfill/index.ts')
 
   check('фото чека храним JPEG: OCR.space webp не читает',
-    /maxBytes: 200 \* 1024, quality: 0\.8, preferWebp: false/.test(store45))
+    /maxBytes: 220 \* 1024, quality: 0\.8, preferWebp: false, preferAvif: false/.test(store45))
   check('покупатель: «чек уже отправлен» и «слишком много попыток» — не уходят в запасной путь',
     /r\.error === 'receipt_already_sent' \|\|[\s\S]{0,80}r\.error === 'too_many_attempts'\)/.test(store45))
   check('текст: «чек уже отправлен на проверку» и «слишком много попыток»',
@@ -2635,6 +2657,39 @@ console.log('\n19. Дизайн продавца и админки, одно п�
       /receipt_set_ocr_text/.test(fn49))
   check('панель магазина не опрашивает сервер каждую минуту, когда вкладка в фоне',
     /visibilityState === 'hidden'[\s\S]{0,120}5 \* 60_000/.test(seller49))
+}
+
+// 50. Фото (AVIF/WebP), динамические слайды, отзывы только от покупателей.
+{
+  const img50 = readRel('src/lib/image.ts')
+  const store50 = readRel('src/store.ts')
+  const shop50 = readRel('src/shop.tsx')
+  const admin50 = readRel('src/admin.tsx')
+  const mig50 = readRel('supabase/migrations/055_product_reviews.sql')
+  const sw50 = readRel('public/sw.js')
+  check('фото: формат по факту — AVIF → WebP → JPEG', /supportsType\('image\/avif'\)/.test(img50) && /supportsType\('image\/webp'\)/.test(img50) &&
+    /AVIF_BUDGET_MS = 1200/.test(img50) && /export function extForMime/.test(img50))
+  check('фото: товар жмём до 1280 px и 120 КБ', /maxSide: 1280, maxBytes: 120 \* 1024/.test(store50))
+  check('чеки: остаются JPEG (OCR.space webp/avif не читает)', /preferWebp: false, preferAvif: false/.test(store50))
+  check('отзывы: таблица с RLS, писать можно только через функцию',
+    /create table if not exists public\.product_reviews/.test(mig50) && /enable row level security/.test(mig50) &&
+      /revoke all on table public\.product_reviews from anon, authenticated/.test(mig50) && !/for insert/.test(mig50))
+  check('отзывы: сервер проверяет, что заказ получен и товар был в нём',
+    /o\.status = 'delivered'[\s\S]{0,400}productId/.test(mig50) && /'not_bought'/.test(mig50))
+  check('отзывы: один отзыв на товар, антиспам 3/10 мин, рейтинг пересчитывается',
+    /unique \(product_id, user_id\)/.test(mig50) && /rate_limit_check\('rev:'/.test(mig50) &&
+      /reviews = \(select count\(\*\) from public\.product_reviews/.test(mig50))
+  check('отзывы: продавец отвечает только по своим товарам',
+    /in_my_chain\(v_store\)/.test(mig50) && /seller_reply_review/.test(mig50) && /seller_product_reviews/.test(mig50))
+  check('отзывы: после «Получил» сразу предлагаем оценить товар',
+    /if \(action === 'received' && o\.items\.length\)/.test(shop50) && /setReviewFor\(\{ order: o \}\)/.test(shop50))
+  check('отзывы: кнопка «Оставить отзыв» у полученного заказа и в карточке товара',
+    /✍️ Оставить отзыв/.test(shop50) && /rev-block/.test(shop50) && /reviewsLabel\(p\.reviews\)/.test(shop50))
+  check('отзывы: без отзывов пишем «нет отзывов», а не «★ 5 · 0 отзывов»',
+    /if \(count === 0\) return 'нет отзывов'/.test(shop50) && /p\.reviews > 0 \? `★ \$\{p\.rating\}` : '☆'/.test(shop50))
+  check('отзывы: в панели магазина есть вкладка «Отзывы» с ответом', /key: 'reviews'/.test(admin50) &&
+    /SellerReviewsPage/.test(admin50) && /replySellerReview/.test(admin50))
+  check('кэш: каталог в service worker, заказы и уведомления — нет', /bozortj-catalog-v1/.test(sw50) && !/orders/.test(sw50))
 }
 
 // ============ Итог ============

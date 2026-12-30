@@ -15,6 +15,8 @@ package tj.bozortj.app;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Notification;
+import android.app.PendingIntent;
 import android.app.DownloadManager;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -31,6 +33,8 @@ import android.os.Environment;
 import android.provider.MediaStore;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
+import android.webkit.GeolocationPermissions;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -48,10 +52,14 @@ public final class MainActivity extends Activity {
     private static final String LIVE_HOME = LIVE_ORIGIN + "/parvizbozor.tj/";
     private static final String START_URL = LIVE_HOME + "index.html";
 
+    // Копия сайта внутри APK: показываем её, когда сети нет (мгновенный старт).
+    private static final String ASSET_HOME = "file:///android_asset/www/index.html";
+
     private static final int PICK_FILE = 41;
     private static final int REQ_PHOTO_PERM = 51;
     private static final int REQ_NOTIF_PERM = 52;
     private static final int REQ_STORAGE_PERM = 53;
+    private static final int REQ_LOCATION_PERM = 54;
 
     // Каналы уведомлений (Android 8+): загрузки и сообщения магазина.
     private static final String CHANNEL_DOWNLOADS = "bozortj_downloads";
@@ -63,6 +71,9 @@ public final class MainActivity extends Activity {
     private String pendingDownloadUrl;
     private long lastBackPress;
     private boolean offlineDialogShowing;
+    private boolean usingLocalCopy;
+    private String geoOrigin;
+    private GeolocationPermissions.Callback geoCallback;
 
     @Override
     public void onCreate(Bundle saved) {
@@ -167,8 +178,19 @@ public final class MainActivity extends Activity {
             }
 
             @Override
+            public void onPageFinished(WebView w, String url) {
+                if (url != null && url.startsWith(LIVE_ORIGIN)) usingLocalCopy = false;
+            }
+
+            @Override
             public void onReceivedError(WebView w, WebResourceRequest request, WebResourceError error) {
                 if (request == null || !request.isForMainFrame()) return;
+                // Сети нет — открываем копию сайта из APK, она уже внутри.
+                if (!usingLocalCopy) {
+                    usingLocalCopy = true;
+                    view.loadUrl(ASSET_HOME);
+                    return;
+                }
                 showOffline();
             }
         });
@@ -196,6 +218,9 @@ public final class MainActivity extends Activity {
                 request.deny();
             }
         });
+
+        // Мост для сайта: локальные уведомления в шторке (новый заказ, чек, новинки).
+        view.addJavascriptInterface(new NativeBridge(), "BozorNative");
 
         // Файлы с нашего сайта скачиваем сами (с уведомлением о прогрессе).
         view.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) -> {
@@ -353,6 +378,73 @@ public final class MainActivity extends Activity {
         }
     }
 
+    // ---------- Мост сайта: локальные уведомления ----------
+
+    private final class NativeBridge {
+        @JavascriptInterface
+        public void notify(String title, String text) {
+            showLocalNotification(title, text);
+        }
+
+        @JavascriptInterface
+        public String appVersion() {
+            return "1.0";
+        }
+    }
+
+    /** Уведомление в шторке: то же, что видит пользователь внутри программы. */
+    private void showLocalNotification(String title, String text) {
+        try {
+            if (Build.VERSION.SDK_INT >= 33
+                    && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                return;
+            }
+            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            Intent open = new Intent(this, MainActivity.class);
+            open.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            int id = (int) (System.currentTimeMillis() % 100000);
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+            PendingIntent pi = PendingIntent.getActivity(this, id, open, flags);
+            Notification.Builder b = Build.VERSION.SDK_INT >= 26
+                    ? new Notification.Builder(this, CHANNEL_INFO)
+                    : new Notification.Builder(this);
+            b.setSmallIcon(android.R.drawable.ic_dialog_info)
+                    .setContentTitle(title == null || title.isEmpty() ? "BozorTJ" : title)
+                    .setContentText(text == null ? "" : text)
+                    .setAutoCancel(true)
+                    .setContentIntent(pi);
+            nm.notify(id, b.build());
+        } catch (Exception ignored) {
+            /* уведомление не критично для работы программы */
+        }
+    }
+
+    // ---------- Геолокация: только по кнопке «Моё местоположение» ----------
+
+    private boolean hasLocationPermission() {
+        return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    @Override
+    public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {
+        if (hasLocationPermission()) {
+            callback.invoke(origin, true, false);
+            return;
+        }
+        geoOrigin = origin;
+        geoCallback = callback;
+        try {
+            requestPermissions(new String[]{
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+            }, REQ_LOCATION_PERM);
+        } catch (Exception ex) {
+            callback.invoke(origin, false, false);
+        }
+    }
+
     private void showOffline() {
         if (offlineDialogShowing || isFinishing()) return;
         offlineDialogShowing = true;
@@ -384,6 +476,20 @@ public final class MainActivity extends Activity {
         }
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
     }
+
+        if (requestCode == REQ_LOCATION_PERM) {
+            boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            if (geoCallback != null) {
+                geoCallback.invoke(geoOrigin, granted, false);
+                geoCallback = null;
+            }
+            if (granted) {
+                // Разрешение только что выдали — просим сайт повторить запрос координат.
+                view.evaluateJavascript("window.__geoRetry && window.__geoRetry()", null);
+            } else {
+                toast("Без разрешения геолокацию не определить — выберите город в списке");
+            }
+        }
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {

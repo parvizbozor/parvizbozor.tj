@@ -94,7 +94,10 @@ export default function LocationSheet({ value, title = 'Куда доставл�
       },
       () => {
         setGeoBusy(false)
-        notify?.('Доступ к геолокации закрыт — выбери город вручную')
+        // В приложении Android разрешение спрашивается в этот момент: если
+        // человек только что его выдал — оболочка сама повторит запрос.
+        ;(window as unknown as { __geoRetry?: () => void }).__geoRetry = pickGeo
+        notify?.('Доступ к геолокации закрыт — разрешите его или выбери город вручную')
       },
       { timeout: 8000, maximumAge: 60000 },
     )

@@ -9,7 +9,7 @@ import { t } from './lib/i18n'
 import { authErrorMessage, displayLogin, loginToEmail, normalizeLogin, normalizePhone } from './lib/login'
 import { parseReceiptText } from '../supabase/functions/verify-payment-receipt/core.ts'
 import { bustCache, clearCache, readCache, swr, writeCache } from './lib/cache'
-import { compressImage } from './lib/image'
+import { compressImage, extForMime } from './lib/image'
 import { fromDateDMY, mapRows, toCategory, toDateDMY, toDateTimeHuman, toOrder, toPlan, toProduct, toPromo, toStore, toZone } from './lib/mappers'
 import type { Category, DemoOrder, Promo, Product, Store, Zone } from './data'
 
@@ -1068,11 +1068,12 @@ export async function uploadProductPhoto(storeId: number, file: File | Blob, fil
     return { ok: false, error: 'Фото загружаются только в онлайн-режиме.' }
   }
   try {
-    // Место в Storage ограничено: уменьшаем и сжимаем фото прямо в браузере.
-    const blob = await compressImage(file, { maxSide: 1000, maxBytes: 110 * 1024, quality: 0.82 })
+    // Место в Storage ограничено (1 ГБ на бесплатном Supabase): фото товара
+    // жмём до ~1280 px и ~120 КБ. Формат — AVIF → WebP → JPEG (что меньше вышло).
+    const blob = await compressImage(file, { maxSide: 1280, maxBytes: 120 * 1024, quality: 0.8 })
     const contentType = blob.type || 'image/jpeg'
-    const ext = contentType.includes('webp') ? 'webp' : contentType.includes('png') ? 'png' : 'jpg'
-    const safe = (fileName || 'photo').toLowerCase().replace(/[^a-z0-9.-]/g, '-').replace(/\.(jpe?g|png|webp|heic|heif)$/, '').slice(-28) || 'photo'
+    const ext = extForMime(contentType)
+    const safe = (fileName || 'photo').toLowerCase().replace(/[^a-z0-9.-]/g, '-').replace(/\.(jpe?g|png|webp|avif|heic|heif)$/, '').slice(-28) || 'photo'
     const path = `${storeId}/${Date.now()}-${safe}.${ext}`
     const { error } = await supabase.storage.from('product-images').upload(path, blob, {
       cacheControl: '31536000',
@@ -1115,10 +1116,10 @@ export async function uploadReceiptPhoto(storeId: number, file: File | Blob, fil
   try {
     // JPEG, а не webp: OCR.space webp не читает — из-за этого чек уходил продавцу «на проверку»
     // без номера операции. JPEG читается и по ссылке, и по base64 из браузера.
-    const blob = await compressImage(file, { maxSide: 1400, maxBytes: 200 * 1024, quality: 0.8, preferWebp: false })
+    const blob = await compressImage(file, { maxSide: 1400, maxBytes: 220 * 1024, quality: 0.8, preferWebp: false, preferAvif: false })
     const contentType = blob.type || 'image/jpeg'
-    const ext = contentType.includes('webp') ? 'webp' : contentType.includes('png') ? 'png' : 'jpg'
-    const safe = (fileName || 'receipt').toLowerCase().replace(/[^a-z0-9.-]/g, '-').replace(/\.(jpe?g|png|webp|heic|heif)$/, '').slice(-28) || 'receipt'
+    const ext = extForMime(contentType)
+    const safe = (fileName || 'receipt').toLowerCase().replace(/[^a-z0-9.-]/g, '-').replace(/\.(jpe?g|png|webp|avif|heic|heif)$/, '').slice(-28) || 'receipt'
     const path = `${storeId || 0}/${Date.now()}-${safe}.${ext}`
     const { error } = await supabase.storage.from('payment-receipts').upload(path, blob, {
       cacheControl: '31536000',
@@ -2760,3 +2761,86 @@ export async function adminReviewPayment(submissionId: number, action: 'approve'
 // ============ Утилитное ============
 
 export { load, save, PREFIX }
+
+// ============ Отзывы о товарах (этап 2) ============
+//
+// Писать отзыв может только тот, кто реально получил этот товар: проверка
+// «заказ доставлен + товар в заказе + почта покупателя» живёт на сервере
+// (add_product_review). Клиент лишь показывает форму и список.
+
+export interface ProductReview {
+  id: number
+  productId?: number
+  productName?: string
+  rating: number
+  text: string
+  reply?: string | null
+  createdAt: string
+  author: string
+  mine?: boolean
+}
+
+export async function loadProductReviews(productId: number, limit = 5): Promise<ProductReview[]> {
+  if (!(LIVE && supabase)) return []
+  const rows = await rpc<unknown>('product_reviews', { p_product_id: productId, p_limit: limit })
+  return mapRows(rows, (row) => ({
+    id: Number(row.id ?? 0),
+    rating: Number(row.rating ?? 0),
+    text: String(row.text ?? ''),
+    reply: row.reply == null ? null : String(row.reply),
+    createdAt: toDateTimeHuman(row.created_at as string),
+    author: String(row.author ?? 'Покупатель'),
+    mine: Boolean(row.mine),
+  }))
+}
+
+export async function addProductReview(
+  productId: number,
+  rating: number,
+  text: string,
+): Promise<{ ok: boolean; error?: string }> {
+  if (!(LIVE && supabase)) return { ok: true }
+  const r = await rpc<{ ok?: boolean; error?: string }>('add_product_review', {
+    p_product_id: productId,
+    p_rating: rating,
+    p_text: text,
+  })
+  if (r?.ok) {
+    // рейтинг и число отзывов товара изменились — сбрасываем кэш каталога
+    bustCache('products:')
+    return { ok: true }
+  }
+  const map: Record<string, string> = {
+    auth_required: 'Войдите в аккаунт, чтобы оставить отзыв.',
+    not_bought: 'Отзыв можно оставить только после получения товара — оформите и получите заказ.',
+    rating_required: 'Поставьте оценку от 1 до 5.',
+    too_many: 'Слишком много отзывов подряд — подождите 10 минут.',
+    product_not_found: 'Такого товара больше нет.',
+  }
+  return { ok: false, error: map[r?.error || ''] || 'Не удалось сохранить отзыв.' }
+}
+
+export async function loadSellerReviews(limit = 30): Promise<ProductReview[]> {
+  if (!(LIVE && supabase)) return []
+  const rows = await rpc<unknown>('seller_product_reviews', { p_limit: limit })
+  return mapRows(rows, (row) => ({
+    id: Number(row.id ?? 0),
+    productId: Number(row.product_id ?? 0),
+    productName: String(row.product_name ?? ''),
+    rating: Number(row.rating ?? 0),
+    text: String(row.text ?? ''),
+    reply: row.reply == null ? null : String(row.reply),
+    createdAt: toDateTimeHuman(row.created_at as string),
+    author: String(row.author ?? 'Покупатель'),
+  }))
+}
+
+export async function replySellerReview(reviewId: number, reply: string): Promise<{ ok: boolean; error?: string }> {
+  if (!(LIVE && supabase)) return { ok: true }
+  const r = await rpc<{ ok?: boolean; error?: string }>('seller_reply_review', {
+    p_review_id: reviewId,
+    p_reply: reply,
+  })
+  if (r?.ok) return { ok: true }
+  return { ok: false, error: r?.error || 'Не удалось отправить ответ.' }
+}

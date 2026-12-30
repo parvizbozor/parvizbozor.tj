@@ -38,9 +38,6 @@ const CHOICES: { role: AppRole; ic: string; title: string; text: string }[] = [
   },
 ]
 
-/** Сколько ждём перед автозапуском, чтобы успеть нажать «Сменить программу». */
-const AUTO_OPEN_DELAY = 700
-
 function query(name: string): string {
   try {
     return new URLSearchParams(window.location.search).get(name) || ''
@@ -59,18 +56,17 @@ function Entry() {
   )
   const [choice, setChoice] = useState<AppRole | null>(saved)
   const [changing, setChanging] = useState(forceChange)
-  const [autoOpening, setAutoOpening] = useState(Boolean(saved) && !forceChange)
   const taps = useRef<number[]>([])
 
-  // Один раз выбрал — и дальше программа открывается сама.
+  // Один раз выбрал — и дальше программа открывается сразу, без экрана выбора
+  // и без лишней заставки: раньше она мигала на мгновение и мешала.
   useEffect(() => {
     if (!saved || forceChange || changing) return
-    const timer = setTimeout(() => {
-      setAutoOpening(false)
-      goToRole(saved)
-    }, AUTO_OPEN_DELAY)
-    return () => clearTimeout(timer)
+    goToRole(saved)
   }, [saved, forceChange, changing])
+
+  // Роль уже выбрана — ничего не рисуем, чтобы экран выбора не мигнул.
+  if (saved && !forceChange && !changing) return null
 
   function start(role: AppRole) {
     setChoice(role)
@@ -79,7 +75,6 @@ function Entry() {
   }
 
   function change() {
-    setAutoOpening(false)
     setChanging(true)
     clearRole()
   }
@@ -94,25 +89,6 @@ function Entry() {
     }
   }
 
-  // Автозапуск: показываем заставку «открываем программу», а не выбор роли —
-  // иначе экран выбора мигал на мгновение перед входом.
-  if (autoOpening && saved && !changing) {
-    return (
-      <div className="pick-wrap">
-        <div className="pick-head">
-          <img src="./bozortj-icon.png" alt="BozorTJ" onClick={tapLogo} style={{ cursor: 'pointer' }} />
-          <h1>Bozor<b>TJ</b></h1>
-          <p>Открываем программу «{roleTitle(saved)}»…</p>
-        </div>
-        <div className="boot-open"><span /></div>
-        <div className="pick-actions">
-          <button className="pick-ghost" onClick={change}>Сменить программу</button>
-        </div>
-        <div className="pick-foot">BozorTJ · маркетплейс Таджикистана</div>
-      </div>
-    )
-  }
-
   const picked = CHOICES.find((c) => c.role === choice) || null
   const showPicker = !saved || changing
 
@@ -121,13 +97,7 @@ function Entry() {
       <div className="pick-head">
         <img src="./bozortj-icon.png" alt="BozorTJ" onClick={tapLogo} style={{ cursor: 'pointer' }} />
         <h1>Bozor<b>TJ</b></h1>
-        <p>
-          {autoOpening && saved
-            ? `Открываем программу «${roleTitle(saved)}»…`
-            : showPicker
-              ? 'Одно приложение — две программы. Кем вы будете?'
-              : `В прошлый раз вы открывали программу «${roleTitle(saved)}». Продолжить?`}
-        </p>
+        <p>{showPicker ? 'Одно приложение — две программы. Кем вы будете?' : `В прошлый раз вы открывали программу «${roleTitle(saved)}». Продолжить?`}</p>
       </div>
 
       {showPicker && (

@@ -10,8 +10,6 @@
   justify-content: center;
   padding: 18px;
   background: rgba(15, 23, 42, 0.6);
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
 }
 
 .lang-gate {
