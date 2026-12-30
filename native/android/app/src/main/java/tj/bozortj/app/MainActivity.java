@@ -212,6 +212,26 @@ public final class MainActivity extends Activity {
                 return true;
             }
 
+            // Геолокация: спрашиваем разрешение только когда сайт просит координаты
+            // (кнопка «Моё местоположение» в выборе адреса).
+            @Override
+            public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {
+                if (hasLocationPermission()) {
+                    callback.invoke(origin, true, false);
+                    return;
+                }
+                geoOrigin = origin;
+                geoCallback = callback;
+                try {
+                    requestPermissions(new String[]{
+                            Manifest.permission.ACCESS_FINE_LOCATION,
+                            Manifest.permission.ACCESS_COARSE_LOCATION,
+                    }, REQ_LOCATION_PERM);
+                } catch (Exception ex) {
+                    callback.invoke(origin, false, false);
+                }
+            }
+
             @Override
             public void onPermissionRequest(android.webkit.PermissionRequest request) {
                 // Камера и микрофон сайту не нужны — не выдаём ничего лишнего.
@@ -425,24 +445,6 @@ public final class MainActivity extends Activity {
     private boolean hasLocationPermission() {
         return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
                 || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
-    }
-
-    @Override
-    public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {
-        if (hasLocationPermission()) {
-            callback.invoke(origin, true, false);
-            return;
-        }
-        geoOrigin = origin;
-        geoCallback = callback;
-        try {
-            requestPermissions(new String[]{
-                    Manifest.permission.ACCESS_FINE_LOCATION,
-                    Manifest.permission.ACCESS_COARSE_LOCATION,
-            }, REQ_LOCATION_PERM);
-        } catch (Exception ex) {
-            callback.invoke(origin, false, false);
-        }
     }
 
     private void showOffline() {
