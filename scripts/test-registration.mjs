@@ -2185,7 +2185,7 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('функция: источник распознавания помечается как ocr_space',
     /source: ocrRan \? 'ocr_space'/.test(fn35))
   check('функция: банк определяется по тексту чека, а не по кнопке покупателя',
-    /const provider = detectProvider\(ocrText/.test(fn35) && /p_provider: provider/.test(fn35))
+    /const provider = bank\.bank \|\| detectProvider\(ocrText/.test(fn35) && /p_provider: provider/.test(fn35))
   check('браузер: в базу уходят реквизиты, номер операции и время',
     /p_recipient_account: parsed\.recipient_account/.test(store35) &&
       /receipt_number: parsed\.transaction_id/.test(store35) &&
@@ -2462,6 +2462,87 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('распознавание: вердикт продавцу — «уже использован для заказа №…»',
     /Этот чек уже использован для оплаты заказа №\$\{usedNumber\}/.test(backfill45) &&
       /receipt_used_anywhere/.test(backfill45))
+}
+
+// 46. Шаблоны банков: скриншоты и оригиналы чеков (30.12.2026).
+{
+  const core46 = readRel('supabase/functions/verify-payment-receipt/core.ts')
+  const fn46 = readRel('supabase/functions/verify-payment-receipt/index.ts')
+  const coreMod = await import('../supabase/functions/verify-payment-receipt/core.ts')
+  const fnMod = await import('../supabase/functions/verify-payment-receipt/index.ts')
+
+  // Тексты — как их отдаёт OCR по реальным чекам владельца (скриншоты 30.12.2026).
+  const amonatShot = [
+    'Чек №107725195',
+    'Дата: 01.12.2026 22:44',
+    'Номер транзакции: 107725195',
+    'Название услуги: DC Кошелек',
+    'Счет зачисления: 992206800600',
+    'Счет списания: 9762***AMO***3242',
+    'Сумма списания: 1500.00 TJS',
+    'Комиссия: 15.00 TJS',
+    'Итого: 1515.00 TJS',
+    'Исполнен',
+  ].join('\n')
+  const dcShot = [
+    'DC (по номеру телефона)',
+    'Платеж выполнен',
+    'Поставщик: DC (по номеру телефона)',
+    'Получатель: 206800600',
+    'К зачислению: 2 TJS',
+    'Комиссия: 0.00 TJS',
+    'Дата: 29.12.26',
+    'Время: 21:38:42',
+  ].join('\n')
+
+  const a = fnMod.parseBankReceipt(amonatShot)
+  const d = fnMod.parseBankReceipt(dcShot)
+
+  check('банк DC Кошелек (Амонатбанк): определяется по маркерам чека', a.bank === 'amonat' && /DC Кошелек \(Амонатбанк\)/.test(a.bankLabel))
+  check('банк DC Кошелек: номер транзакции', a.operation === '107725195')
+  check('банк DC Кошелек: сумма списания, комиссия и итого', a.amount === 1500 && a.fee === 15 && a.total === 1515)
+  check('банк DC Кошелек: дата и время перевода', a.dateISO === '2026-12-01T22:44:00+05:00')
+  check('банк DC Кошелек: счёт зачисления — получатель, счёт списания — отправитель', a.recipient === '992206800600' && a.sender === '9762***AMO***3242')
+  check('банк DC Кошелек: статус «Исполнен»', a.statusConfirmed === true)
+
+  check('банк DC City (Душанбе Сити): определяется по маркерам чека', d.bank === 'dcity' && /DC City \(Душанбе Сити\)/.test(d.bankLabel))
+  check('банк DC City: на скриншоте номера операции нет — и это нормально', d.operation === '')
+  check('банк DC City: «К зачислению» — сумма, «Комиссия» — комиссия', d.amount === 2 && d.fee === 0)
+  check('банк DC City: год из двух цифр и время отдельной строкой', d.dateISO === '2026-12-29T21:38:42+05:00')
+  check('банк DC City: получатель 206800600 → 992206800600', d.recipient === '992206800600')
+  check('банк DC City: «Платеж выполнен» — статус', d.statusConfirmed === true)
+
+  check('незнакомый банк: пустые поля, без выдумок',
+    JSON.stringify(fnMod.parseBankReceipt(['Какой-то перевод', 'Сумма: 5 сомони'].join(String.fromCharCode(10)))) ===
+      JSON.stringify({ bank: '', bankLabel: '', operation: '', amount: null, fee: null, total: null, dateISO: '', statusConfirmed: false, recipient: '', sender: '' }))
+  check('статус «не исполнен» не считается оплатой',
+    fnMod.parseBankReceipt('DC Кошелек\nСумма списания: 1500.00 TJS\nНе исполнен').statusConfirmed === false)
+
+  const blockOf = (src) => {
+    const from = src.indexOf('// ============ Шаблоны банков')
+    const tail = src.slice(from)
+    const end = tail.indexOf('  return out\n}\n')
+    return tail.slice(0, end + '  return out\n}\n'.length)
+  }
+  check('шаблоны банков одинаковые в core.ts и index.ts', blockOf(core46) === blockOf(fn46) && blockOf(core46).length > 3000)
+  check('функция: банк определяется сама, покупателю выбирать не нужно',
+    /const bank = parseBankReceipt\(ocrText\)/.test(fn46) &&
+      /const provider = bank\.bank \|\| detectProvider/.test(fn46) &&
+      /const parsedAmount = bank\.amount \?\? parseAmount\(ocrText\)/.test(fn46) &&
+      /const recipient = bank\.recipient \|\| parseRecipient\(ocrText\)/.test(fn46) &&
+      /const operationNumber = bank\.operation \|\| parseOperationNumber\(ocrText\)/.test(fn46) &&
+      /const receiptAt = bank\.dateISO \|\| parseReceiptAt\(ocrText\)/.test(fn46))
+  check('функция: в базу уходит банк, комиссия, итого и отправитель',
+    /bank: bank\.bank/.test(fn46) && /bank_label: bank\.bankLabel/.test(fn46) && /fee: bank\.fee/.test(fn46) && /sender: bank\.sender/.test(fn46))
+  check('браузер: разбор чека общий — те же шаблоны в core.ts',
+    /const bank = parseBankReceipt\(clean\)/.test(core46) &&
+      /transaction_id: bank\.operation \|\| parseTransactionId\(clean\)/.test(core46) &&
+      /receipt_paid_at: bank\.dateISO \|\| parseReceiptPaidAt\(clean\)/.test(core46))
+  check('браузер: шаблон банка и в браузере даёт те же цифры',
+    coreMod.parseReceiptText(amonatShot).transaction_id === '107725195' &&
+      coreMod.parseReceiptText(amonatShot).amount_declared === 1500 &&
+      coreMod.parseReceiptText(dcShot).amount_declared === 2 &&
+      coreMod.parseReceiptText(dcShot).provider_code === 'dcity')
 }
 
 // ============ Итог ============
