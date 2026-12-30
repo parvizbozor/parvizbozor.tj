@@ -2613,6 +2613,30 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('тариф: ответ функции возвращает вердикт', /verdict: r\.verdict/.test(store48))
 }
 
+// 49. OCR-доводчик — только вручную; лишних вызовов по расписанию нет.
+{
+  const sql49 = readRel('supabase/migrations/054_ocr_on_demand.sql')
+  const store49 = readRel('src/store.ts')
+  const parviz49 = readRel('src/parviz.tsx')
+  const seller49 = readRel('src/seller-main.tsx')
+  const fn49 = readRel('supabase/functions/verify-payment-receipt/index.ts')
+  check('расписание OCR-доводчика снимается', /cron\.unschedule\('bozortj_receipt_ocr_backfill'\)/.test(sql49) &&
+    !/cron\.schedule\('bozortj_receipt_ocr_backfill'/.test(sql49))
+  check('старый запуск OCR закрыт для anon/authenticated, оставлен серверу',
+    /revoke all on function public\.run_receipt_ocr_backfill\(\) from public, anon, authenticated/.test(sql49) &&
+      /grant execute on function public\.run_receipt_ocr_backfill\(\) to service_role/.test(sql49))
+  check('ручной запуск OCR только для владельца', /if not public\.is_super_admin\(\) then[\s\S]{0,120}super_admin_required/.test(sql49) &&
+    /revoke all on function public\.admin_ocr_backfill_now\(\) from public, anon/.test(sql49))
+  check('кнопка ручного распознавания есть в админке Парвиза',
+    /adminOcrBackfillNow\(\)/.test(parviz49) && /Запустить распознавание/.test(parviz49) &&
+      /'admin_ocr_backfill_now'/.test(store49))
+  check('OCR при отправке чека не тронут: тот же OCR.space внутри verify-payment-receipt',
+    /api\.ocr\.space\/parse\/image/.test(fn49) && /OCR_SPACE_API_KEY/.test(fn49) &&
+      /receipt_set_ocr_text/.test(fn49))
+  check('панель магазина не опрашивает сервер каждую минуту, когда вкладка в фоне',
+    /visibilityState === 'hidden'[\s\S]{0,120}5 \* 60_000/.test(seller49))
+}
+
 // ============ Итог ============
 
 console.log(`\n${failed === 0 ? '✅' : '❌'} Проверок пройдено: ${passed}, провалено: ${failed}`)
