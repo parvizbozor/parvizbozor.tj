@@ -1737,14 +1737,15 @@ export async function submitPayment(
 
     // Функция уже вынесла точный вердикт — запасной путь тут не нужен,
     // иначе он обошёл бы защиту «один чек = одна оплата».
+    // `order_not_found` сюда не входит: если функция не нашла заказ, пробуем ещё раз
+    // напрямую в базе — вдруг заказ есть, а функция его не увидела.
     if (
       r &&
       r.ok === false &&
       (r.error === 'receipt_already_used' ||
         r.error === 'duplicate_own_receipt' ||
         r.error === 'fraud_other_user' ||
-        r.error === 'receipt_required' ||
-        r.error === 'order_not_found')
+        r.error === 'receipt_required')
     ) {
       const extra = r as { used_for_order?: number; prev_order?: number; prev_used_at?: string; strike_count?: number }
       return {

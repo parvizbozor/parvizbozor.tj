@@ -2403,6 +2403,14 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('текст: «заказ не найден» говорит, что заказа нет на сервере', /такого заказа на сервере нет/.test(i18n44) && /чунин фармоиш дар сервер нест/.test(i18n44))
   check('покупатель: ответ «чек уже использован» показывает номер заказа', /res\.error === 'receipt_already_used'[\s\S]{0,220}pay\.receiptUsedFor/.test(shop44) && /res\.usedFor/.test(shop44))
   check('покупатель: чек гостя кладётся в папку магазина, а не в «0»', /payStoreInfo\?\.id \|\| payOrder\?\.store_id \|\| 0/.test(shop44))
+
+  check('телефон: сравниваем по последним 9 цифрам — «+992…» и «…» это один человек',
+    /const digitsOf = \(value: unknown\) => \{[\s\S]{0,220}digits\.length > 9 \? digits\.slice\(-9\)/.test(fn44))
+  check('покупатель: «заказ не найден» от функции не мешает проверить заказ в базе',
+    !/r\.error === 'order_not_found'\)\s*\)/.test(readRel('src/store.ts')) &&
+      /r\.error === 'receipt_already_used' \|\|[\s\S]{0,200}r\.error === 'receipt_required'\)/.test(readRel('src/store.ts')))
+  const sw44 = readRel('public/sw.js')
+  check('обновление: service worker не отдаёт старую сборку', /bozortj-v2/.test(sw44) && /fetch\(req, \{ cache: 'reload' \}\)/.test(sw44))
 }
 
 // ============ Итог ============
