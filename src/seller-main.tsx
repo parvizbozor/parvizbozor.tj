@@ -110,6 +110,35 @@ export default function SellerApp() {
   // Гибрид: кэш обновился в фоне — тихо перечитываем экран.
   useCacheRefresh(refresh)
 
+  // Пока панель открыта — раз в минуту смотрим, не пришёл ли новый чек/заказ.
+  // Это один лёгкий запрос (сколько непрочитанных), без Realtime и без лишних строк.
+  useEffect(() => {
+    if (!loggedIn) return
+    const tick = async () => {
+      try {
+        const n = await store.loadUnreadNotifications()
+        if (n > 0 && lastNoteId.current === 0) {
+          const list = await store.loadMyNotifications(12)
+          lastNoteId.current = list.reduce((m, x) => Math.max(m, x.id), 0)
+          setNotes(list)
+          return
+        }
+        if (n > 0) {
+          const list = await store.loadMyNotifications(12)
+          const newest = list.reduce((m, x) => Math.max(m, x.id), 0)
+          if (newest > lastNoteId.current) {
+            lastNoteId.current = newest
+            setNotes(list)
+            notify('🔔 Новое уведомление — проверьте заказы и чеки')
+            playBeep()
+          }
+        }
+      } catch { /* сеть пропала — попробуем в следующий раз */ }
+    }
+    const id = window.setInterval(tick, 60000)
+    return () => window.clearInterval(id)
+  }, [loggedIn])
+
   const notify = (msg: string) => setToast(msg)
 
   // Магазин по данным регистрации: если сервер не успел его создать,
