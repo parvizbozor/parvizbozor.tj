@@ -888,11 +888,42 @@ function OrderDetailModal(p: {
             </div>
             <div style={{ fontSize: 12, color: '#64748b', marginTop: 4 }}>
               {receipt.at ? <>Перевод: <b>{receipt.at}</b> · </> : null}
-              {receipt.number ? <>№ операции <b>{receipt.number}</b></> : 'номер операции не распознан'}
+              {receipt.number
+                ? <>№ операции <b>{receipt.number}</b></>
+                : receipt.ocrMissing
+                  ? 'номер операции не распознан — сверьте чек вручную'
+                  : 'номер операции не распознан'}
             </div>
+            {receipt.usedForOrder ? (
+              <div style={{ marginTop: 6, fontSize: 13, fontWeight: 700, color: '#991b1b', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8, padding: '8px 10px' }}>
+                🚫 Этот чек уже использован для оплаты заказа №{receipt.usedForOrder}
+                {receipt.usedForAt ? ` (${receipt.usedForAt})` : ''} — не принимайте, один чек = одна оплата
+              </div>
+            ) : null}
             {receipt.note && (
               <div style={{ marginTop: 6, fontSize: 12, color: '#9a3412', background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 8, padding: '6px 8px' }}>
                 ⚠️ {receipt.note}
+              </div>
+            )}
+            {receipt.status === 'pending' && (
+              <div style={{ marginTop: 10 }}>
+                <button
+                  className="btn-cancel"
+                  onClick={async () => {
+                    const r = await store.rejectReceipt(o.id)
+                    if (!r.ok) {
+                      p.notify(`⚠️ ${r.error || 'Не удалось отклонить чек'}`)
+                      return
+                    }
+                    p.notify(`🚫 Чек по заказу №${o.number} отклонён — покупатель может прислать другой`)
+                    p.onUpdate({})
+                  }}
+                >
+                  🚫 Отклонить чек
+                </button>
+                <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
+                  Заказ снова станет «не оплачен», и покупатель сможет прислать другой чек.
+                </div>
               </div>
             )}
             {receipt.url ? (

@@ -555,6 +555,8 @@ export default function Shop(props: ShopProps) {
         setPayError(t('pay.ownReceipt', { n: res.prevOrder || res.usedFor || '—' }))
       } else if (res.error === 'fraud_other_user') {
         setPayError(t('pay.otherReceipt', { n: res.strikeCount || 1 }))
+      } else if (res.error === 'receipt_already_sent') {
+        setPayError(res.note || t('pay.receiptSent'))
       } else if (res.error === 'receipt_already_used') {
         setPayError(
           res.usedNote || (res.usedFor ? t('pay.receiptUsedFor', { n: res.usedFor }) : t('pay.receiptUsed')),
