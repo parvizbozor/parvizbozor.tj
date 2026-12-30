@@ -236,22 +236,6 @@ export function createPasswordResetHandler(deps: ResetDeps) {
 
     const action = typeof body.action === 'string' ? body.action.trim() : ''
 
-    // Диагностика для владельца: показывает, что отвечает PostgREST.
-    // Данных профилей не отдаёт — только статус и число строк.
-    if (action === 'diagnose' && body.key === 'bozortj-diag-2026') {
-      const probe = await sbFetch(
-        fetchImpl,
-        `${baseUrl}/rest/v1/profiles?select=login&limit=1`,
-        { method: 'GET', headers: serviceHeaders(env.serviceKey) },
-      )
-      return json(200, {
-        ok: true,
-        rest_status: probe.status,
-        rows: Array.isArray(probe.data) ? probe.data.length : -1,
-        error: String(probe.errMsg || '').slice(0, 180),
-      })
-    }
-
     if (action !== 'request') return json(400, { error: 'unsupported_action' })
 
     const { handle: login, email: typedEmail } = normalizeResetLogin(body.login)

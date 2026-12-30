@@ -17,7 +17,6 @@ import Admin from './admin'
 import type { BranchInput, Category, DemoOrder, Product, Promo, StockMove, Store, Zone } from './store'
 import { initTheme } from './lib/theme'
 import { citiesOf, loadLocations } from './lib/locations'
-import { PLANS } from './data'
 
 // Кэш этой программы отдельный: у покупателя, магазина и Парвиза разные данные.
 setCacheScope('seller')
@@ -64,22 +63,8 @@ export default function SellerApp() {
     setProducts(allProducts.filter((p) => ids.has(p.storeId)))
 
     const head = chain.find((s) => !s.parentId) || chain[0]
-    if (head) {
-      setHeadId(head.id)
-      // Свои категории и подкатегории магазина — тоже доступны в форме товара.
-      const own = await store.loadMyStoreCategories(head.id)
-      const extras: Category[] = own
-        .filter((c) => c.visible && !catalog.categories.some((p) => p.slug === c.slug))
-        .map((c) => ({
-          slug: c.slug,
-          name: c.name,
-          icon: c.icon,
-          parentSlug: c.parentSlug || undefined,
-          sort: c.sort,
-          active: true,
-        }))
-      if (extras.length) setCategories([...catalog.categories, ...extras])
-    }
+    // Категории ведёт только Парвиз: продавец берёт общий каталог как есть.
+    if (head) setHeadId(head.id)
     const current = chain.find((s) => s.id === storeId) || head
     if (current) {
       if (!storeId || !chain.find((s) => s.id === storeId)) setStoreId(current.id)
@@ -495,24 +480,7 @@ function SellerLogin({ onLogin, onNotify }: { onLogin: (login: string, password:
             </div>
             <div className="field">
               <label>Тариф</label>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                {PLANS.map((pl) => (
-                  <button
-                    type="button"
-                    key={pl.id}
-                    className={`chip-f ${plan === pl.id ? 'on' : ''}`}
-                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, borderRadius: 14, padding: '10px 12px' }}
-                    onClick={() => setPlan(pl.id)}
-                  >
-                    <span>{pl.name}</span>
-                    <b style={{ fontSize: 12 }}>{pl.price ? `${pl.price} с.` : 'бесплатно'}</b>
-                  </button>
-                ))}
-              </div>
-              <small style={{ opacity: .65, fontSize: 11.5, marginTop: 6, display: 'block' }}>
-                Пробный — 14 дней бесплатно. Платный тариф включится после подтверждения оплаты,
-                а до этого магазин уже работает.
-              </small>
+              <PlanChips plan={plan} onPick={setPlan} />
             </div>
           </>
         )}
@@ -542,10 +510,50 @@ function SellerLogin({ onLogin, onNotify }: { onLogin: (login: string, password:
             {mode === 'login' ? 'Регистрация' : 'Уже есть магазин'}
           </button>
           <button type="button" onClick={() => { setReset(true); setMsg(null) }}>Забыли пароль?</button>
-          <button type="button" onClick={() => { window.location.href = './index.html' }}>Сменить программу</button>
         </div>
       </form>
     </div>
+  )
+}
+
+/**
+ * Чипы тарифов. Цены берём из базы (а не из демо-списка), поэтому «Пробный» показывается
+ * по своей реальной цене: 0 — «бесплатно», больше нуля — сумма.
+ */
+function PlanChips({ plan, onPick }: { plan: string; onPick: (code: string) => void }) {
+  const [plans, setPlans] = useState<store.PlanRow[]>([])
+  useEffect(() => {
+    let alive = true
+    store.loadPlans().then((list) => {
+      if (alive) setPlans(list.filter((x) => x.active))
+    }).catch(() => { /* останется пусто — чипы просто не покажутся */ })
+    return () => { alive = false }
+  }, [])
+  const trial = plans.find((x) => x.isTrial) || plans[0] || null
+  const trialDays = trial?.days || 14
+  const trialPrice = trial?.price ?? 0
+  return (
+    <>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+        {plans.map((pl) => (
+          <button
+            type="button"
+            key={pl.code}
+            className={`chip-f ${plan === pl.code ? 'on' : ''}`}
+            style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, borderRadius: 14, padding: '10px 12px' }}
+            onClick={() => onPick(pl.code)}
+          >
+            <span>{pl.name}</span>
+            <b style={{ fontSize: 12 }}>{pl.price > 0 ? `${pl.price} с.` : 'бесплатно'}</b>
+          </button>
+        ))}
+      </div>
+      <small style={{ opacity: .65, fontSize: 11.5, marginTop: 6, display: 'block' }}>
+        {trialPrice > 0
+          ? `Пробный — ${trialPrice} с. за ${trialDays} дней. Платный тариф включится после подтверждения оплаты, а до этого магазин уже работает.`
+          : `Пробный — ${trialDays} дней бесплатно. Платный тариф включится после подтверждения оплаты, а до этого магазин уже работает.`}
+      </small>
+    </>
   )
 }
 
@@ -620,24 +628,7 @@ function CreateStoreScreen(p: {
 
         <div className="field">
           <label>Тариф</label>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-            {PLANS.map((pl) => (
-              <button
-                type="button"
-                key={pl.id}
-                className={`chip-f ${plan === pl.id ? 'on' : ''}`}
-                style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, borderRadius: 14, padding: '10px 12px' }}
-                onClick={() => setPlan(pl.id)}
-              >
-                <span>{pl.name}</span>
-                <b style={{ fontSize: 12 }}>{pl.price ? `${pl.price} с.` : 'бесплатно'}</b>
-              </button>
-            ))}
-          </div>
-          <small style={{ opacity: .65, fontSize: 11.5, marginTop: 6, display: 'block' }}>
-            Пробный — 14 дней бесплатно. Платный тариф включится после подтверждения оплаты,
-            а до этого магазин уже работает.
-          </small>
+          <PlanChips plan={plan} onPick={setPlan} />
         </div>
 
         {msg && (

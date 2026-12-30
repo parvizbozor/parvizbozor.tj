@@ -30,6 +30,7 @@ export default function AccessLockScreen(p: {
   const [planCode, setPlanCode] = useState(p.headStore.plan || 'base')
   const [note, setNote] = useState('')
   const [receiptUrl, setReceiptUrl] = useState('')
+  const [receiptText, setReceiptText] = useState('')
   const [uploading, setUploading] = useState(false)
   const [busy, setBusy] = useState(false)
   const [checking, setChecking] = useState(false)
@@ -43,21 +44,8 @@ export default function AccessLockScreen(p: {
 
   useEffect(() => { reload() }, [reload])
 
-  // Проверяем доступ сами: как только Парвиз подтвердит оплату — экран закроется.
-  useEffect(() => {
-    let alive = true
-    const tick = () => {
-      store.getSellerAccess(p.store.id).then((r) => {
-        if (!alive) return
-        const a = r.store?.access
-        if (r.allowed || a === 'active' || a === 'trial') p.onUnlocked()
-      })
-    }
-    tick()
-    const t = setInterval(tick, 20000)
-    return () => { alive = false; clearInterval(t) }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [p.store.id])
+  // Доступ проверяем ТОЛЬКО по кнопке «Проверить доступ» — без фоновых опросов каждые 20 секунд,
+  // чтобы не нагружать сервер. Как только Парвиз подтвердил оплату — экран закроется.
 
   const plan = useMemo(
     () => plans.find((x) => x.code === planCode) || plans[0] || null,
@@ -81,8 +69,9 @@ export default function AccessLockScreen(p: {
 
   async function send() {
     if (!plan) return
-    if (!receiptUrl) {
-      p.notify('⚠️ Прикрепите фото чека из банка')
+    const text = receiptText.trim()
+    if (!receiptUrl && !text) {
+      p.notify('⚠️ ' + t('lock.receiptEither'))
       return
     }
     setBusy(true)
@@ -90,7 +79,7 @@ export default function AccessLockScreen(p: {
       storeId: p.headStore.id,
       planCode: plan.code,
       receiptUrl: receiptUrl.trim(),
-      receiptText: '',
+      receiptText: text,
       note: note.trim(),
     })
     setBusy(false)
@@ -100,7 +89,8 @@ export default function AccessLockScreen(p: {
     }
     setSent(true)
     setReceiptUrl('')
-    p.notify('🧾 Чек отправлен — как только оплату подтвердят, программа откроется сама')
+    setReceiptText('')
+    p.notify('🧾 Чек отправлен — когда оплата пройдёт, нажмите «Проверить доступ»')
     reload()
   }
 
@@ -205,6 +195,13 @@ export default function AccessLockScreen(p: {
               <input type="file" accept="image/*" hidden disabled={uploading} onChange={(e) => onFile(e.target.files)} />
               <b>{uploading ? t('lock.uploading') : receiptUrl ? t('lock.attached') : t('lock.attach')}</b>
             </label>
+            <textarea
+              className="lock-receipt-text"
+              placeholder={t('lock.receiptText')}
+              value={receiptText}
+              rows={3}
+              onChange={(e) => setReceiptText(e.target.value)}
+            />
             <input placeholder={t('lock.note')} value={note} onChange={(e) => setNote(e.target.value)} />
             <button className="lock-send" disabled={busy} onClick={send}>
               {busy ? t('lock.busy') : t('lock.send')}

@@ -14,7 +14,6 @@ import type { BranchInput, StockMove } from './store'
 import * as store from './store'
 import { checkReceipt, providerLabel, receiptAutoCheck } from './lib/receipt'
 import { humanBytes } from './lib/image'
-import { slugify } from './lib/slug'
 import { goToRole } from './lib/role'
 
 const prettyCardNumber = store.prettyCardNumber
@@ -27,7 +26,7 @@ export const ACCESS_LABELS: Record<Store['access'], string> = {
   blocked: 'Заблокирован',
 }
 
-type AdminPage = 'dash' | 'products' | 'stock' | 'branches' | 'categories' | 'orders' | 'promos' | 'delivery' | 'payments' | 'plan' | 'settings'
+type AdminPage = 'dash' | 'products' | 'stock' | 'branches' | 'orders' | 'promos' | 'delivery' | 'payments' | 'plan' | 'settings'
 
 interface AdminProps {
   shopName: string
@@ -87,7 +86,6 @@ const PAGE_TITLES: Record<AdminPage, { title: string; sub: string }> = {
   promos: { title: 'Акции и промокоды', sub: 'Скидки для покупателей без помощи программиста' },
   stock: { title: 'Склад', sub: 'Остатки каждого товара по филиалам: видно, что есть и чего не хватает' },
   branches: { title: 'Филиалы', sub: 'Свой логин и пароль у каждого филиала — и общая сеть магазинов' },
-  categories: { title: 'Категории', sub: 'Свои категории магазина и общие категории BozorTJ — их видите только вы' },
   delivery: { title: 'Доставка', sub: 'Города Таджикистана, стоимость и бесплатная доставка от суммы' },
   plan: { title: 'Мой тариф', sub: 'Текущий тариф, сколько дней осталось и как продлить' },
   payments: { title: 'Оплата и реквизиты', sub: 'Как покупатель платит за заказ: способы оплаты и ваша карта' },
@@ -152,7 +150,6 @@ export default function Admin(props: AdminProps) {
     { key: 'products', icon: '📦', label: 'Товары' },
     { key: 'stock', icon: '📊', label: 'Склад' },
     { key: 'branches', icon: '🏬', label: 'Филиалы' },
-    { key: 'categories', icon: '🧱', label: 'Категории' },
     { key: 'orders', icon: '🛒', label: 'Заказы', badge: newCount },
     { key: 'promos', icon: '🎁', label: 'Акции и промокоды' },
     { key: 'delivery', icon: '🚚', label: 'Доставка' },
@@ -366,16 +363,6 @@ export default function Admin(props: AdminProps) {
 
         {page === 'plan' && selectedStore && (
           <PlanPage store={selectedStore} headStore={chainOf(props).find((s) => s.id === props.headId) || selectedStore} notify={props.notify} />
-        )}
-
-        {page === 'categories' && selectedStore && (
-          <SellerCategoriesPage
-            key={selectedStore.id}
-            storeId={selectedStore.id}
-            categories={props.categories}
-            notify={props.notify}
-            onRefresh={props.onRefresh}
-          />
         )}
 
         {page === 'orders' && (
@@ -1922,9 +1909,11 @@ export function NotificationsBell() {
   useEffect(() => {
     reload()
     store.loadUnreadNotifications().then(setUnread)
-    // Ответ по чеку приходит не сразу — обновляем раз в минуту, пока вкладка открыта.
-    const t = setInterval(() => { reload() }, 60000)
-    return () => clearInterval(t)
+    // Без фоновых опросов: список обновляется, когда человек открывает колокольчик,
+    // и при возврате на вкладку (это дешевле для сервера).
+    const onFocus = () => { reload() }
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
   }, [reload])
 
   async function readAll() {
@@ -2301,249 +2290,5 @@ function PlanPage(p: { store: Store; headStore: Store; notify: (m: string) => vo
         </div>
       )}
     </>
-  )
-}
-
-
-/* ---------------- Категории магазина (этап 5, перенесённый 3.5) ---------------- */
-
-function SellerCategoriesPage(p: {
-  storeId: number
-  categories: Category[]
-  notify: (m: string) => void
-  onRefresh: () => void
-}) {
-  const [own, setOwn] = useState<store.StoreCategory[]>([])
-  const [loading, setLoading] = useState(true)
-  const [draft, setDraft] = useState<{ slug: string; name: string; icon: string; parentSlug: string; sort: number; isNew: boolean } | null>(null)
-  const [slugTouched, setSlugTouched] = useState(false)
-  const [sub, setSub] = useState<{ parent: Category; name: string; icon: string } | null>(null)
-  const [subBusy, setSubBusy] = useState(false)
-  const [subError, setSubError] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-
-  const load = useCallback(async () => {
-    setLoading(true)
-    setOwn(await store.loadMyStoreCategories(p.storeId))
-    setLoading(false)
-  }, [p.storeId])
-
-  useEffect(() => { load() }, [load])
-
-  const platform = p.categories.filter((c) => c.slug !== 'all')
-  const hiddenSlug = (slug: string) => own.find((o) => o.slug === slug && o.parentSlug === '')?.visible === false
-  const myCats = own.filter((o) => o.parentSlug !== '' || !platform.some((c) => c.slug === o.slug))
-
-  async function togglePlatform(slug: string, name: string) {
-    const hidden = hiddenSlug(slug)
-    const r = await store.hidePlatformCategory(slug, !hidden)
-    p.notify(r.ok ? `${hidden ? '👁 Категория «' + name + '» снова видна' : '🙈 Категория «' + name + '» скрыта у вашего магазина'}` : '⚠️ ' + (r.error || 'Не удалось'))
-    if (r.ok) load()
-  }
-
-  async function submit() {
-    if (!draft) return
-    if (draft.name.trim().length < 2) return setError('Название — минимум 2 символа.')
-    setBusy(true)
-    setError('')
-    const r = await store.saveStoreCategory({
-      slug: draft.slug, name: draft.name, icon: draft.icon,
-      parentSlug: draft.parentSlug || null, sort: draft.sort, visible: true,
-    })
-    setBusy(false)
-    if (!r.ok) return setError(r.error || 'Не удалось сохранить')
-    p.notify(`✅ Категория «${draft.name}» сохранена`)
-    setDraft(null)
-    load()
-    p.onRefresh()
-  }
-
-  /** Продавец добавляет подкатегорию в общий каталог: «Телефоны → Аксессуары». */
-  async function saveSub() {
-    if (!sub) return
-    if (sub.name.trim().length < 2) return setSubError('Название — минимум 2 символа.')
-    setSubBusy(true)
-    setSubError('')
-    const r = await store.sellerAddSubcategory(sub.parent.slug, sub.name.trim(), sub.icon || '📦')
-    setSubBusy(false)
-    if (!r.ok) return setSubError(r.error || 'Не удалось создать подкатегорию')
-    p.notify(`✅ Подкатегория «${sub.name.trim()}» добавлена в «${sub.parent.name}»`)
-    setSub(null)
-    p.onRefresh()
-  }
-
-  async function remove(slug: string, name: string) {
-    if (!(await askConfirm(`Удалить свою категорию «${name}»?`))) return
-    const r = await store.deleteStoreCategory(slug)
-    p.notify(r.ok ? `🗑 «${name}» удалена` : '⚠️ ' + (r.error || 'Не удалось'))
-    if (r.ok) load()
-  }
-
-  return (
-    <div className="panel">
-      <div className="panel-head-row">
-        <div>
-          <h3>🧱 Категории магазина</h3>
-          <div className="panel-sub">
-            Платформенные категории можно скрыть у себя, а свои — добавить и разложить по подкатегориям.
-            Это видит только ваш магазин — общий каталог BozorTJ не меняется.
-          </div>
-        </div>
-        <button
-          className="btn-add"
-          onClick={() => { setError(''); setSlugTouched(false); setDraft({ slug: '', name: '', icon: '🧱', parentSlug: '', sort: own.length + 1, isNew: true }) }}
-        >
-          ＋ Своя категория
-        </button>
-      </div>
-
-      <h4 style={{ margin: '6px 0 8px' }}>Общие категории BozorTJ</h4>
-      <div className="cat-grid">
-        {platform.map((c) => {
-          const hidden = hiddenSlug(c.slug)
-          return (
-            <div className={`cat-chip-card ${hidden ? 'off' : ''}`} key={c.slug}>
-              <span className="cat-chip-ic">{c.icon}</span>
-              <b>{c.name}</b>
-              <button className={`toggle ${hidden ? '' : 'on'}`} onClick={() => togglePlatform(c.slug, c.name)} />
-              <small>{hidden ? 'не показывается' : 'показывается'}</small>
-              {!c.parentSlug && (
-                <button
-                  className="act-btn"
-                  title={`Добавить подкатегорию в «${c.name}»`}
-                  onClick={() => { setSubError(''); setSub({ parent: c, name: '', icon: '📦' }) }}
-                >
-                  ＋ Подкатегория
-                </button>
-              )}
-            </div>
-          )
-        })}
-      </div>
-
-      <h4 style={{ margin: '16px 0 8px' }}>Свои категории</h4>
-      {loading ? (
-        <div className="muted">Загружаю…</div>
-      ) : myCats.length === 0 ? (
-        <div className="empty-hint">Пока нет своих категорий — добавь, если нужна своя структура (например «Свет» → «Люстры»).</div>
-      ) : (
-        <div className="cat-list">
-          {myCats.map((c) => (
-            <div className={`cat-row ${c.parentSlug ? 'child' : ''}`} key={`${c.parentSlug}-${c.slug}`}>
-              <span className="cat-row-ic">{c.icon}</span>
-              <div className="cat-row-main">
-                <b>{c.name}</b>
-                <small>{c.slug}{c.parentSlug ? ` · внутри «${c.parentSlug}»` : ' · верхний уровень'}</small>
-              </div>
-              <button className="act-btn" onClick={() => setDraft({ slug: c.slug, name: c.name, icon: c.icon, parentSlug: c.parentSlug, sort: c.sort, isNew: false })}>✏️</button>
-              <button className="act-btn warn" onClick={() => remove(c.slug, c.name)}>🗑</button>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {draft && (
-        <div className="modal-bg" onClick={(e) => e.target === e.currentTarget && setDraft(null)}>
-          <div className="modal sm">
-            <div className="modal-head">
-              <div>
-                <h2>{draft.isNew ? '＋ Своя категория' : '✏️ Категория магазина'}</h2>
-                <p>Видит только ваш магазин — покупателю она показывается внутри вашей страницы.</p>
-              </div>
-              <button className="x-btn" onClick={() => setDraft(null)}>✕</button>
-            </div>
-            <div className="form-grid">
-              <div className="field">
-                <label>Название</label>
-                <input
-                  value={draft.name}
-                  onChange={(e) => {
-                    const name = e.target.value
-                    setDraft({ ...draft, name, slug: draft.isNew && !slugTouched ? slugify(name) : draft.slug })
-                  }}
-                  placeholder="Свет"
-                />
-              </div>
-              <div className="field">
-                <label>Иконка</label>
-                <input value={draft.icon} onChange={(e) => setDraft({ ...draft, icon: e.target.value })} placeholder="💡" />
-              </div>
-            </div>
-            <div className="field">
-              <label>Адрес (латиницей)</label>
-              <input
-                value={draft.slug}
-                onChange={(e) => { setSlugTouched(true); setDraft({ ...draft, slug: e.target.value }) }}
-                disabled={!draft.isNew}
-                placeholder="заполнится сам из названия"
-                lang="en"
-              />
-              <div className="hint">Можно не заполнять — программа сделает адрес сама.</div>
-            </div>
-            <div className="form-grid">
-              <div className="field">
-                <label>Родитель</label>
-                <select value={draft.parentSlug} onChange={(e) => setDraft({ ...draft, parentSlug: e.target.value })}>
-                  <option value="">— верхний уровень —</option>
-                  {myCats.filter((c) => c.slug !== draft.slug).map((c) => (
-                    <option key={c.slug} value={c.slug}>{c.icon} {c.name}</option>
-                  ))}
-                </select>
-              </div>
-              <div className="field">
-                <label>Порядок</label>
-                <input type="number" value={draft.sort} onChange={(e) => setDraft({ ...draft, sort: Number(e.target.value) })} />
-              </div>
-            </div>
-            {error && <div className="note-box" style={{ background: '#fef2f2', borderColor: '#fecaca', color: '#991b1b' }}>⚠️ {error}</div>}
-            <div className="modal-actions">
-              <button className="btn-cancel" onClick={() => setDraft(null)}>Отмена</button>
-              <button className="btn-primary" disabled={busy} onClick={submit}>{busy ? 'Сохраняю…' : 'Сохранить'}</button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {sub && (
-        <div className="modal-bg" onClick={(e) => e.target === e.currentTarget && setSub(null)}>
-          <div className="modal sm">
-            <div className="modal-head">
-              <div>
-                <h2>＋ Подкатегория в «{sub.parent.name}»</h2>
-                <p>
-                  Появится в каталоге внутри «{sub.parent.name}» — сможешь выбрать её в товаре
-                  и покупатели увидят её в магазине.
-                </p>
-              </div>
-              <button className="x-btn" onClick={() => setSub(null)}>✕</button>
-            </div>
-            <div className="form-grid">
-              <div className="field">
-                <label>Название</label>
-                <input
-                  autoFocus
-                  value={sub.name}
-                  onChange={(e) => setSub({ ...sub, name: e.target.value })}
-                  placeholder="Аксессуары"
-                />
-              </div>
-              <div className="field">
-                <label>Иконка</label>
-                <input value={sub.icon} onChange={(e) => setSub({ ...sub, icon: e.target.value })} placeholder="📦" />
-              </div>
-            </div>
-            <div className="hint">Адрес (латиницей) программа сделает сама.</div>
-            {subError && (
-              <div className="note-box" style={{ background: '#fef2f2', borderColor: '#fecaca', color: '#991b1b' }}>⚠️ {subError}</div>
-            )}
-            <div className="modal-actions">
-              <button className="btn-cancel" onClick={() => setSub(null)}>Отмена</button>
-              <button className="btn-primary" disabled={subBusy} onClick={saveSub}>{subBusy ? 'Сохраняю…' : 'Создать подкатегорию'}</button>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
   )
 }

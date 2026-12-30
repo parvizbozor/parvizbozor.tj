@@ -333,6 +333,8 @@ export async function saveProduct(prod: Product, isNew: boolean): Promise<SavePr
       p_rating: prod.rating, p_reviews: prod.reviews, p_sales: prod.sales,
       p_description: prod.description, p_specs: prod.specs, p_active: prod.active,
       p_is_new: prod.is_new,
+      // своя доставка товара: без этого поля сервер обнулял её при каждом сохранении
+      p_delivery_price: Math.max(0, Number(prod.deliveryPrice) || 0),
     })
     if (error) return { ok: false, product: prod, error: storeErrorMessage(error) }
     if (!data) return { ok: false, product: prod, error: 'Сервер не вернул товар — попробуй ещё раз.' }
@@ -388,14 +390,15 @@ export async function addPromo(promo: Omit<Promo, 'id' | 'used'>): Promise<void>
 
 export async function togglePromo(id: number): Promise<void> {
   if (LIVE && supabase) {
-    await rpc('admin_upsert_promo', { p_id: id, p_code: '', p_percent: 0, p_description: '', p_expires: '', p_active: !load<Promo[]>('promos', SEED_PROMOS).find((p) => p.id === id)?.active })
+    const current = load<Promo[]>('promos', SEED_PROMOS).find((p) => p.id === id)
+    await rpc('admin_toggle_promo', { p_id: id, p_active: !(current?.active ?? false) })
     bustCache('catalog')
   }
 }
 
 export async function deletePromo(id: number): Promise<void> {
   if (LIVE && supabase) {
-    await rpc('admin_upsert_promo', { p_id: id, p_code: '', p_percent: 0, p_description: '', p_expires: '', p_active: false })
+    await rpc('admin_delete_promo', { p_id: id })
     bustCache('catalog')
   }
 }
@@ -408,11 +411,17 @@ export async function saveZone(zone: Zone): Promise<void> {
 }
 
 export async function addZone(zone: Omit<Zone, 'id'>): Promise<void> {
-  if (LIVE && supabase) await rpc('admin_upsert_zone', { p_id: 0, p_city: zone.city, p_cost: zone.cost, p_free_from: zone.freeFrom, p_days: zone.days })
+  if (LIVE && supabase) {
+    await rpc('admin_upsert_zone', { p_id: 0, p_city: zone.city, p_cost: zone.cost, p_free_from: zone.freeFrom, p_days: zone.days })
+    bustCache('catalog')
+  }
 }
 
 export async function deleteZone(id: number): Promise<void> {
-  if (LIVE && supabase) await rpc('admin_delete_zone', { p_id: id })
+  if (LIVE && supabase) {
+    await rpc('admin_delete_zone', { p_id: id })
+    bustCache('catalog')
+  }
 }
 
 // ============================================================
@@ -2239,90 +2248,10 @@ function categoryErrorText(code?: string): string {
   if (code === 'parent_not_found') return 'Такой родительской категории нет.'
   if (code === 'forbidden') return FORBIDDEN_HINT
   if (code === 'parent_required') return 'Выберите категорию, внутри которой создаём подкатегорию.'
-  if (code === 'no_store') return 'Категории магазина доступны продавцу.'
+  if (code === 'no_store') return 'Категории ведёт только Парвиз.'
   return code
 }
 
-/** Свои категории магазина (этап 5, перенесённый 3.5). */
-export interface StoreCategory {
-  slug: string
-  name: string
-  icon: string
-  parentSlug: string
-  sort: number
-  visible: boolean
-}
-
-export async function loadMyStoreCategories(storeId: number): Promise<StoreCategory[]> {
-  if (!(LIVE && supabase)) return []
-  const { data } = await supabase.from('store_categories').select('*').eq('store_id', storeId)
-  const rows = (data ?? []) as Record<string, unknown>[]
-  return mapRows(rows, (row) => ({
-    slug: String(row.slug ?? ''),
-    name: String(row.name ?? ''),
-    icon: String(row.icon ?? '🧱'),
-    parentSlug: String(row.parent_slug ?? ''),
-    sort: Number(row.sort ?? 0),
-    visible: row.visible === undefined ? true : Boolean(row.visible),
-  }))
-}
-
-export async function saveStoreCategory(input: {
-  slug: string
-  name: string
-  icon?: string
-  parentSlug?: string | null
-  sort?: number
-  visible?: boolean
-}): Promise<{ ok: boolean; error?: string }> {
-  if (!(LIVE && supabase)) return { ok: true }
-  const r = await rpc<{ ok?: boolean; error?: string }>('seller_save_category', {
-    p_slug: input.slug,
-    p_name: input.name,
-    p_icon: input.icon || '🧱',
-    p_parent_slug: input.parentSlug || null,
-    p_sort: input.sort ?? 0,
-    p_visible: input.visible ?? true,
-  })
-  if (r?.ok) return { ok: true }
-  return { ok: false, error: categoryErrorText(r?.error) }
-}
-
-export async function deleteStoreCategory(slug: string): Promise<{ ok: boolean; error?: string }> {
-  if (!(LIVE && supabase)) return { ok: true }
-  const r = await rpc<{ ok?: boolean; error?: string }>('seller_delete_category', { p_slug: slug })
-  if (r?.ok) return { ok: true }
-  return { ok: false, error: categoryErrorText(r?.error) }
-}
-
-export async function hidePlatformCategory(slug: string, hidden = true): Promise<{ ok: boolean; error?: string }> {
-  if (!(LIVE && supabase)) return { ok: true }
-  const r = await rpc<{ ok?: boolean; error?: string }>('seller_hide_category', { p_slug: slug, p_hidden: hidden })
-  if (r?.ok) return { ok: true }
-  return { ok: false, error: categoryErrorText(r?.error) }
-}
-
-/**
- * Продавец создаёт подкатегорию в каталоге платформы
- * (например «Электроника → Аксессуары»). Она сразу видна в форме товара.
- */
-export async function sellerAddSubcategory(
-  parentSlug: string,
-  name: string,
-  icon = '📦',
-): Promise<{ ok: boolean; slug?: string; error?: string }> {
-  if (!(LIVE && supabase)) return { ok: true, slug: name.toLowerCase().replace(/[^a-z0-9]+/g, '-') }
-  const r = await rpc<{ ok?: boolean; slug?: string; error?: string }>('seller_add_subcategory', {
-    p_parent_slug: parentSlug,
-    p_name: name,
-    p_icon: icon || '📦',
-  })
-  if (r?.ok) {
-    bustCache('catalog')
-    return { ok: true, slug: r.slug }
-  }
-  return { ok: false, error: categoryErrorText(r?.error) }
-}
 
 /** ДД.ММ.ГГГГ / «—» / пусто → YYYY-MM-DD | null (RPC ждёт дату и падал на «—»). */
 export function isoDate(value?: string | null): string | null {
