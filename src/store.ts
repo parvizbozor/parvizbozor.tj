@@ -2204,6 +2204,18 @@ export async function adminSavePaymentCard(card: Partial<PaymentCard> & { title:
   return { ok: false, error: `Не удалось сохранить реквизиты: ${message || 'ошибка сети'}` }
 }
 
+/**
+ * Дораспознавание старых чеков — только вручную из панели Парвиза.
+ * По расписанию больше не запускается (cron убран в 054_ocr_on_demand.sql):
+ * OCR работает сразу при отправке чека, а эта кнопка — страховка на случай,
+ * когда чек пришёл с пустым текстом.
+ */
+export async function adminOcrBackfillNow(): Promise<{ ok: boolean; status?: number; body?: string; error?: string }> {
+  if (!(LIVE && supabase)) return { ok: true, status: 200, body: 'demo' }
+  const r = await rpc<{ ok?: boolean; status?: number; body?: string; error?: string }>('admin_ocr_backfill_now', {})
+  return { ok: !!r?.ok, status: r?.status, body: r?.body, error: r?.error || '' }
+}
+
 export async function adminDeletePaymentCard(id: number): Promise<{ ok: boolean; error?: string }> {
   if (!(LIVE && supabase)) return { ok: true }
   const r = await adminRpc<{ ok?: boolean; error?: string }>('admin_delete_payment_card', { p_id: id })

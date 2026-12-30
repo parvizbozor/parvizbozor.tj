@@ -1791,6 +1791,8 @@ function ParvizSettings(p: { notify: (m: string) => void; stores: Store[]; onRes
   const [ownPassword, setOwnPassword] = useState('')
   const [sellerLogin, setSellerLogin] = useState('')
   const [sellerStore, setSellerStore] = useState<number>(p.stores[0]?.id ?? 1)
+  const [ocrBusy, setOcrBusy] = useState(false)
+  const [ocrResult, setOcrResult] = useState('')
   return (
     <>
       <div className="panel" style={{ maxWidth: 720 }}>
@@ -1871,6 +1873,26 @@ function ParvizSettings(p: { notify: (m: string) => void; stores: Store[]; onRes
           </div>
         </div>
         <button className="btn-primary" style={{ flex: 'none', padding: '12px 28px' }} disabled={!sellerLogin.trim()} onClick={() => { p.onAssignSeller(sellerLogin.trim(), sellerStore); setSellerLogin('') }}>✅ Выдать доступ</button>
+      </div>
+
+      <div className="panel" style={{ maxWidth: 720 }}>
+        <h3>🔁 Дораспознать старые чеки (вручную)</h3>
+        <div className="panel-sub">Распознавание чеков работает сразу при отправке чека (OCR.space внутри verify-payment-receipt). Эта кнопка — только страховка: она перебирает чеки заказа, у которых при отправке не получилось распознать текст, и дочитывает номер операции по сохранённому фото. По расписанию не запускается — по запросу.</div>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <button
+            className="btn-primary"
+            style={{ flex: 'none', padding: '12px 22px' }}
+            disabled={ocrBusy}
+            onClick={async () => {
+              setOcrBusy(true)
+              const r = await store.adminOcrBackfillNow()
+              setOcrBusy(false)
+              setOcrResult(r.ok ? '✅ Распознавание выполнено' : '❌ ' + (r.error || 'Не удалось запустить распознавание'))
+              if (r.ok) p.notify('✅ Чеки перепроверены')
+            }}
+          >{ocrBusy ? '⏳ Распознаём…' : '🔁 Запустить распознавание'}</button>
+          {ocrResult && <span style={{ fontSize: 12.5, color: '#475569' }}>{ocrResult}</span>}
+        </div>
       </div>
 
       <div className="panel" style={{ maxWidth: 720 }}>

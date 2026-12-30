@@ -114,7 +114,14 @@ export default function SellerApp() {
   // Это один лёгкий запрос (сколько непрочитанных), без Realtime и без лишних строк.
   useEffect(() => {
     if (!loggedIn) return
+    // Вкладка в фоне — не дёргаем сервер каждую минуту: раз в 5 минут хватит,
+    // а когда панель на экране — как и раньше, раз в минуту.
+    let lastPoll = 0
     const tick = async () => {
+      const now = Date.now()
+      const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden'
+      if (hidden && now - lastPoll < 5 * 60_000) return
+      lastPoll = now
       try {
         const n = await store.loadUnreadNotifications()
         if (n > 0 && lastNoteId.current === 0) {
