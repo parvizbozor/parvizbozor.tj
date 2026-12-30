@@ -519,8 +519,11 @@ export default function Shop(props: ShopProps) {
     setPayBusy(true)
     try {
       // Фото кладём в хранилище, чтобы продавец видел чек. Если не вышло — не страшно.
+      // Магазин берём из заказа: у гостя каталог может быть не загружен, и файл
+      // не должен уезжать в папку «0» — иначе продавец не откроет чек.
       let receiptUrl = ''
-      if (payPhoto) receiptUrl = await store.uploadOrderReceipt(payStoreInfo?.id || 0, payPhoto)
+      const payStoreId = payStoreInfo?.id || payOrder?.store_id || 0
+      if (payPhoto) receiptUrl = await store.uploadOrderReceipt(payStoreId, payPhoto)
 
       let res = await store.submitPayment(
         payOrderId,

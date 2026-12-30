@@ -317,6 +317,113 @@ function tooManyAttempts(key: string, max = 5, windowMs = 10 * 60 * 1000): boole
   return rec.n > max
 }
 
+/** Заглушка вместо текста чека у старых записей: распознавания тогда ещё не было. */
+const OCR_PLACEHOLDER = 'Фото чека приложено (распознавание недоступно)'
+
+/** Только буквы и цифры в нижнем регистре — для сравнения двух распознанных чеков. */
+const normOcr = (value: string) => String(value || '').toLowerCase().replace(/[^a-zа-яё0-9]/g, '')
+
+/** SHA-256 файла по ссылке — сравниваем сохранённые фото чеков. */
+async function urlHash(url: string): Promise<string> {
+  try {
+    if (!url) return ''
+    const res = await fetch(url)
+    if (!res.ok) return ''
+    const buf = await res.arrayBuffer()
+    if (!buf || buf.byteLength > 2_000_000) return ''
+    return await bytesHash(buf)
+  } catch {
+    return ''
+  }
+}
+
+/** Распознавание по ссылке — для старых чеков, принятых без OCR. */
+async function ocrReceiptUrl(ocrKey: string, url: string): Promise<string> {
+  if (!ocrKey || !url) return ''
+  try {
+    const res = await fetch('https://api.ocr.space/parse/imageurl', {
+      method: 'POST',
+      headers: { apikey: ocrKey, 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ url, language: 'rus', OCREngine: '2', scale: 'true', isTable: 'false' }),
+    })
+    const data = await res.json().catch(() => null)
+    return (Array.isArray(data?.ParsedResults) ? data.ParsedResults : [])
+      .map((r: { ParsedText?: string }) => r?.ParsedText || '')
+      .join('\n')
+      .trim()
+  } catch {
+    return ''
+  }
+}
+
+/** Насколько похожи два распознанных текста (0…1): OCR одного чека может отличаться парой знаков. */
+function similarity(a: string, b: string): number {
+  if (!a || !b) return 0
+  if (a === b) return 1
+  const m = a.length
+  const n = b.length
+  if (Math.abs(m - n) > Math.max(8, Math.floor(Math.max(m, n) * 0.15))) return 0
+  let prev = new Array<number>(n + 1)
+  let cur = new Array<number>(n + 1)
+  for (let j = 0; j <= n; j += 1) prev[j] = j
+  for (let i = 1; i <= m; i += 1) {
+    cur[0] = i
+    for (let j = 1; j <= n; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost)
+    }
+    const swap = prev
+    prev = cur
+    cur = swap
+  }
+  return 1 - prev[n] / Math.max(m, n)
+}
+
+/**
+ * Старые чеки, принятые до распознавания: в базе вместо текста — заглушка, а отпечатка
+ * фото нет. Чтобы «один чек = одна оплата» работало и для них, скачиваем сохранённое
+ * фото и сравниваем с новым: сначала байты, потом распознанный текст.
+ */
+async function findUsedLegacyReceipt(
+  supabaseUrl: string,
+  key: string,
+  ocrKey: string,
+  newFileHash: string,
+  newOcrText: string,
+): Promise<{ id: number; number: number; usedAt: string; ocrText: string } | null> {
+  if (!newFileHash && !newOcrText) return null
+  try {
+    const url =
+      `${supabaseUrl}/rest/v1/payment_submissions?select=id,order_id,receipt_url,ocr_text,created_at,status,orders(number)` +
+      `&status=neq.rejected&order=id.desc&limit=25`
+    const res = await fetch(url, { headers: { apikey: key, Authorization: `Bearer ${key}` } })
+    if (!res.ok) return null
+    const rows = await res.json().catch(() => [])
+    if (!Array.isArray(rows)) return null
+    const newNorm = normOcr(newOcrText)
+    for (const row of rows.slice(0, 25)) {
+      const stored = String(row?.ocr_text || '').trim()
+      if (stored && stored !== OCR_PLACEHOLDER) continue
+      const fileUrl = String(row?.receipt_url || '').trim()
+      if (!fileUrl) continue
+      let same = Boolean(newFileHash && (await urlHash(fileUrl)) === newFileHash)
+      let oldOcr = ''
+      if (!same && newNorm) {
+        oldOcr = await ocrReceiptUrl(ocrKey, fileUrl)
+        const oldNorm = normOcr(oldOcr)
+        if (oldNorm && similarity(oldNorm, newNorm) >= 0.9) same = true
+      }
+      if (!same) continue
+      const num = Number(row?.orders?.number || 0)
+      if (num <= 0) continue
+      return { id: Number(row?.id || 0), number: num, usedAt: String(row?.created_at || ''), ocrText: oldOcr }
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
   if (req.method !== 'POST')
@@ -382,11 +489,30 @@ Deno.serve(async (req: Request) => {
         used_at: used.used_at || '',
       })
 
+    /**
+     * Старый чек без распознавания: в базе заглушка вместо текста. Сравниваем с
+     * сохранённым фото (байты или текст) — и, если нашли, запоминаем настоящий текст
+     * в базе, чтобы дальше тот же чек ловился обычной проверкой по ключу.
+     */
+    let fileHash = ''
+    const legacyUsed = async (text: string) => {
+      if (!receiptUrl && !text) return null
+      if (receiptUrl && !fileHash) fileHash = await urlHash(receiptUrl)
+      const found = await findUsedLegacyReceipt(supabaseUrl, serviceKey, ocrKey, fileHash, text)
+      if (found && found.id > 0 && found.ocrText) {
+        void restRpc(supabaseUrl, serviceKey, 'receipt_set_ocr_text', { p_id: found.id, p_ocr: found.ocrText })
+      }
+      return found
+    }
+
     if (!orderId) {
       const ocrMissing = await ocrReceipt(ocrKey, imageBase64)
       const missingText = ocrMissing.text || ocrText
       const used = await usedAnywhere(missingText)
       if (used && used.found) return alreadyUsedReply(used)
+      const legacyNoOrder = await legacyUsed(missingText)
+      if (legacyNoOrder)
+        return alreadyUsedReply({ order_number: legacyNoOrder.number, kind: 'order', used_at: legacyNoOrder.usedAt })
       return reply({ ok: false, error: 'order_not_found', receipt_checked: true })
     }
 
@@ -399,6 +525,9 @@ Deno.serve(async (req: Request) => {
       const missingText = ocrMissing.text || ocrText
       const used = await usedAnywhere(missingText)
       if (used && used.found) return alreadyUsedReply(used)
+      const legacyMissing = await legacyUsed(missingText)
+      if (legacyMissing)
+        return alreadyUsedReply({ order_number: legacyMissing.number, kind: 'order', used_at: legacyMissing.usedAt })
       return reply({ ok: false, error: 'order_not_found', receipt_checked: true })
     }
     if (order.payment_status === 'paid') {
@@ -440,6 +569,12 @@ Deno.serve(async (req: Request) => {
       )
       // Свой повтор по тому же заказу — «ждём продавца», чужой — предупреждение/страйк.
       return reply(classified)
+    }
+
+    // Старый чек без распознавания: в базе заглушка вместо текста — ищем по фото.
+    const legacy = await legacyUsed(ocrText)
+    if (legacy) {
+      return reply(await classifyUsedReceipt(supabaseUrl, serviceKey, order, legacy.number, legacy.usedAt))
     }
 
     const payload = {
