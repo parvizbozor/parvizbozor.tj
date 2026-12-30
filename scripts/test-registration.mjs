@@ -2013,7 +2013,7 @@ console.log('\n19. Дизайн продавца и админки, одно п�
 
   check('чек: «не прошёл проверку» больше не пугает покупателя', !/Чек не прошёл проверку/.test(shop28) && !/payResult === 'rejected'/.test(shop28))
   check('чек: фото сжимается до отправки', /export async function receiptImageBase64/.test(store28) && /maxBytes: 220 \* 1024/.test(store28))
-  check('чек: фото уходит в хранилище для продавца', /uploadOrderReceipt/.test(store28) && /uploadOrderReceipt\(payStoreInfo/.test(shop28))
+  check('чек: фото уходит в хранилище для продавца', /uploadOrderReceipt/.test(store28) && /uploadOrderReceipt\(payStoreId/.test(shop28))
   check('чек: запасной путь мимо функции', /submit_payment_receipt_v2/.test(store28) && /if \(r && r\.ok\) return \{ \.\.\.r/.test(store28))
   check('чек: в базе сумма не распозналась — берём сумму заказа', /v_amount := coalesce\(nullif\(p_amount, 0\), v_expected\)/.test(mig28))
   check('чек: база не отклоняет оплату без нужды', /'status', 'paid'/.test(mig28) && /'status', 'underpaid'/.test(mig28) && /'status', 'pending'/.test(mig28))
@@ -2371,6 +2371,38 @@ console.log('\n19. Дизайн продавца и админки, одно п�
 
   check('чеки: фото показывается по временной ссылке (на час)', /createSignedUrl\(m\[1\], 3600\)/.test(store43) && /signedReceiptUrl\(String\(r\.receipt_url/.test(store43))
   check('чеки: у продавца превью чека — временная ссылка, в базу уходит постоянная', /previewUrl \|\| \(r\.url as string\)/.test(readRel('src/admin.tsx')) && /receiptUrl: receipt\.url\.trim\(\)/.test(readRel('src/admin.tsx')))
+}
+
+// 44. «Чек уже использован» (30.12.2026): старый чек без распознавания и конкретный текст.
+{
+  const fn44 = readRel('supabase/functions/verify-payment-receipt/index.ts')
+  const mig49 = readRel('supabase/migrations/049_receipt_ocr_backfill.sql')
+  const i18n44 = readRel('src/lib/i18n.ts')
+  const shop44 = readRel('src/shop.tsx')
+
+  check('старый чек: заглушка вместо текста — признак старой записи',
+    /OCR_PLACEHOLDER = 'Фото чека приложено \(распознавание недоступно\)'/.test(fn44) && /stored !== OCR_PLACEHOLDER/.test(fn44))
+  check('старый чек: сравниваем сохранённое фото — байты и распознанный текст',
+    /async function urlHash/.test(fn44) && /await urlHash\(fileUrl\)\) === newFileHash/.test(fn44) && /similarity\(oldNorm, newNorm\) >= 0\.9/.test(fn44))
+  check('старый чек: настоящий текст запоминается в базе', /receipt_set_ocr_text/.test(fn44) && /p_ocr: found\.ocrText/.test(fn44))
+  check('старый чек: проверка стоит раньше «заказ не найден»', fn44.indexOf('await legacyUsed(missingText)') < fn44.indexOf("error: 'order_not_found'"))
+  check('старый чек: проверка стоит раньше записи чека в базу', fn44.indexOf('await legacyUsed(ocrText)') < fn44.indexOf('rpc/submit_payment_receipt_v2'))
+  check('старый чек: тот же чек в другом заказе — свой повтор или чужой чек',
+    /classifyUsedReceipt\(supabaseUrl, serviceKey, order, legacy\.number, legacy\.usedAt\)/.test(fn44))
+
+  check('база: текст старого чека пишется только сервером',
+    /create or replace function public\.receipt_set_ocr_text\(p_id bigint, p_ocr text\)/.test(mig49) &&
+      /receipt_key = v_key/.test(mig49) &&
+      /revoke all on function public\.receipt_set_ocr_text\(bigint, text\) from public, anon, authenticated/.test(mig49) &&
+      /grant execute on function public\.receipt_set_ocr_text\(bigint, text\) to service_role/.test(mig49))
+  check('база: ключ старого чека считается так же, как в submit_payment_receipt_v2', /v_key := 'text:' \|\| md5\(lower\(btrim\(p_ocr\)\)\)/.test(mig49))
+  check('база: чужой ключ не перезаписывается', /not exists \(\s*select 1 from public\.payment_submissions s2/.test(mig49))
+
+  check('текст: «уже использован для заказа №» — с номером заказа',
+    /Этот чек уже использован для заказа №\{n\}/.test(i18n44) && /Вы уже использовали этот чек для заказа №\{n\}/.test(i18n44))
+  check('текст: «заказ не найден» говорит, что заказа нет на сервере', /такого заказа на сервере нет/.test(i18n44) && /чунин фармоиш дар сервер нест/.test(i18n44))
+  check('покупатель: ответ «чек уже использован» показывает номер заказа', /res\.error === 'receipt_already_used'[\s\S]{0,220}pay\.receiptUsedFor/.test(shop44) && /res\.usedFor/.test(shop44))
+  check('покупатель: чек гостя кладётся в папку магазина, а не в «0»', /payStoreInfo\?\.id \|\| payOrder\?\.store_id \|\| 0/.test(shop44))
 }
 
 // ============ Итог ============
