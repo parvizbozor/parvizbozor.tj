@@ -1152,8 +1152,8 @@ console.log('\n14. Этап 5 — тарифы, оплаты продавцов,
   check('store: автопауза вызывается из клиента', /runStoreAutopause[\s\S]{0,200}'run_store_autopause'/.test(storeSrc))
   check('store: категория платформы сохраняется', /adminSaveCategory[\s\S]{0,400}'admin_save_category'/.test(storeSrc))
   check('store: удаление категории объясняет причину', /category_in_use/.test(storeSrc) && /В категории \$\{r\.products\} товаров/.test(storeSrc))
-  check('store: свои категории магазина', /loadMyStoreCategories\(storeId: number\)/.test(storeSrc) && /saveStoreCategory/.test(storeSrc) && /deleteStoreCategory/.test(storeSrc))
-  check('store: скрытие платформенной категории', /hidePlatformCategory[\s\S]{0,300}'seller_hide_category'/.test(storeSrc))
+  // 30.12.2026: категории ведёт только Парвиз — у продавца этого раздела и функций больше нет.
+  check('store: своих категорий у продавца больше нет', !/loadMyStoreCategories/.test(storeSrc) && !/saveStoreCategory/.test(storeSrc) && !/deleteStoreCategory/.test(storeSrc) && !/hidePlatformCategory/.test(storeSrc))
   check('store: продавец отправляет чек за тариф', /submitSellerPayment[\s\S]{0,900}'seller_submit_payment'/.test(storeSrc))
   check('store: продавец видит свои чеки', /loadMySellerPayments/.test(storeSrc) && /eq\('store_id', storeId\)/.test(storeSrc))
   check('маппер: дата ДД.ММ.ГГГГ → ГГГГ-ММ-ДД', fromDateDMY('31.03.2027') === '2027-03-31' && fromDateDMY('2027-03-31') === '2027-03-31' && fromDateDMY('—') === null)
@@ -1176,9 +1176,8 @@ console.log('\n14. Этап 5 — тарифы, оплаты продавцов,
 
   // 14.4 Программа продавца: свои категории и тариф из базы.
   const adminTs = readFileSync(new URL('../src/admin.tsx', import.meta.url), 'utf8')
-  check('продавец: раздел «Категории»', /key: 'categories'/.test(adminTs) && /function SellerCategoriesPage/.test(adminTs))
-  check('продавец: скрывает общие категории у себя', /hidePlatformCategory/.test(adminTs) && /Общие категории BozorTJ/.test(adminTs))
-  check('продавец: свои категории и подкатегории', /saveStoreCategory/.test(adminTs) && /deleteStoreCategory/.test(adminTs))
+  check('продавец: раздела «Категории» больше нет', !/key: 'categories'/.test(adminTs) && !/function SellerCategoriesPage/.test(adminTs) && !/hidePlatformCategory/.test(adminTs))
+  check('продавец: категории остались только у Парвиза', /adminSaveCategory[\s\S]{0,400}'admin_save_category'/.test(storeSrc) && !/seller_save_category/.test(storeSrc))
   check('продавец: тариф и срок из базы', /store\.loadPlans\(\)/.test(adminTs) && /оплачено до/.test(adminTs))
   check('продавец: «Продлить» отправляет чек', /submitSellerPayment\(/.test(adminTs) && /Отправить чек/.test(adminTs))
   check('продавец: история своих чеков', /loadMySellerPayments\(head\.id\)/.test(adminTs) && /Мои чеки за тариф/.test(adminTs))
@@ -1498,7 +1497,7 @@ console.log('\n18. Магазин продавца — автосоздание,
   check('продавец: вместо пустых разделов — экран «нет магазина»', /function CreateStoreScreen/.test(sellerSrc18) && /if \(loggedIn && !stores\.length\)/.test(sellerSrc18))
   check('продавец: магазин создаётся прямо из панели', /async function createMyStore/.test(sellerSrc18) && /store\.ensureMyStore\(name, city, plan\)/.test(sellerSrc18))
   check('продавец: тариф выбирается при регистрации', /registerSeller\(login\.trim\(\), password, fullName\.trim\(\), phone\.trim\(\), storeName\.trim\(\), city, plan\)/.test(sellerSrc18))
-  check('продавец: карточки тарифов на экране регистрации', /PLANS\.map\(\(pl\) => \(/.test(sellerSrc18) && /export const PLANS: Plan\[\] = \[/.test(readFileSync(new URL('../src/data.ts', import.meta.url), 'utf8')))
+  check('продавец: тарифы на экране регистрации берутся из базы (цена пробного видна)', /<PlanChips plan=\{plan\} onPick=\{setPlan\} \/>/.test(sellerSrc18) && /loadPlans\(\)/.test(sellerSrc18) && /pl\.price > 0 \? `\$\{pl\.price\} с\.` : 'бесплатно'/.test(sellerSrc18))
   check('продавец: магазин доезжает сам после входа', /store\.readPendingStore\(\)/.test(sellerSrc18) && /autoTried/.test(sellerSrc18))
   check('продавец: чужие товары больше не подставляются', /setProducts\(allProducts\.filter\(\(p\) => ids\.has\(p\.storeId\)\)\)/.test(sellerSrc18))
   check('продавец: настройки сохраняются с адресом и часами', /store\.saveStoreSettings\(storeId, \{ name, phone, address, hours \}\)/.test(sellerSrc18))
@@ -1572,7 +1571,7 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('покупатель: переключатель и в настройках-профиле', /onSwitchToSeller/.test(profileSrc19) && /Я ещё и продавец/.test(profileSrc19))
   const indexCss19 = readFileSync(new URL('../src/index.css', import.meta.url), 'utf8')
   check('переключатель роли оформлен для обеих программ', /\.role-switch \{/.test(indexCss19) && /\.role-switch \.rs-txt b/.test(indexCss19))
-  check('продавец: со входа можно вернуться к выбору программы', /window\.location\.href = '\.\/index\.html'/.test(sellerSrc19))
+  check('продавец: кнопки «Сменить программу» на входе больше нет', !/Сменить программу/.test(sellerSrc19) && !/window\.location\.href = '\.\/index\.html'/.test(sellerSrc19))
 
   // ============ 20. Сборка приложений: APK, AAB и EXE ============
   // Схема как в Smart Maktab: Android подписывается ключом из секрета и
@@ -1754,7 +1753,8 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('категории: адрес латиницей заполняется сам', /slugify\(name\)/.test(parvizTs21) && /заполнится сам/.test(parvizTs21))
   check('категории: адрес не обязателен для сохранения', !/Напиши адрес категории/.test(parvizTs21))
   check('категории: на сервере тоже авто-адрес', /if v_slug = '' then/.test(mig22) && /public\.slugify\(v_name\)/.test(mig22))
-  check('категории: продавец создаёт подкатегорию', /seller_add_subcategory/.test(mig22) && /＋ Подкатегория/.test(adminTs21))
+  const mig45 = readRel('supabase/migrations/045_security_hardening.sql')
+  check('категории: продавец подкатегории больше не создаёт', !/seller_add_subcategory/.test(readRel('src/store.ts')) && !/seller_add_subcategory/.test(adminTs21) && /revoke all on function public\.seller_add_subcategory/.test(mig45))
 
   // 21.8 Выдача доступа: список магазинов и поиск.
   check('доступ: поиск магазина или филиала', /Поиск: название, город или номер магазина/.test(parvizTs21))
@@ -1965,7 +1965,7 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('пауза/блок: статус проверяется по списку, мусор не ломает сохранение', /not in \('pending', ?'trial', ?'active', ?'paused', ?'blocked'\)/.test(mig26))
   check('пауза/блок: клиент отправляет дату в ISO, а не «—»', /export function isoDate/.test(store26) && /p_paid_until: isoDate\(/.test(store26))
   check('пауза/блок: продавцу понятный экран с телефоном поддержки', /SUPPORT_PHONE/.test(lock26) && /907 97 22 95/.test(lock26) && /AccessLockScreen/.test(seller26))
-  check('пауза/блок: после оплаты программа открывается сама', /setInterval\(tick, 20000\)/.test(lock26) && /onUnlocked/.test(lock26))
+  check('пауза/блок: доступ проверяется только по кнопке, без опроса каждые 20 секунд', !/setInterval\(tick, 20000\)/.test(lock26) && !/setInterval/.test(lock26) && /checkNow/.test(lock26) && /onUnlocked/.test(lock26))
   check('пауза/блок: в блокировке видно тариф и способы оплаты', /lock-plan/.test(lock26) && /lock-cards/.test(lock26))
 
   check('доставка: сумма у товара и по умолчанию у магазина', /add column if not exists delivery_price/.test(mig26) && /seller_set_delivery_price/.test(mig26))
@@ -2104,7 +2104,7 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   const mig33 = readRel('supabase/migrations/033_scan_previous_receipt_photos.sql')
   const fn32 = readRel('supabase/functions/verify-payment-receipt/index.ts')
 
-  check('чек: отпечаток считает сервер, а не браузер', /export async function imageHash/.test(fn32) && /const photoHash = imageBase64 \? await imageHash/.test(fn32))
+  check('чек: отпечаток считает сервер, а не браузер', /export async function imageHash/.test(fn32) && /const receiptHash = imageBase64 \? await imageHash\(imageBase64\) : ''/.test(fn32) && !/body\.receipt_hash/.test(fn32))
   check('чек: сервер сверяет фото с ранее присланными', /findUsedReceipt/.test(fn32) && /order_receipt_photos/.test(mig33) && /used_for_order/.test(fn32))
   check('чек: без отпечатка не засчитываем автоматически', /v_has_photo := coalesce\(btrim\(p_receipt_hash\)/.test(mig32) && /v_status := 'pending'/.test(mig32))
   check('чек: номер операции банка уникален', /receipt_number/.test(mig32) && /receipt_number = v_number/.test(mig32))
@@ -2294,6 +2294,51 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('кэш: программа кэширует статику, но не данные из базы', /caches\.open/.test(sw41) && /supabase/.test(sw41))
   check('чек: проверка повтора идёт до отправки, с деталями покупки', /lookupUsedReceipt/.test(store41) && /receiptUsedDetails/.test(readRel('src/lib/i18n.ts')))
   check('перевод: словарь покрывает больше 600 строк интерфейса', (dict41.match(/\n\s+(?:'[^']*'|"[^"]*"|[А-Яа-яЁё][^:]*):/g) || []).length > 600)
+}
+
+// 42. Безопасность (30.12.2026): гварды, отзыв грантов, лимит попыток, цена пробного тарифа.
+{
+  const mig44 = readRel('supabase/migrations/044_get_chain_stock_moves.sql')
+  const mig45 = readRel('supabase/migrations/045_security_hardening.sql')
+  const mig46 = readRel('supabase/migrations/046_trial_can_be_paid.sql')
+  const mig47 = readRel('supabase/migrations/047_promo_toggle_delete.sql')
+  const store42 = readRel('src/store.ts')
+  const lock42 = readRel('src/components/access-lock.tsx')
+  const admin42 = readRel('src/admin.tsx')
+  const seller42 = readRel('src/seller-main.tsx')
+  const fn42 = readRel('supabase/functions/verify-payment-receipt/index.ts')
+  const pw42 = readRel('supabase/functions/password-reset/core.ts')
+  const cfg42 = readRel('supabase/config.toml')
+
+  check('безопасность: движения склада — только своим (can_manage_store)', /can_manage_store\(m\.store_id\)/.test(mig44))
+  check('безопасность: выдача доступа продавцу — только владельцу', /admin_assign_seller_by_login[\s\S]{0,400}is_super_admin\(\)/.test(mig45))
+  check('безопасность: покупатели и категории — только владельцу', /admin_buyers[\s\S]{0,900}is_super_admin\(\)/.test(mig45) && /admin_toggle_category[\s\S]{0,300}is_super_admin\(\)/.test(mig45))
+  check('безопасность: чек заказа видит только владелец или продавец этого магазина', /get_order_receipt[\s\S]{0,600}in_my_chain\(v_order\.store_id\)/.test(mig45))
+  check('безопасность: полная строка заказа не выдаётся наружу', /revoke all on function public\.order_by_id_or_number\(integer\) from public, anon, authenticated/.test(mig45))
+  check('безопасность: автопауза и уведомления — не для гостя', /revoke all on function public\.run_store_autopause\(\) from public, anon/.test(mig45) && /revoke all on function public\.run_plan_expiring_notices\(\) from public, anon/.test(mig45))
+  check('безопасность: лимит попыток входа — 3 раза за 5 минут', /rate_limit_check\('login:'[\s\S]{0,120}3, 300/.test(mig45))
+  check('безопасность: лимит регистрации — 3 раза за 10 минут', /rate_limit_check\('register:'[\s\S]{0,120}3, 600/.test(mig45))
+  check('безопасность: лимит чеков — 3 раза за 10 минут на заказ', /rate_limit_check\('pay:'[\s\S]{0,120}3, 600/.test(mig45))
+  check('безопасность: лимит проверки чека — 3 раза в минуту', /rate_limit_check\(\s*'receipt:'[\s\S]{0,160}3, 60/.test(mig45))
+  check('безопасность: лимит не мешает серверу и служебному ключу', /request\.jwt\.claim\.role/.test(mig45))
+  check('безопасность: серверные функции спрятаны за _core и закрыты грантами', /rename to _submit_payment_receipt_v2_core/.test(mig45) && /grant execute on function public\._submit_payment_receipt_v2_core[\s\S]{0,120}to postgres, service_role/.test(mig45))
+  check('безопасность: категории продавца закрыты грантами', /revoke all on function public\.seller_save_category[\s\S]{0,200}from public, anon, authenticated/.test(mig45))
+  check('безопасность: Edge Function больше не принимает хэш чека из браузера', !/body\.receipt_hash/.test(fn42) && /tooManyAttempts/.test(fn42))
+  check('безопасность: в сбросе пароля нет потайного «diagnose»', !/diagnose/.test(pw42) && !/bozortj-diag/.test(pw42))
+  check('безопасность: конфиг описывает password-reset, branch-user и change-login', /\[functions\.password-reset\]/.test(cfg42) && /\[functions\.branch-user\]/.test(cfg42) && /\[functions\.change-login\]/.test(cfg42))
+
+  check('пробный тариф: платный пробный можно оплатить чеком', /if coalesce\(v_plan\.is_trial, false\) and coalesce\(v_plan\.price, 0\) <= 0 then/.test(mig46))
+  check('пробный тариф: цена показывается в чипах, «бесплатно» только при нуле', /pl\.price > 0 \? `\$\{pl\.price\} с\.` : 'бесплатно'/.test(seller42) && /trialPrice > 0/.test(seller42))
+
+  check('промокоды: выключение и удаление — отдельные функции', /admin_toggle_promo/.test(mig47) && /admin_delete_promo/.test(mig47) && /'admin_toggle_promo'/.test(store42) && /'admin_delete_promo'/.test(store42))
+  check('доставка: цена товара сохраняется в базу', /p_delivery_price/.test(store42))
+  check('зоны: кэш каталога сбрасывается после правок', /addZone[\s\S]{0,260}bustCache\('catalog'\)/.test(store42) && /deleteZone[\s\S]{0,200}bustCache\('catalog'\)/.test(store42))
+
+  check('панель: у продавца нет авто-опроса доступа каждые 20 секунд', !/setInterval/.test(lock42) && /checkNow/.test(lock42))
+  check('панель: уведомления не опрашиваются в фоне', !/setInterval\(\(\) => \{ reload\(\) \}, 60000\)/.test(admin42))
+  check('панель: текст чека отправляется из экрана оплаты тарифа', /receiptText: text/.test(lock42) && /lock\.receiptText/.test(lock42))
+  check('панель: кнопки «Сменить программу» у продавца нет', !/Сменить программу/.test(seller42))
+  check('панель: раздела «Категории» у продавца нет', !/key: 'categories'/.test(admin42))
 }
 
 // ============ Итог ============

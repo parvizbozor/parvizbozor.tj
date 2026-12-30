@@ -46,3 +46,17 @@ verify_jwt = false
 # Управление аккаунтами — только с JWT Парвиза (функция сама проверяет super_admin).
 [functions.admin-users]
 verify_jwt = true
+
+# Сброс пароля: сюда приходит ещё не авторизованный пользователь (забыл пароль).
+# Свою почту и срок действия ссылки функция проверяет сама.
+[functions.password-reset]
+verify_jwt = false
+
+# Филиал создаёт продавец: в запросе его токен (Authorization), функция сама
+# проверяет, что это его магазин и что филиал — часть его сети.
+[functions.branch-user]
+verify_jwt = false
+
+# Смена логина: в запросе токен пользователя, функция сама проверяет, кто это.
+[functions.change-login]
+verify_jwt = false

@@ -300,6 +300,23 @@ async function classifyUsedReceipt(
   }
 }
 
+/**
+ * Лимит попыток проверки чека: не больше 5 раз за 10 минут на один заказ и на один IP.
+ * В базе лимит тоже есть (submit_payment_receipt_v2), но сама функция вызывается
+ * под служебным ключом — поэтому считаем попытки здесь.
+ */
+const attempts = new Map<string, { n: number; t: number }>()
+function tooManyAttempts(key: string, max = 5, windowMs = 10 * 60 * 1000): boolean {
+  const now = Date.now()
+  const rec = attempts.get(key)
+  if (!rec || now - rec.t > windowMs) {
+    attempts.set(key, { n: 1, t: now })
+    return false
+  }
+  rec.n += 1
+  return rec.n > max
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
   if (req.method !== 'POST')
@@ -325,6 +342,10 @@ Deno.serve(async (req: Request) => {
 
     const body = await req.json().catch(() => ({}))
     const orderId = Number(body.order_id || body.orderId || 0)
+    const clientIp = (req.headers.get('x-forwarded-for') || '').split(',')[0].trim()
+    if (tooManyAttempts(`order:${orderId}`) || (clientIp && tooManyAttempts(`ip:${clientIp}`))) {
+      return new Response(JSON.stringify({ ok: false, error: 'too_many_attempts' }), { status: 200, headers: corsHeaders })
+    }
     const receiptUrl = String(body.receipt_url || '').trim()
     const imageBase64 = String(body.image_base64 || '').trim()
     const clientAmount = Number(body.amount_declared) > 0 ? Number(body.amount_declared) : null
@@ -333,9 +354,10 @@ Deno.serve(async (req: Request) => {
     const reply = (payload: Record<string, unknown>) =>
       new Response(JSON.stringify(payload), { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
 
-    // Отпечаток фото считаем здесь, а не в браузере: клиенту доверять нельзя.
-    const photoHash = imageBase64 ? await imageHash(imageBase64) : ''
-    const receiptHash = photoHash || String(body.receipt_hash || '').trim()
+    // Отпечаток фото считаем только здесь, по байтам картинки. Значение receipt_hash
+    // из тела запроса больше не принимаем: браузеру верить нельзя, иначе отпечаток
+    // можно подделать и обойти защиту «один чек = одна оплата».
+    const receiptHash = imageBase64 ? await imageHash(imageBase64) : ''
 
     /**
      * Главное правило: сначала выясняем, не применяли ли уже этот чек.
@@ -346,7 +368,7 @@ Deno.serve(async (req: Request) => {
       (await restRpc(supabaseUrl, serviceKey, 'receipt_used_anywhere', {
         p_tx: parseOperationNumber(text),
         p_hash: receiptHash,
-        p_ocr_text: text && text.length >= 120 ? text : null,
+        p_ocr_text: text ? text.slice(0, 4000) : null,
       })) as { found?: boolean; order_number?: number; kind?: string; used_at?: string } | null
 
     const alreadyUsedReply = (
