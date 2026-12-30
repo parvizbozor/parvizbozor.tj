@@ -1977,7 +1977,7 @@ function PlanPage(p: { store: Store; headStore: Store; notify: (m: string) => vo
   const [cards, setCards] = useState<store.PaymentCard[]>([])
   const [subs, setSubs] = useState<store.Subscription[]>([])
   const [payPlan, setPayPlan] = useState<store.PlanRow | null>(null)
-  const [receipt, setReceipt] = useState({ url: '', text: '', note: '', cardId: 0 })
+  const [receipt, setReceipt] = useState({ url: '', preview: '', text: '', note: '', cardId: 0 })
   const [receiptUploading, setReceiptUploading] = useState(false)
   const [busy, setBusy] = useState(false)
 
@@ -2004,7 +2004,7 @@ function PlanPage(p: { store: Store; headStore: Store; notify: (m: string) => vo
       p.notify('⚠️ ' + (r.error || 'Не удалось загрузить чек'))
       return
     }
-    setReceipt((prev) => ({ ...prev, url: r.url as string }))
+    setReceipt((prev) => ({ ...prev, url: r.url as string, preview: r.previewUrl || (r.url as string) }))
     p.notify(`🧾 Чек прикреплён${r.bytes ? ` (${humanBytes(r.bytes)})` : ''} — Парвиз увидит его в очереди`)
   }
 
@@ -2028,7 +2028,7 @@ function PlanPage(p: { store: Store; headStore: Store; notify: (m: string) => vo
     if (!r.ok) { p.notify('⚠️ ' + (r.error || 'Не удалось отправить чек')); return }
     p.notify('🧾 Чек отправлен — Парвиз проверит и включит доступ')
     setPayPlan(null)
-    setReceipt({ url: '', text: '', note: '', cardId: 0 })
+    setReceipt({ url: '', preview: '', text: '', note: '', cardId: 0 })
     reload()
   }
 
@@ -2102,7 +2102,7 @@ function PlanPage(p: { store: Store; headStore: Store; notify: (m: string) => vo
                   {t.features.map((f) => <li key={f}>{f}</li>)}
                 </ul>
               )}
-              <button className="btn-view-shop" onClick={() => { setPayPlan(t); setReceipt({ url: '', text: '', note: '', cardId: cards[0]?.id || 0 }) }}>
+              <button className="btn-view-shop" onClick={() => { setPayPlan(t); setReceipt({ url: '', preview: '', text: '', note: '', cardId: cards[0]?.id || 0 }) }}>
                 {head.plan === t.code ? 'Продлить' : `Перейти на «${t.name}»`}
               </button>
             </div>
@@ -2238,7 +2238,7 @@ function PlanPage(p: { store: Store; headStore: Store; notify: (m: string) => vo
               {receipt.url && (
                 <div className="photo-previews">
                   <span className="pp">
-                    <img src={receipt.url} alt="Чек" />
+                    <img src={receipt.preview || receipt.url} alt="Чек" />
                     <button type="button" onClick={() => setReceipt({ ...receipt, url: '' })}>✕</button>
                   </span>
                 </div>

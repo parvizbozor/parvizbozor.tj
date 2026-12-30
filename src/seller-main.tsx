@@ -44,6 +44,8 @@ export default function SellerApp() {
   const [autoTried, setAutoTried] = useState(false)
   /** Сохранённый вход уже проверили? Пока нет — не показываем форму логина. */
   const [authChecked, setAuthChecked] = useState(!LIVE)
+  /** Вход восстановлен (или его нет) — только теперь можно спрашивать сервер про магазин. */
+  const [sessionReady, setSessionReady] = useState(!LIVE)
 
   const refresh = useCallback(async () => {
     // Автопауза (этап 5): если срок оплаты истёк — магазин закрывается сам.
@@ -81,8 +83,12 @@ export default function SellerApp() {
 
   useEffect(() => {
     // Первый запуск: если сети нет, экран всё равно покажет кэш.
+    // Но спрашивать сервер про магазин можно только после восстановления входа:
+    // иначе сервер ещё не знает, кто мы, отдаёт пустую сеть — и панель показывала
+    // «У аккаунта пока нет магазина» на каждом обновлении страницы.
+    if (!sessionReady) return
     refresh().catch(() => setLoading(false))
-  }, [refresh])
+  }, [refresh, sessionReady])
 
   // Гибрид: кэш обновился в фоне — тихо перечитываем экран.
   useCacheRefresh(refresh)
@@ -104,6 +110,16 @@ export default function SellerApp() {
     })
   }, [loggedIn, loading, autoTried, stores, refresh, notify])
 
+  // Страховка: профиль знает, что магазин есть, а список сети пуст (сбой или
+  // старый кэш) — перечитываем один раз, прежде чем показывать «магазина нет».
+  const [retriedEmptyChain, setRetriedEmptyChain] = useState(false)
+  useEffect(() => {
+    if (!loggedIn || loading || retriedEmptyChain || stores.length) return
+    if (!profile?.storeId) return
+    setRetriedEmptyChain(true)
+    refresh().catch(() => setLoading(false))
+  }, [loggedIn, loading, stores, profile, retriedEmptyChain, refresh])
+
   useEffect(() => {
     if (!store.LIVE) return
     let alive = true
@@ -119,7 +135,9 @@ export default function SellerApp() {
         if (p.store_id) setStoreId(p.store_id)
       }
     }).catch(() => { /* вход не восстановился */ }).finally(() => {
-      if (alive) setAuthChecked(true)
+      if (!alive) return
+      setAuthChecked(true)
+      setSessionReady(true)
     })
     return () => { alive = false }
   }, [])

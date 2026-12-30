@@ -2341,6 +2341,38 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('панель: раздела «Категории» у продавца нет', !/key: 'categories'/.test(admin42))
 }
 
+// 43. Три бага владельца (30.12.2026): «нет магазина» после F5, пропавший заказ гостя, чеки чужих магазинов.
+{
+  const mig48 = readRel('supabase/migrations/048_fix_receipt_visibility.sql')
+  const store43 = readRel('src/store.ts')
+  const shopMain43 = readRel('src/shop-main.tsx')
+  const sellerMain43 = readRel('src/seller-main.tsx')
+  const shop43 = readRel('src/shop.tsx')
+
+  check('баг 1: пустая сеть магазина не кэшируется и не считается попаданием', /readCache<Store\[\]>\('chain'\)/.test(store43) && /hit\.value\.length/.test(store43) && !/swr\('chain'/.test(store43))
+  check('баг 1: панель магазина ждёт восстановления входа перед первым запросом', /if \(!sessionReady\) return/.test(sellerMain43) && /setSessionReady\(true\)/.test(sellerMain43))
+  check('баг 1: если профиль знает магазин, а список пуст — панель перечитывает', /retriedEmptyChain/.test(sellerMain43) && /profile\?\.storeId/.test(sellerMain43))
+
+  check('баг 2: «Мои заказы» покупателя идут через loadMyOrders, а не по первому магазину', /loadMyOrders\(''\)/.test(shopMain43) && !/loadStoreOrders\(st\[0\]/.test(shopMain43))
+  check('баг 2: заказ сохраняется в браузере сразу после оформления', /saveLocalOrder\(order\)/.test(store43) && /LOCAL_ORDERS_KEY = 'my-orders'/.test(store43))
+  check('баг 2: гостю сервер не отдаёт чужие заказы — запрос только со своей почтой', /if \(who\) \{[\s\S]{0,220}ilike\('buyer_email', who\)/.test(store43))
+  check('баг 2: после оплаты чек помечается «на проверке» в локальной копии', /paymentStatus: res\.status === 'paid' \? 'paid'/.test(shop43))
+  check('баг 2: гость обновляет статус своего заказа кнопкой', /refreshGuestOrder/.test(shop43) && /getGuestOrder/.test(store43))
+  check('баг 2: отмена и удаление гостевого заказа — по коду оплаты', /p_code: code/.test(store43) && /o\.paymentCode \|\| ''/.test(shop43))
+
+  check('баг 3: список чужих чеков по номеру заказа закрыт для гостей', /order_receipt_photos[\s\S]{0,220}service_role/.test(mig48) && /revoke all on function public\.order_receipt_photos\(integer, integer\) from public/.test(mig48))
+  check('баг 3: «пустая почта» больше не совпадает с гостевыми заказами', /v_me = '' or v_email <> v_me/.test(mig48) && /v_me = '' or lower\(coalesce\(v_order\.buyer_email/.test(mig48))
+  check('баг 3: телефон любого заказа больше не отдаётся наружу', /revoke execute on function public\.order_phone_by_number\(integer\) from public/.test(mig48))
+  check('баг 3: «чек уже использован» не выдаёт сумму, дату и магазин чужих', /v_res := v_res - 'order_total' - 'order_date' - 'store_name'/.test(mig48))
+  check('баг 3: функции продавца и владельца закрыты от гостя', /revoke execute on function public\.seller_submit_payment\(integer, text, text, text, text, bigint, jsonb\) from anon/.test(mig48) && /revoke execute on function public\.upsert_product\(integer, integer, text, text, text, text, numeric, numeric, text, integer, text, jsonb, numeric, integer, integer, text, jsonb, boolean, boolean, numeric\) from anon/.test(mig48) && /revoke execute on function public\.admin_delete_store\(integer\) from anon/.test(mig48))
+  check('баг 3: список и удаление фото чеков — только своим магазином', /payment receipts read[\s\S]{0,200}in_my_chain\(public\.path_store_id\(name\)\)/.test(mig48) && /payment receipts delete[\s\S]{0,200}in_my_chain\(public\.path_store_id\(name\)\)/.test(mig48))
+  check('баг 3: гостевой заказ трогает только тот, кто знает код оплаты', /buyer_order_action[\s\S]{0,700}v_code <> upper\(coalesce\(v_order\.payment_code/.test(mig48) && /buyer_order_action\(integer, text, text, text\) to anon, authenticated, service_role/.test(mig48))
+  check('баг 3: статус заказа гостя — по номеру и коду, с лимитом попыток', /get_guest_order\(integer, text\) to anon, authenticated, service_role/.test(mig48) && /rate_limit_check\('guest:'/.test(mig48))
+
+  check('чеки: фото показывается по временной ссылке (на час)', /createSignedUrl\(m\[1\], 3600\)/.test(store43) && /signedReceiptUrl\(String\(r\.receipt_url/.test(store43))
+  check('чеки: у продавца превью чека — временная ссылка, в базу уходит постоянная', /previewUrl \|\| \(r\.url as string\)/.test(readRel('src/admin.tsx')) && /receiptUrl: receipt\.url\.trim\(\)/.test(readRel('src/admin.tsx')))
+}
+
 // ============ Итог ============
 
 console.log(`\n${failed === 0 ? '✅' : '❌'} Проверок пройдено: ${passed}, провалено: ${failed}`)
