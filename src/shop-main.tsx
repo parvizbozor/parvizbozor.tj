@@ -51,7 +51,10 @@ export default function ShopApp() {
     setPromos(catalog.promos)
     setStores(st)
     setProducts(pr)
-    const os = await store.loadStoreOrders(st[0]?.id ?? 1)
+    // «Мои заказы»: свои заказы с сервера (по почте вошедшего покупателя) плюс
+    // локальная копия гостевых заказов — иначе гость сразу после оформления
+    // видел пустой список.
+    const os = await store.loadMyOrders('')
     setOrders(os)
     // Остатки по филиалам (этап 4): «есть в филиале рядом» и «откуда заказать».
     setStockByBranch(await store.loadPublicStock())
@@ -97,7 +100,9 @@ export default function ShopApp() {
     const res = await store.createOrder(payload)
     if (res.ok) {
       notify(`✅ Заказ №${res.number} создан! Код оплаты: ${res.paymentCode}`)
-      const os = await store.loadStoreOrders(stores[0]?.id ?? 1)
+      // Список «Мои заказы» перечитываем сразу: заказ уже сохранён в браузере,
+      // поэтому он не пропадает ни у гостя, ни у вошедшего покупателя.
+      const os = await store.loadMyOrders('')
       setOrders(os)
       setStockByBranch(await store.loadPublicStock())
     } else {

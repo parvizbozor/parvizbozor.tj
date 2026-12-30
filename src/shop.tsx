@@ -560,6 +560,14 @@ export default function Shop(props: ShopProps) {
       if (res.ok) {
         setPayNote(res.note || '')
         setPayResult(res.mismatch ? 'mismatch' : ((res.status || 'pending') as PayResultStatus))
+        // Локальная копия заказа: чек отправлен — помечаем «на проверке», чтобы
+        // заказ не выглядел неоплаченным в «Моих заказах» (сервер подтвердит позже).
+        const localId = Number(lastOrderId || lastOrderNumber)
+        if (localId) {
+          store.patchLocalOrder(localId, {
+            paymentStatus: res.status === 'paid' ? 'paid' : res.status === 'underpaid' ? 'underpaid' : 'pending',
+          })
+        }
         if (res.status === 'paid') {
           setPayDone(true)
           setPayPhoto(null)
@@ -659,7 +667,8 @@ export default function Shop(props: ShopProps) {
     if (action === 'cancel' && !(await askConfirm(`Отменить заказ №${o.number}?`, { text: 'Магазин получит отмену и не повезёт заказ.', confirmLabel: 'Да, отменить', danger: false }))) return
     if (action === 'delete' && !(await askConfirm('Удалить заказ из списка?', { text: 'Он исчезнет из ваших заказов.', confirmLabel: 'Да, удалить' }))) return
     setOrderBusy(o.id)
-    const r = await store.buyerOrderAction(o.id, action, buyer?.email || '')
+    // Гостю сервер заказ не отдаёт: он действует по номеру и коду оплаты.
+    const r = await store.buyerOrderAction(o.id, action, buyer?.email || '', o.paymentCode || '')
     setOrderBusy(null)
     if (!r.ok) {
       notify(`⚠️ ${r.error || 'Не получилось'}`)
@@ -671,6 +680,23 @@ export default function Shop(props: ShopProps) {
         : '🗑 Заказ удалён из списка',
     )
     try { await props.onRefresh() } catch { /* данные обновятся при следующем открытии */ }
+  }
+
+  /** Гость: статус своего заказа узнаём по номеру и коду оплаты (только по кнопке). */
+  const refreshGuestOrder = async (o: DemoOrder) => {
+    setOrderBusy(o.id)
+    const r = await store.getGuestOrder(o.number, o.paymentCode || '')
+    setOrderBusy(null)
+    if (!r.ok) {
+      notify('⚠️ Не удалось обновить статус — попробуйте ещё раз')
+      return
+    }
+    store.patchLocalOrder(o.id, {
+      status: (r.status as DemoOrder['status']) || o.status,
+      paymentStatus: (r.paymentStatus as DemoOrder['paymentStatus']) || o.paymentStatus,
+    })
+    try { await props.onRefresh() } catch { /* обновится при следующем открытии */ }
+    notify('🔄 Статус обновлён')
   }
 
   const toggleFav = (p: Product) => {
@@ -1586,7 +1612,12 @@ export default function Shop(props: ShopProps) {
                       </div>
                     </div>
                     <div className="oc-bottom">
-                      <span className={`pill ${o.paymentStatus}`}>{o.paymentStatus === 'paid' ? '✓ Оплачен' : o.paymentStatus === 'underpaid' ? '⚠ Недоплата' : 'Оплата при получении'}</span>
+                      <span className={`pill ${o.paymentStatus}`}>
+                        {o.paymentStatus === 'paid' ? '✓ Оплачен'
+                          : o.paymentStatus === 'underpaid' ? '⚠ Недоплата'
+                          : o.paymentStatus === 'pending' ? '⏳ Чек на проверке'
+                          : 'Оплата при получении'}
+                      </span>
                       <b style={{ fontSize: 15 }}>Итого: {fmt(o.total)} с.</b>
                     </div>
                     {o.paymentMethod === 'online_pending' && o.paymentStatus !== 'paid' && o.status !== 'cancelled' && (
@@ -1601,8 +1632,13 @@ export default function Shop(props: ShopProps) {
                       {o.deliveredAt && <span>🏁 Получен: <b>{whenText(o.deliveredAt)}</b></span>}
                       {o.cancelledAt && <span>✕ Отменён: <b>{whenText(o.cancelledAt)}</b></span>}
                     </div>
-                    {(o.status === 'new' || o.status === 'delivering' || o.status === 'cancelled') && (
+                    {(o.status === 'new' || o.status === 'delivering' || o.status === 'cancelled' || !o.email) && (
                       <div className="oc-actions">
+                        {!o.email && (
+                          <button className="oc-received" disabled={orderBusy === o.id} onClick={() => refreshGuestOrder(o)}>
+                            🔄 Обновить статус
+                          </button>
+                        )}
                         {o.status === 'new' && (
                           <button className="oc-cancel" disabled={orderBusy === o.id} onClick={() => orderAction(o, 'cancel')}>
                             ✕ Отменить заказ

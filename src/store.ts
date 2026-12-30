@@ -8,7 +8,7 @@ import { supabase, rpc, rpcResult, select, invokeFunction, isOnline, waitForSess
 import { t } from './lib/i18n'
 import { authErrorMessage, displayLogin, loginToEmail, normalizeLogin, normalizePhone } from './lib/login'
 import { parseReceiptText } from '../supabase/functions/verify-payment-receipt/core.ts'
-import { bustCache, clearCache, swr } from './lib/cache'
+import { bustCache, clearCache, readCache, swr, writeCache } from './lib/cache'
 import { compressImage } from './lib/image'
 import { fromDateDMY, mapRows, toCategory, toDateDMY, toDateTimeHuman, toOrder, toPlan, toProduct, toPromo, toStore, toZone } from './lib/mappers'
 import type { Category, DemoOrder, Promo, Product, Store, Zone } from './data'
@@ -190,6 +190,65 @@ export async function loadAllOrders(): Promise<DemoOrder[]> {
     }, 20_000)
   }
   return load<DemoOrder[]>('orders', SEED_ORDERS)
+}
+
+// ============ Заказы гостя: локальная копия в браузере ============
+// Гость не входит в аккаунт, поэтому сервер не отдаёт ему его заказы
+// (у гостевых заказов buyer_email = ''). Чтобы заказ не «пропадал» сразу
+// после оформления, покупатель держит свою копию в браузере и показывает её
+// в разделе «Мои заказы» вместе с заказами вошедшего покупателя.
+// Чужие заказы так не видны: сервер для гостя пуст.
+
+const LOCAL_ORDERS_KEY = 'my-orders'
+
+export function loadLocalOrders(): DemoOrder[] {
+  const list = load<DemoOrder[]>(LOCAL_ORDERS_KEY, [])
+  return Array.isArray(list) ? list.filter((o) => o && Number(o.id) > 0 && Number(o.number) > 0) : []
+}
+
+export function saveLocalOrder(order: DemoOrder): void {
+  if (!order || !order.id) return
+  const list = loadLocalOrders().filter((o) => o.id !== order.id)
+  list.unshift(order)
+  save(LOCAL_ORDERS_KEY, list.slice(0, 30))
+}
+
+export function patchLocalOrder(id: number, patch: Partial<DemoOrder>): void {
+  const list = loadLocalOrders()
+  if (!list.some((o) => o.id === id)) return
+  save(LOCAL_ORDERS_KEY, list.map((o) => (o.id === id ? { ...o, ...patch } : o)))
+}
+
+export function removeLocalOrder(id: number): void {
+  save(LOCAL_ORDERS_KEY, loadLocalOrders().filter((o) => o.id !== id))
+}
+
+/**
+ * «Мои заказы» в программе покупателя.
+ * Вошедший покупатель получает свои заказы с сервера (RLS пускает только
+ * buyer_email = его почта), гость — свои локальные копии.
+ */
+export async function loadMyOrders(email: string): Promise<DemoOrder[]> {
+  if (!(LIVE && supabase)) return load<DemoOrder[]>('orders', SEED_ORDERS)
+  const local = loadLocalOrders()
+  let who = (email || '').trim().toLowerCase()
+  if (!who) {
+    try {
+      const { data } = await supabase.auth.getSession()
+      who = (data.session?.user?.email || '').trim().toLowerCase()
+    } catch {
+      /* гость без входа */
+    }
+  }
+  let remote: DemoOrder[] = []
+  if (who) {
+    const { data } = await supabase.from('orders').select('*').ilike('buyer_email', who)
+    remote = mapRows(data, toOrder)
+  }
+  const byId = new Map<number, DemoOrder>()
+  for (const o of local) byId.set(o.id, o)
+  for (const o of remote) byId.set(o.id, o)
+  return [...byId.values()].sort((a, b) => b.number - a.number)
 }
 
 export interface PaymentSubmission {
@@ -447,11 +506,20 @@ export interface BranchInput {
 /** Моя сеть: головной магазин и его филиалы (головной видит все, филиал — себя и головной). */
 export async function loadMyChain(): Promise<Store[]> {
   if (LIVE && supabase) {
-    return swr('chain', async () => {
-      const r = await rpc<unknown>('get_my_chain')
-      const chain = mapRows(r, (row) => toStore(row))
-      return chain.length ? chain : []
-    }, 30_000)
+    // Пустая сеть — не результат: до восстановления входа сервер отдаёт 0 строк
+    // (auth.uid() ещё пустой). Поэтому пустое значение не кэшируем и не считаем
+    // попаданием — иначе после обновления страницы панель показывала
+    // «У аккаунта пока нет магазина», хотя магазин есть.
+    const hit = readCache<Store[]>('chain')
+    if (hit && hit.value.length && hit.age <= 30_000) return hit.value
+    const r = await rpc<unknown>('get_my_chain')
+    const chain = mapRows(r, (row) => toStore(row))
+    if (chain.length) {
+      if (!hit || hit.value.length !== chain.length || JSON.stringify(hit.value) !== JSON.stringify(chain)) {
+        writeCache('chain', chain)
+      }
+    }
+    return chain
   }
   return load<Store[]>('stores', SEED_STORES)
 }
@@ -673,9 +741,37 @@ export async function buyerOrderAction(
   orderId: number,
   action: 'received' | 'cancel' | 'delete',
   email = '',
+  code = '',
 ): Promise<{ ok: boolean; error?: string }> {
-  if (!(LIVE && supabase)) return { ok: true }
-  return orderAction('buyer_order_action', { p_order_id: orderId, p_action: action, p_email: email })
+  // Гостю (без входа) заказ не отдаётся сервером — работаем с локальной копией.
+  if (!(LIVE && supabase)) {
+    if (action === 'delete') removeLocalOrder(orderId)
+    else patchLocalOrder(orderId, action === 'cancel' ? { status: 'cancelled' } : { status: 'delivered' })
+    return { ok: true }
+  }
+  const r = await orderAction('buyer_order_action', { p_order_id: orderId, p_action: action, p_email: email, p_code: code })
+  if (r.ok) {
+    if (action === 'delete') removeLocalOrder(orderId)
+    else patchLocalOrder(orderId, action === 'cancel' ? { status: 'cancelled' } : { status: 'delivered' })
+  }
+  return r
+}
+
+/**
+ * Статус заказа гостя — только по номеру И коду оплаты: чужой номер без кода
+ * ничего не показывает. Кнопка «Обновить» у заказа вызывает это самим гостем.
+ */
+export async function getGuestOrder(
+  number: number,
+  code: string,
+): Promise<{ ok: boolean; status?: string; paymentStatus?: string; error?: string }> {
+  if (!(LIVE && supabase)) return { ok: false, error: 'offline' }
+  const r = await rpc<{ ok?: boolean; status?: string; payment_status?: string; error?: string }>('get_guest_order', {
+    p_number: number,
+    p_code: code || '',
+  })
+  if (!r || !r.ok) return { ok: false, error: r?.error || 'not_found' }
+  return { ok: true, status: r.status, paymentStatus: r.payment_status }
 }
 
 async function orderAction(name: string, params: Record<string, unknown>): Promise<{ ok: boolean; error?: string }> {
@@ -993,7 +1089,24 @@ export async function uploadProductPhoto(storeId: number, file: File | Blob, fil
  * Фото чека об оплате тарифа → бакет payment-receipts.
  * Сжимаем сильнее (это документ, а не витрина), чтобы не занимать место.
  */
-export async function uploadReceiptPhoto(storeId: number, file: File | Blob, fileName = 'receipt.jpg'): Promise<{ ok: boolean; url?: string; error?: string; bytes?: number }> {
+/**
+ * Фото чека показываем по временной ссылке (на час): её нельзя переслать или
+ * открыть позже. В базу по-прежнему пишется постоянная ссылка, а временную
+ * получаем перед показом. Не получилось (например, гость) — возвращаем как было.
+ */
+export async function signedReceiptUrl(url: string): Promise<string> {
+  if (!url || !(LIVE && supabase)) return url
+  const m = /\/storage\/v1\/object\/(?:public|sign)\/payment-receipts\/(.+)$/.exec(url)
+  if (!m) return url
+  try {
+    const { data } = await supabase.storage.from('payment-receipts').createSignedUrl(m[1], 3600)
+    return data?.signedUrl || url
+  } catch {
+    return url
+  }
+}
+
+export async function uploadReceiptPhoto(storeId: number, file: File | Blob, fileName = 'receipt.jpg'): Promise<{ ok: boolean; url?: string; previewUrl?: string; error?: string; bytes?: number }> {
   if (!(LIVE && supabase)) {
     return { ok: false, error: 'Чек можно приложить только в онлайн-режиме.' }
   }
@@ -1010,7 +1123,8 @@ export async function uploadReceiptPhoto(storeId: number, file: File | Blob, fil
     })
     if (error) return { ok: false, error: error.message }
     const { data } = supabase.storage.from('payment-receipts').getPublicUrl(path)
-    return { ok: true, url: data.publicUrl, bytes: blob.size }
+    const previewUrl = await signedReceiptUrl(data.publicUrl)
+    return { ok: true, url: data.publicUrl, previewUrl, bytes: blob.size }
   } catch (error) {
     return { ok: false, error: (error as Error)?.message || 'Не удалось загрузить чек.' }
   }
@@ -1404,7 +1518,13 @@ export async function createOrder(payload: NewOrderPayload): Promise<{ ok: boole
       p_buyer_email: payload.email || '', p_comment: payload.comment || '',
     })
     // Важно: для оплаты нужен id строки заказа, а не его номер (номер — 1001, id — 16).
-    if (data) return { ok: true, number: data.number, id: Number((data as any).id ?? 0), paymentCode: (data as any).payment_code }
+    if (data) {
+      const order = toOrder(data as unknown as Record<string, unknown>)
+      // Копия заказа в браузере: гость (и покупатель без входа) сразу видит свой
+      // заказ в «Моих заказах», даже если сервер ему его не отдаёт.
+      saveLocalOrder(order)
+      return { ok: true, number: data.number, id: Number((data as any).id ?? 0), paymentCode: (data as any).payment_code }
+    }
     return { ok: false, number: 0, error: orderErrorMessage(error) || 'Не удалось создать заказ. Попробуй ещё раз.' }
   }
   // демо-режим
@@ -1737,7 +1857,7 @@ export async function loadOrderReceipt(orderId: number): Promise<OrderReceipt | 
     id: Number(r.id ?? 0),
     amount: Number(r.amount ?? 0),
     status: String(r.status ?? ''),
-    url: String(r.receipt_url ?? ''),
+    url: await signedReceiptUrl(String(r.receipt_url ?? '')),
     provider: String(r.provider ?? ''),
     createdAt: toDateTimeHuman(r.created_at as string),
     confirmed: Boolean(r.status_confirmed),
@@ -1876,7 +1996,7 @@ export interface SellerPayment {
 export async function loadSellerPayments(status = 'all'): Promise<SellerPayment[]> {
   if (!(LIVE && supabase)) return []
   const rows = await rpc<unknown>('admin_seller_payments', { p_status: status })
-  return mapRows(rows, (row) => ({
+  const list = mapRows(rows, (row) => ({
     id: Number(row.id ?? 0),
     storeId: Number(row.store_id ?? 0),
     storeName: String(row.store_name ?? ''),
@@ -1898,6 +2018,8 @@ export async function loadSellerPayments(status = 'all'): Promise<SellerPayment[
     cardId: row.card_id == null ? null : Number(row.card_id),
     subscriptionId: row.subscription_id == null ? null : Number(row.subscription_id),
   }))
+  // Чек лежит в закрытом бакете — отдаём временную ссылку на час.
+  return Promise.all(list.map(async (p) => ({ ...p, receiptUrl: await signedReceiptUrl(p.receiptUrl) })))
 }
 
 function toDateDMYHuman(value: unknown): string {
@@ -2083,7 +2205,7 @@ export async function submitSellerPayment(input: {
 export async function loadMySellerPayments(storeId: number): Promise<SellerPayment[]> {
   if (!(LIVE && supabase)) return []
   const { data } = await supabase.from('seller_payments').select('*').eq('store_id', storeId).order('id', { ascending: false })
-  return mapRows((data ?? []) as unknown, (row) => ({
+  const list = mapRows((data ?? []) as unknown, (row) => ({
     id: Number(row.id ?? 0),
     storeId: Number(row.store_id ?? 0),
     storeName: '',
@@ -2105,6 +2227,8 @@ export async function loadMySellerPayments(storeId: number): Promise<SellerPayme
     cardId: row.card_id == null ? null : Number(row.card_id),
     subscriptionId: row.subscription_id == null ? null : Number(row.subscription_id),
   }))
+  // Чек в закрытом бакете — показываем по временной ссылке (на час).
+  return Promise.all(list.map(async (p) => ({ ...p, receiptUrl: await signedReceiptUrl(p.receiptUrl) })))
 }
 
 /** История подписок магазина: что купили, когда, до какой даты. */
