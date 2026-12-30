@@ -265,7 +265,14 @@ async function findOrder(supabaseUrl: string, key: string, value: number): Promi
   }
 }
 
-const digitsOf = (value: unknown) => String(value ?? '').replace(/\D/g, '')
+/**
+ * Телефон в цифрах — сравниваем по последним 9 цифрам: у покупателя может быть
+ * «+992907972295», а в заказе «907972295» — это один и тот же человек.
+ */
+const digitsOf = (value: unknown) => {
+  const digits = String(value ?? '').replace(/\D/g, '')
+  return digits.length > 9 ? digits.slice(-9) : digits
+}
 
 /**
  * Чек уже применяли — объясняем по-разному, как в SmartMaktab:

@@ -1,5 +1,5 @@
 // Кэш программы: второй запуск открывается мгновенно и работает без сети.
-const CACHE = 'bozortj-v1'
+const CACHE = 'bozortj-v2'
 const CORE = ['./', './index.html', './shop.html', './seller.html', './parviz.html', './privacy.html', './terms.html']
 
 self.addEventListener('install', (event) => {
@@ -42,8 +42,10 @@ self.addEventListener('fetch', (event) => {
 
   // Скрипты и стили: сначала сеть, при обрыве — кэш.
   if (['script', 'style', 'document'].includes(req.destination)) {
+    // cache: 'reload' — новая сборка программы приходит сразу, без ожидания
+    // старого ответа из кэша браузера (иначе покупатель видит старую версию).
     event.respondWith(
-      fetch(req)
+      fetch(req, { cache: 'reload' })
         .then((res) => {
           const copy = res.clone()
           caches.open(CACHE).then((cache) => cache.put(req, copy)).catch(() => undefined)
