@@ -1,6 +1,8 @@
 // Сжатие фото перед загрузкой в Supabase Storage.
-// Задача: место в хранилище ограничено, поэтому фото товара уменьшаем
-// до ~1000 px по длинной стороне и ~110 КБ, чек об оплате — до ~1400 px и ~220 КБ.
+// Задача: место в хранилище ограничено (1 ГБ на бесплатном Supabase), поэтому
+// фото товара уменьшаем до ~1280 px и ~120 КБ, чек об оплате — до ~1400 px и ~220 КБ.
+// Формат выбираем по факту: AVIF (если телефон умеет его кодировать) → WebP → JPEG.
+// AVIF при том же качестве обычно на 25–40 % легче WebP, WebP на 30–50 % легче JPEG.
 // Всё делается в браузере: на сервер уходит уже сжатый файл.
 
 export interface CompressOptions {
@@ -12,14 +14,20 @@ export interface CompressOptions {
   quality?: number
   /** Пробовать webp (по умолчанию да), иначе jpeg. */
   preferWebp?: boolean
+  /** Пробовать avif (по умолчанию да), если браузер умеет его кодировать. */
+  preferAvif?: boolean
 }
 
 const DEFAULTS: Required<CompressOptions> = {
-  maxSide: 1000,
-  maxBytes: 110 * 1024,
-  quality: 0.82,
+  maxSide: 1280,
+  maxBytes: 120 * 1024,
+  quality: 0.8,
   preferWebp: true,
+  preferAvif: true,
 }
+
+/** Сколько миллисекунд готовы ждать кодирование AVIF на телефоне. */
+const AVIF_BUDGET_MS = 1200
 
 function canUseDom() {
   return typeof window !== 'undefined' && typeof document !== 'undefined'
@@ -65,9 +73,17 @@ function supportsType(type: string): boolean {
   }
 }
 
+function mimeOf(blob: Blob, fallback: string): string {
+  const type = blob.type || fallback
+  if (type.includes('avif')) return 'image/avif'
+  if (type.includes('webp')) return 'image/webp'
+  if (type.includes('png')) return 'image/png'
+  return 'image/jpeg'
+}
+
 /**
- * Сжимает изображение. Если файл не картинка или браузер не умеет —
- * возвращает исходный файл (загрузка не должна падать из-за сжатия).
+ * Сжимает изображение. Если файл не картинка или браузер не умеет — возвращает
+ * исходный файл (загрузка не должна падать из-за сжатия).
  */
 export async function compressImage(file: File | Blob, options: CompressOptions = {}): Promise<Blob> {
   const opts = { ...DEFAULTS, ...options }
@@ -101,11 +117,16 @@ export async function compressImage(file: File | Blob, options: CompressOptions 
   if ('close' in source && typeof source.close === 'function') source.close()
 
   const types: string[] = []
+  if (opts.preferAvif && supportsType('image/avif')) types.push('image/avif')
   if (opts.preferWebp && supportsType('image/webp')) types.push('image/webp')
   types.push('image/jpeg')
 
+  const started = Date.now()
   let best: Blob | null = null
+  let bestType = 'image/jpeg'
+  let avifMs = 0
   for (const type of types) {
+    const t0 = Date.now()
     let quality = opts.quality
     let blob = await toBlob(canvas, type, quality)
     // понижаем качество, пока не влезем в бюджет (максимум 6 шагов)
@@ -113,14 +134,39 @@ export async function compressImage(file: File | Blob, options: CompressOptions 
       quality = Math.max(0.42, quality - 0.12)
       blob = await toBlob(canvas, type, quality)
     }
-    if (blob && (!best || blob.size < best.size)) best = blob
+    if (type === 'image/avif') avifMs = Date.now() - t0
+    if (blob && (!best || blob.size < best.size)) {
+      best = blob
+      bestType = mimeOf(blob, type)
+    }
     if (best && best.size <= opts.maxBytes) break
+  }
+
+  // AVIF на слабом телефоне может кодироваться слишком долго: если он не дал
+  // заметной экономии по сравнению с WebP — берём WebP (быстрее и всё равно лёгкий).
+  if (avifMs > AVIF_BUDGET_MS && bestType === 'image/avif') {
+    const webp = await toBlob(canvas, 'image/webp', opts.quality)
+    if (webp && webp.size <= (best?.size || 0) * 1.15) {
+      best = webp
+      bestType = 'image/webp'
+    }
   }
 
   if (!best) return file
   // если исходник и так меньше — не раздуваем
   if (best.size >= file.size && scale === 1) return file
+  const elapsed = Date.now() - started
+  void elapsed
   return best
+}
+
+/** Расширение файла по MIME — чтобы Supabase Storage отдавал правильный Content-Type. */
+export function extForMime(mime: string): string {
+  const m = (mime || '').toLowerCase()
+  if (m.includes('avif')) return 'avif'
+  if (m.includes('webp')) return 'webp'
+  if (m.includes('png')) return 'png'
+  return 'jpg'
 }
 
 /** «118 КБ» — для подсказок в интерфейсе. */

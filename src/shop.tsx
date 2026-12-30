@@ -74,36 +74,81 @@ const SHORT_STATUS = ['Новый', 'Принят', 'Сборка', 'Доста�
 /** Бесплатная доставка по Душанбе — как в макете (от 1 000 с.). */
 const FREE_DELIVERY_FROM = 1000
 
-/** Три обновляемых слайда баннера главной: город, промокод, доставка. */
-const HERO_SLIDES: {
+/** «0 отзывов» / «1 отзыв» / «2 отзыва» — и «нет отзывов», когда отзывов нет. */
+function reviewsLabel(n: number): string {
+  const count = Math.max(0, Math.round(n || 0))
+  if (count === 0) return 'нет отзывов'
+  const mod10 = count % 10
+  const mod100 = count % 100
+  const word = mod10 === 1 && mod100 !== 11 ? 'отзыв' : mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14) ? 'отзыва' : 'отзывов'
+  return `${count} ${word}`
+}
+
+/** Слайд главного баннера. Собирается из данных: город, лучшая скидка, лучший промокод. */
+interface HeroSlide {
   kicker: string
-  title: (city?: string) => string
+  title: string
   text: string
   grad: string
-  cta: 'sale' | 'catalog'
-}[] = [
-  {
-    kicker: 'Данғара · Таджикистан',
-    title: (city) => (city ? `Всё нужное рядом — ${city}` : 'Всё нужное рядом'),
-    text: 'Заказывайте из своего города, не выходя из дома.',
-    grad: 'linear-gradient(130deg, #0a7cc9, #14c4c4)',
-    cta: 'sale',
-  },
-  {
-    kicker: 'Промокод дня',
-    title: () => 'Скидка 10% по промокоду SALE10',
-    text: 'Введите промокод в корзине — и платите меньше.',
-    grad: 'linear-gradient(130deg, #6d28d9, #db2777)',
-    cta: 'sale',
-  },
-  {
-    kicker: 'Доставка по всему Таджикистану',
-    title: () => 'Бесплатная доставка по Душанбе',
-    text: 'При заказе от 1 000 с. Курьер привозит сам.',
-    grad: 'linear-gradient(130deg, #0f766e, #16a34a)',
-    cta: 'catalog',
-  },
-]
+  cta: 'promo' | 'catalog'
+  promoCode?: string
+}
+
+/**
+ * Три окна обновлений главной — из данных магазина, без хардкода:
+ *   1) город и доставка;
+ *   2) лучшая скидка (самый большой процент скидки на товар);
+ *   3) лучший промокод (самый большой процент), а если промокодов нет —
+ *      «товар дня» (новинка в наличии).
+ * Если активных поводов меньше трёх — слайдов меньше, карусель не крутится.
+ */
+function buildHeroSlides(products: Product[], promos: Promo[], city?: string): HeroSlide[] {
+  const list: HeroSlide[] = [
+    {
+      kicker: `${city || 'Таджикистан'} · маркетплейс`,
+      title: city ? `Всё нужное рядом — ${city}` : 'Всё нужное рядом',
+      text: 'Заказывайте из своего города, не выходя из дома.',
+      grad: 'linear-gradient(130deg, #0a7cc9, #14c4c4)',
+      cta: 'catalog',
+    },
+  ]
+
+  const live = products.filter((p) => p.active !== false && p.stock > 0)
+  const discounted = live.filter((p) => p.discount > 0).sort((a, b) => b.discount - a.discount)[0]
+  if (discounted) {
+    list.push({
+      kicker: 'Лучшая скидка сегодня',
+      title: `${discounted.name} — скидка ${discounted.discount}%`,
+      text: `${fmt(Math.round(discounted.price * (100 - discounted.discount) / 100))} с. вместо ${fmt(discounted.price)} с. Успейте, пока есть в наличии.`,
+      grad: 'linear-gradient(130deg, #be123c, #f97316)',
+      cta: 'catalog',
+    })
+  }
+
+  const activePromos = promos.filter((p) => p.active && p.percent > 0).sort((a, b) => b.percent - a.percent)
+  if (activePromos.length) {
+    const best = activePromos[0]
+    list.push({
+      kicker: 'Промокод дня',
+      title: `Скидка ${best.percent}% по промокоду ${best.code}`,
+      text: best.description || 'Введите промокод в корзине — и платите меньше.',
+      grad: 'linear-gradient(130deg, #6d28d9, #db2777)',
+      cta: 'promo',
+      promoCode: best.code,
+    })
+  } else if (live.length) {
+    const fresh = live.filter((p) => p.is_new)[0] || live[0]
+    list.push({
+      kicker: 'Товар дня',
+      title: fresh.name,
+      text: `${fmt(Math.round(fresh.price * (100 - fresh.discount) / 100))} с. · есть в наличии, доставим по городу.`,
+      grad: 'linear-gradient(130deg, #0f766e, #16a34a)',
+      cta: 'catalog',
+    })
+  }
+
+  return list
+}
 
 function Logo({ name }: { name: string }) {
   const m = name.match(/^(.*?)(TJ|ТЈ)$/i)
@@ -171,6 +216,9 @@ export default function Shop(props: ShopProps) {
   const [branchSheetOpen, setBranchSheetOpen] = useState(false)
   // Баннер-карусель главной (дизайн-макет BozorTJ.html): три слайда, автоповорот.
   const [slide, setSlide] = useState(0)
+  const heroSlides = buildHeroSlides(props.products, props.promos, address?.settlement)
+  const heroIndex = heroSlides.length ? slide % heroSlides.length : 0
+  const activePromoBest = props.promos.filter((x) => x.active && x.percent > 0).sort((a, b) => b.percent - a.percent)[0] || null
   const { theme, toggle: toggleTheme } = useTheme()
 
   // ============ Аккаунт покупателя ============
@@ -241,7 +289,8 @@ export default function Shop(props: ShopProps) {
   // Баннер листается сам раз в 5 секунд, пока мы на главной.
   useEffect(() => {
     if (screen !== 'home') return
-    const t = setInterval(() => setSlide((s) => (s + 1) % 3), 5000)
+    const total = Math.max(1, heroSlides.length)
+    const t = setInterval(() => setSlide((s) => (s + 1) % total), 5000)
     return () => clearInterval(t)
   }, [screen])
 
@@ -631,6 +680,21 @@ export default function Shop(props: ShopProps) {
 
   // Сеть пропала — честно говорим, что показываем из кэша, и блокируем оплату.
   const [offline, setOffline] = useState(() => typeof navigator !== 'undefined' && navigator.onLine === false)
+  // Отзывы о товаре: список в карточке + форма «как вам товар?».
+  const [reviews, setReviews] = useState<store.ProductReview[]>([])
+  const [reviewFor, setReviewFor] = useState<{ order?: DemoOrder; productId?: number; name?: string } | null>(null)
+  const [reviewPick, setReviewPick] = useState(0)
+  const [reviewStars, setReviewStars] = useState(0)
+  const [reviewText, setReviewText] = useState('')
+  const [reviewBusy, setReviewBusy] = useState(false)
+  const reviewProductId = selected?.id || 0
+  useEffect(() => {
+    if (!reviewProductId) { setReviews([]); return }
+    let alive = true
+    store.loadProductReviews(reviewProductId, 5).then((rows) => { if (alive) setReviews(rows) }).catch(() => undefined)
+    return () => { alive = false }
+  }, [reviewProductId])
+
   useEffect(() => {
     const up = () => setOffline(false)
     const down = () => setOffline(true)
@@ -696,12 +760,38 @@ export default function Shop(props: ShopProps) {
       notify(`⚠️ ${r.error || 'Не получилось'}`)
       return
     }
+    if (action === 'received' && o.items.length) {
+      // Товар получен — сразу предлагаем оставить отзыв (можно и позже).
+      setReviewFor({ order: o })
+      setReviewPick(0)
+      setReviewStars(0)
+      setReviewText('')
+    }
     notify(
       action === 'received' ? '✅ Спасибо! Заказ отмечен как полученный'
         : action === 'cancel' ? '❌ Заказ отменён'
         : '🗑 Заказ удалён из списка',
     )
     try { await props.onRefresh() } catch { /* данные обновятся при следующем открытии */ }
+  }
+
+  /** Отправка отзыва: сервер сам проверит, что товар действительно получен. */
+  const submitReview = async () => {
+    if (!reviewFor) return
+    if (!reviewStars) { notify('⚠️ Поставьте оценку — от 1 до 5 звёзд'); return }
+    const items = reviewFor.order?.items || []
+    const target = reviewFor.order ? items[reviewPick] : null
+    const productId = reviewFor.order ? target?.productId : reviewFor.productId
+    if (!productId) return
+    setReviewBusy(true)
+    const r = await store.addProductReview(productId, reviewStars, reviewText.trim())
+    setReviewBusy(false)
+    if (!r.ok) { notify('⚠️ ' + (r.error || 'Не удалось сохранить отзыв')); return }
+    notify('✅ Спасибо за отзыв!')
+    setReviewFor(null)
+    setReviewStars(0)
+    setReviewText('')
+    store.loadProductReviews(productId, 5).then(setReviews).catch(() => undefined)
   }
 
   /** Гость: статус своего заказа узнаём по номеру и коду оплаты (только по кнопке). */
@@ -901,29 +991,33 @@ export default function Shop(props: ShopProps) {
 
         {screen === 'home' && (
           <>
-              <div className="hero-sea" key={slide} style={{ background: HERO_SLIDES[slide].grad }}>
-                <span className="hero-kicker"><Icon e="📍" /> {HERO_SLIDES[slide].kicker}</span>
-                <h1>{HERO_SLIDES[slide].title(address?.settlement)}</h1>
-                <p>{HERO_SLIDES[slide].text}</p>
+              <div className="hero-sea" key={heroIndex} style={{ background: heroSlides[heroIndex].grad }}>
+                <span className="hero-kicker"><Icon e="📍" /> {heroSlides[heroIndex].kicker}</span>
+                <h1>{heroSlides[heroIndex].title}</h1>
+                <p>{heroSlides[heroIndex].text}</p>
                 <div className="hero-perks">
                   <div><span className="hp-ic"><Icon e="🚚" /></span><span>Доставка<br />по всему РТ</span></div>
                   <div><span className="hp-ic"><Icon e="💵" /></span><span>Оплата<br />при получении</span></div>
-                  <div><span className="hp-ic"><Icon e="🎁" /></span><span>Промокод<br />SALE10 −10%</span></div>
+                  <div><span className="hp-ic"><Icon e="🎁" /></span><span>Промокод<br />{activePromoBest ? `${activePromoBest.code} −${activePromoBest.percent}%` : 'по акциям магазинов'}</span></div>
                   <div><span className="hp-ic"><Icon e="↩️" /></span><span>Возврат<br />7 дней</span></div>
                 </div>
                 <button
                   className="code-sea"
                   onClick={() => {
-                    if (HERO_SLIDES[slide].cta === 'sale') { applyPromo('SALE10'); setScreen('cart') }
-                    else { setScreen('catalog'); setCatalogCat(null); setStoreFilter(null); setSearch('') }
+                    if (heroSlides[heroIndex].cta === 'promo' && heroSlides[heroIndex].promoCode) {
+                      applyPromo(heroSlides[heroIndex].promoCode!)
+                      setScreen('cart')
+                    } else {
+                      setScreen('catalog'); setCatalogCat(null); setStoreFilter(null); setSearch('')
+                    }
                   }}
                 >
-                  <Icon e={HERO_SLIDES[slide].cta === 'sale' ? '🎁' : '🧱'} /> {HERO_SLIDES[slide].cta === 'sale' ? 'SALE10 −10%' : 'Смотреть товары'}
+                  <Icon e={heroSlides[heroIndex].cta === 'promo' ? '🎁' : '🧱'} /> {heroSlides[heroIndex].cta === 'promo' ? `${heroSlides[heroIndex].promoCode} −${props.promos.find((x) => x.code === heroSlides[heroIndex].promoCode)?.percent || 0}%` : 'Смотреть товары'}
                 </button>
               </div>
               <div className="dots-sea">
-                {HERO_SLIDES.map((_, i) => (
-                  <button key={i} className={i === slide ? 'on' : ''} onClick={() => setSlide(i)} aria-label={`Баннер ${i + 1}`} />
+                {heroSlides.length > 1 && heroSlides.map((_, i) => (
+                  <button key={i} className={i === heroIndex ? 'on' : ''} onClick={() => setSlide(i)} aria-label={`Баннер ${i + 1}`} />
                 ))}
               </div>
 
@@ -1017,7 +1111,7 @@ export default function Shop(props: ShopProps) {
                               <Icon e={storeOf(p)!.emoji || '🏪'} /> {storeOf(p)!.name}
                             </button>
                           )}
-                          <div className="p-rate">★ {p.rating} <span>· {p.reviews} отзывов</span></div>
+                          <div className="p-rate">{p.reviews > 0 ? `★ ${p.rating}` : '☆'} <span>· {reviewsLabel(p.reviews)}</span></div>
                           <div className="price-add-row">
                             <div>
                               <span className="p-price">{fmt(ep)} <small>с.</small></span>
@@ -1063,7 +1157,24 @@ export default function Shop(props: ShopProps) {
               <div className="detail-pad">
                 <div className="p-brand">{selected.brand} · артикул {selected.sku}</div>
                 <div className="p-name">{selected.name}</div>
-                <div className="p-rate" style={{ fontSize: 13, marginTop: 4 }}>★ {selected.rating} <span>· {selected.reviews} отзывов · {selected.sales} продаж</span></div>
+                <div className="p-rate" style={{ fontSize: 13, marginTop: 4 }}>{selected.reviews > 0 ? `★ ${selected.rating}` : '☆'} <span>· {reviewsLabel(selected.reviews)} · {selected.sales} продаж</span></div>
+                <div className="rev-block">
+                  <div className="rev-head">
+                    <b>Отзывы покупателей</b>
+                    <button className="rev-add" onClick={() => { setReviewFor({ productId: selected.id, name: selected.name }); setReviewPick(0); setReviewStars(0); setReviewText('') }}>✍️ Оставить отзыв</button>
+                  </div>
+                  {reviews.length === 0 ? (
+                    <div className="rev-empty">Отзывов пока нет — станьте первым, кто поделится впечатлением.</div>
+                  ) : (
+                    reviews.map((r) => (
+                      <div className="rev-item" key={r.id}>
+                        <div className="rev-top"><b>{r.author}</b><span className="rev-stars">{'★'.repeat(r.rating)}{'☆'.repeat(Math.max(0, 5 - r.rating))}</span><span className="rev-date">{r.createdAt}</span></div>
+                        {r.text ? <div className="rev-text">{r.text}</div> : null}
+                        {r.reply ? <div className="rev-reply"><b>Ответ магазина:</b> {r.reply}</div> : null}
+                      </div>
+                    ))
+                  )}
+                </div>
                 <div className="price-block">
                   <span className="now">{fmt(effPrice(selected))} с.</span>
                   {selected.discount > 0 && <span className="was">{fmt(selected.price)} с.</span>}
@@ -1683,6 +1794,11 @@ export default function Shop(props: ShopProps) {
                             ✕ Отменить заказ
                           </button>
                         )}
+                        {o.status === 'delivered' && o.items.length > 0 && (
+                          <button className="oc-received" onClick={() => { setReviewFor({ order: o }); setReviewPick(0); setReviewStars(0); setReviewText('') }}>
+                            ✍️ Оставить отзыв
+                          </button>
+                        )}
                         {o.status === 'delivering' && (
                           <button className="oc-received" disabled={orderBusy === o.id} onClick={() => orderAction(o, 'received')}>
                             ✓ Заказ получен
@@ -1717,6 +1833,57 @@ export default function Shop(props: ShopProps) {
           </button>
           <button className={screen === 'orders' || screen === 'success' || screen === 'pay' ? 'on' : ''} onClick={() => setScreen('orders')}><Icon e='📦' /><span>Заказы</span></button>
         </div>
+
+      {reviewFor && (
+        <div className="modal-bg" onClick={(e) => e.target === e.currentTarget && setReviewFor(null)}>
+          <div className="modal sm">
+            <div className="modal-head">
+              <div>
+                <h2>✍️ Отзыв о товаре</h2>
+                <p>{reviewFor.order ? 'Заказ получен — расскажите, как вам товар.' : reviewFor.name || 'Поделитесь впечатлением о покупке.'}</p>
+              </div>
+              <button className="icon-btn" onClick={() => setReviewFor(null)} aria-label="Закрыть"><Icon e="✕" /></button>
+            </div>
+
+            {reviewFor.order && reviewFor.order.items.length > 1 && (
+              <div className="rev-pick">
+                {reviewFor.order.items.map((it, i) => (
+                  <button key={i} className={`chip-f ${reviewPick === i ? 'on' : ''}`} onClick={() => setReviewPick(i)}>{it.name}</button>
+                ))}
+              </div>
+            )}
+
+            {!buyer && (
+              <div className="note-box" style={{ background: '#eff6ff', borderColor: '#bfdbfe', color: '#1e40af' }}>
+                Отзыв может оставить покупатель, который получил товар. Войдите в аккаунт — и форма откроется.
+              </div>
+            )}
+
+            <div className="rev-stars-pick" role="group" aria-label="Оценка">
+              {[1, 2, 3, 4, 5].map((n) => (
+                <button key={n} className={n <= reviewStars ? 'on' : ''} onClick={() => setReviewStars(n)} aria-label={`${n} из 5`}>★</button>
+              ))}
+              <span>{reviewStars ? `${reviewStars} из 5` : 'выберите оценку'}</span>
+            </div>
+
+            <textarea
+              className="rev-input"
+              rows={3}
+              maxLength={600}
+              placeholder="Что понравилось, что нет? (необязательно)"
+              value={reviewText}
+              onChange={(e) => setReviewText(e.target.value)}
+            />
+
+            <div className="modal-actions">
+              <button className="btn-cancel" onClick={() => setReviewFor(null)}>Позже</button>
+              <button className="btn-primary" disabled={reviewBusy || !buyer} onClick={submitReview}>
+                {reviewBusy ? 'Отправляем…' : 'Отправить отзыв'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {addrOpen && (
         <LocationSheet

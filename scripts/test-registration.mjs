@@ -1385,9 +1385,15 @@ console.log('\n17. Покупатель — дизайн 1:1 по макету �
   check('макет: стеклянная шапка', /\.shop-app \.shop-head \{[\s\S]{0,300}backdrop-filter: blur\(12px\)/.test(sea))
 
   // 17.3 Hero-карусель на три слайда с автопрокруткой.
-  check('макет: три слайда баннера', /const HERO_SLIDES: \{[\s\S]{0,160}title: \(city\?: string\) => string[\s\S]{0,120}\}\[\] = \[/.test(shopD) && /kicker: 'Данғара · Таджикистан'/.test(shopD))
-  check('макет: слайды из макета', /Скидка 10% по промокоду SALE10/.test(shopD) && /Бесплатная доставка по Душанбе/.test(shopD) && /Всё нужное рядом/.test(shopD))
-  check('макет: автопрокрутка раз в 5 секунд', /setInterval\(\(\) => setSlide\(\(s\) => \(s \+ 1\) % 3\), 5000\)/.test(shopD))
+  check('баннер: три окна обновлений собираются из данных магазина',
+    /function buildHeroSlides\(products: Product\[\], promos: Promo\[\], city\?: string\): HeroSlide\[\]/.test(shopD) &&
+      /Лучшая скидка сегодня/.test(shopD) && /Промокод дня/.test(shopD) && /Товар дня/.test(shopD) && !/const HERO_SLIDES/.test(shopD))
+  check('баннер: лучшая скидка и лучший промокод считаются автоматически',
+    /p\.discount > 0\)\.sort\(\(a, b\) => b\.discount - a\.discount\)/.test(shopD) &&
+      /p\.active && p\.percent > 0\)\.sort\(\(a, b\) => b\.percent - a\.percent\)/.test(shopD) &&
+      /promoCode: best\.code/.test(shopD))
+  check('баннер: автопрокрутка раз в 5 секунд по числу активных слайдов',
+    /setInterval\(\(\) => setSlide\(\(s\) => \(s \+ 1\) % total\), 5000\)/.test(shopD) && /heroSlides\.length > 1 && heroSlides\.map/.test(shopD))
   check('макет: таймер останавливается вне главной', /if \(screen !== 'home'\) return/.test(shopD) && /clearInterval\(t\)/.test(shopD))
   check('макет: полоска точек под баннером', /className="dots-sea"/.test(shopD) && /\.dots-sea \{/.test(sea))
   check('макет: точка активного слайда', /\.dots-sea button\.on \{/.test(sea))
@@ -1719,7 +1725,7 @@ console.log('\n19. Дизайн продавца и админки, одно п�
 
   // 21.3 Фото только файлом + сжатие.
   check('фото: ссылку (URL) вставлять больше нельзя', !/вставь ссылку на фото/.test(adminTs21) && /Выбрать из коллекции фото/.test(adminTs21))
-  check('фото: сжатие в браузере перед загрузкой', /compressImage\(file, \{ maxSide: 1000, maxBytes: 110 \* 1024/.test(storeTs21))
+  check('фото: сжатие в браузере перед загрузкой', /compressImage\(file, \{ maxSide: 1280, maxBytes: 120 \* 1024/.test(storeTs21) && /extForMime\(contentType\)/.test(storeTs21))
   check('фото: уменьшаем разрешение и качество (webp/jpeg)', /maxSide/.test(imageLib) && /toBlob\(canvas, type, quality\)/.test(imageLib) && /image\/webp/.test(imageLib))
   check('фото: подсказка про экономию места', /уменьшается до ~1000 px и ~110 КБ/.test(adminTs21))
 
@@ -1765,7 +1771,7 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('платежи: бакет для чеков создан', /insert into storage\.buckets[\s\S]{0,200}payment-receipts/.test(mig22))
   check('оплата тарифа: фото чека загружается файлом', /uploadReceiptPhoto/.test(storeTs21) && /Фото чека/.test(adminTs21))
   check('оплата тарифа: текст перевода стал необязательным', /Текст перевода — по желанию/.test(adminTs21))
-  check('оплата тарифа: чек сжимается перед отправкой', /maxSide: 1400, maxBytes: 200 \* 1024/.test(storeTs21))
+  check('оплата тарифа: чек сжимается перед отправкой', /maxSide: 1400, maxBytes: 220 \* 1024/.test(storeTs21))
 
   // ============ 22. Гибридный режим, запуск и разрешения Android ============
 
@@ -2431,7 +2437,7 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   const backfill45 = readRel('supabase/functions/receipt-ocr-backfill/index.ts')
 
   check('фото чека храним JPEG: OCR.space webp не читает',
-    /maxBytes: 200 \* 1024, quality: 0\.8, preferWebp: false/.test(store45))
+    /maxBytes: 220 \* 1024, quality: 0\.8, preferWebp: false, preferAvif: false/.test(store45))
   check('покупатель: «чек уже отправлен» и «слишком много попыток» — не уходят в запасной путь',
     /r\.error === 'receipt_already_sent' \|\|[\s\S]{0,80}r\.error === 'too_many_attempts'\)/.test(store45))
   check('текст: «чек уже отправлен на проверку» и «слишком много попыток»',
@@ -2642,6 +2648,39 @@ console.log('\n19. Дизайн продавца и админки, одно п�
       /receipt_set_ocr_text/.test(fn49))
   check('панель магазина не опрашивает сервер каждую минуту, когда вкладка в фоне',
     /visibilityState === 'hidden'[\s\S]{0,120}5 \* 60_000/.test(seller49))
+}
+
+// 50. Фото (AVIF/WebP), динамические слайды, отзывы только от покупателей.
+{
+  const img50 = readRel('src/lib/image.ts')
+  const store50 = readRel('src/store.ts')
+  const shop50 = readRel('src/shop.tsx')
+  const admin50 = readRel('src/admin.tsx')
+  const mig50 = readRel('supabase/migrations/055_product_reviews.sql')
+  const sw50 = readRel('public/sw.js')
+  check('фото: формат по факту — AVIF → WebP → JPEG', /supportsType\('image\/avif'\)/.test(img50) && /supportsType\('image\/webp'\)/.test(img50) &&
+    /AVIF_BUDGET_MS = 1200/.test(img50) && /export function extForMime/.test(img50))
+  check('фото: товар жмём до 1280 px и 120 КБ', /maxSide: 1280, maxBytes: 120 \* 1024/.test(store50))
+  check('чеки: остаются JPEG (OCR.space webp/avif не читает)', /preferWebp: false, preferAvif: false/.test(store50))
+  check('отзывы: таблица с RLS, писать можно только через функцию',
+    /create table if not exists public\.product_reviews/.test(mig50) && /enable row level security/.test(mig50) &&
+      /revoke all on table public\.product_reviews from anon, authenticated/.test(mig50) && !/for insert/.test(mig50))
+  check('отзывы: сервер проверяет, что заказ получен и товар был в нём',
+    /o\.status = 'delivered'[\s\S]{0,400}productId/.test(mig50) && /'not_bought'/.test(mig50))
+  check('отзывы: один отзыв на товар, антиспам 3/10 мин, рейтинг пересчитывается',
+    /unique \(product_id, user_id\)/.test(mig50) && /rate_limit_check\('rev:'/.test(mig50) &&
+      /reviews = \(select count\(\*\) from public\.product_reviews/.test(mig50))
+  check('отзывы: продавец отвечает только по своим товарам',
+    /in_my_chain\(v_store\)/.test(mig50) && /seller_reply_review/.test(mig50) && /seller_product_reviews/.test(mig50))
+  check('отзывы: после «Получил» сразу предлагаем оценить товар',
+    /if \(action === 'received' && o\.items\.length\)/.test(shop50) && /setReviewFor\(\{ order: o \}\)/.test(shop50))
+  check('отзывы: кнопка «Оставить отзыв» у полученного заказа и в карточке товара',
+    /✍️ Оставить отзыв/.test(shop50) && /rev-block/.test(shop50) && /reviewsLabel\(p\.reviews\)/.test(shop50))
+  check('отзывы: без отзывов пишем «нет отзывов», а не «★ 5 · 0 отзывов»',
+    /if \(count === 0\) return 'нет отзывов'/.test(shop50) && /p\.reviews > 0 \? `★ \$\{p\.rating\}` : '☆'/.test(shop50))
+  check('отзывы: в панели магазина есть вкладка «Отзывы» с ответом', /key: 'reviews'/.test(admin50) &&
+    /SellerReviewsPage/.test(admin50) && /replySellerReview/.test(admin50))
+  check('кэш: каталог в service worker, заказы и уведомления — нет', /bozortj-catalog-v1/.test(sw50) && !/orders/.test(sw50))
 }
 
 // ============ Итог ============
