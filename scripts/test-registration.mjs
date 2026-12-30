@@ -2601,6 +2601,18 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('оригинал DC City: «Итого» нет — total не выдумывается', do47.total === null)
 }
 
+// 48. Чек за тариф проверяет сервер (а не браузер продавца).
+{
+  const sql48 = readRel('supabase/migrations/053_tariff_receipt_checks.sql')
+  const parviz48 = readRel('src/parviz.tsx')
+  const store48 = readRel('src/store.ts')
+  check('тариф: сервер сверяет сумму чека с ценой тарифа', /v_amount_ok := v_auto is not null and abs\(v_auto - v_price\) <= 0\.01/.test(sql48))
+  check('тариф: сервер сверяет карту получателя с реквизитами Парвиза', /v_card_ok := exists[\s\S]{0,220}payment_cards c/.test(sql48) && /c\.active/.test(sql48))
+  check('тариф: чек другого магазина не принимается', /sp\.store_id <> p_store_id and sp\.status <> 'rejected'/.test(sql48))
+  check('тариф: вердикт пишется в auto_check и показывается Парвизу', /jsonb_build_object\('amount_ok', v_amount_ok, 'card_ok', v_card_ok, 'verdict', v_verdict\)/.test(sql48) && /auto\.verdict/.test(parviz48))
+  check('тариф: ответ функции возвращает вердикт', /verdict: r\.verdict/.test(store48))
+}
+
 // ============ Итог ============
 
 console.log(`\n${failed === 0 ? '✅' : '❌'} Проверок пройдено: ${passed}, провалено: ${failed}`)
