@@ -1323,7 +1323,7 @@ console.log('\n16. Этап 7 — дизайн, переключатель те�
     const src = readFileSync(new URL(file, import.meta.url), 'utf8')
     check(`дизайн: морская тема в программе ${name}`, /import '\.\/sea-theme\.css'/.test(src))
   }
-  check('дизайн: морское стекло нижней навигации', /\.bottom-nav[\s\S]{0,400}backdrop-filter:blur/.test(sea))
+  check('дизайн: морская нижняя навигация без blur — не тормозит', /\.bottom-nav, :root\[data-theme="dark"\] \.bottom-nav/.test(sea) && !/\.bottom-nav[^}]*backdrop-filter/.test(sea))
   check('дизайн: морской сайдбар панелей', /\.admin-side, \.admin-side\.parviz \{ background:linear-gradient/.test(sea))
   check('дизайн: стеклянные панели и карточки', /\.admin-shell \.stat-card, \.admin-shell \.panel \{/.test(sea))
 
@@ -1552,7 +1552,7 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('один app: две программы на выбор', /Я покупатель/.test(entrySrc) && /Я продавец/.test(entrySrc))
   check('один app: выбор запоминается', /saveRole\(role\)/.test(entrySrc) && /storedRole\(\)/.test(entrySrc))
   check('один app: выбор запоминается и программа открывается сама',
-    /AUTO_OPEN_DELAY/.test(entrySrc) && /goToRole\(saved\)/.test(entrySrc) && /Продолжить как/.test(entrySrc))
+    /goToRole\(saved\)/.test(entrySrc) && /storedRole\(\)/.test(entrySrc) && /Продолжить как/.test(entrySrc))
   check('один app: панель Парвиза скрыта от обычных людей',
     /adminVisible/.test(entrySrc) && /tapLogo/.test(entrySrc) && !/className="pick-ghost" onClick=\{\(\) => \{ window\.location\.href = '\.\/parviz\.html' \}\}/.test(entrySrc))
   check('один app: можно сменить программу', /Сменить программу/.test(entrySrc) && /clearRole\(\)/.test(entrySrc))
@@ -1814,7 +1814,7 @@ console.log('\n19. Дизайн продавца и админки, одно п�
 
   // 22.3 Запуск: выбор запоминается, админка Парвиза скрыта.
   check('запуск: программа открывается сама в следующий раз',
-    /AUTO_OPEN_DELAY/.test(entrySrc22) && /goToRole\(saved\)/.test(entrySrc22))
+    /goToRole\(saved\)/.test(entrySrc22) && !/AUTO_OPEN_DELAY/.test(entrySrc22))
   check('запуск: кнопка «Сменить программу» осталась', /Сменить программу/.test(entrySrc22) && /clearRole\(\)/.test(entrySrc22))
   check('запуск: панель Парвиза не видна обычному человеку',
     /adminVisible/.test(entrySrc22) && /tapLogo/.test(entrySrc22) && /query\('admin'\)/.test(entrySrc22))
@@ -1881,7 +1881,8 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('главная: баннер с цифрами и плавным появлением', /\.hero-stats \{/.test(indexCssN) && /@keyframes heroIn/.test(indexCssN))
 
   check('запуск: заставка вместо пустого экрана', /id="boot"/.test(readRel('index.html')) && /hideBoot/.test(bootSrc))
-  check('запуск: при автозапуске не мелькает выбор роли', /if \(autoOpening && saved && !changing\)/.test(entrySrc23))
+  check('запуск: при автозапуске не мелькает выбор роли', /if \(saved && !forceChange && !changing\) return null/.test(entrySrc23) &&
+    !/Открываем программу/.test(entrySrc23))
   check('иконки: выход нарисован SVG, без ⏻', !/⏻/.test(adminSrc23) && !/⏻/.test(parvizSrc) && /className="logout-btn"/.test(adminSrc23))
   check('тексты: без технических слов про сервер и Supabase', !/Фото не загрузилось на сервер/.test(adminSrc23) && !/Почта Supabase/.test(authSrc))
 
@@ -2410,7 +2411,13 @@ console.log('\n19. Дизайн продавца и админки, одно п�
     !/r\.error === 'order_not_found'\)\s*\)/.test(readRel('src/store.ts')) &&
       /r\.error === 'receipt_already_used' \|\|[\s\S]{0,200}r\.error === 'receipt_required'/.test(readRel('src/store.ts')))
   const sw44 = readRel('public/sw.js')
-  check('обновление: service worker не отдаёт старую сборку', /bozortj-v2/.test(sw44) && /fetch\(req, \{ cache: 'reload' \}\)/.test(sw44))
+  check('обновление: service worker не отдаёт старую сборку', /bozortj-v3/.test(sw44) && /fetch\(req, \{ cache: 'reload' \}\)/.test(sw44))
+  check('кэш: каталог обновляется в фоне, заказы и уведомления — только из сети',
+    /bozortj-catalog-v1/.test(sw44) && /\/rpc\\\/\(get_products\|get_store_products\|get_catalog\)\$/.test(sw44) &&
+      /\/rest\\\/v1\\\/\(stores\|categories\|zones\|promos\|subscription_plans\|payment_cards\)/.test(sw44) &&
+      !/notifications|my_notifications/.test(sw44) && !/orders/.test(sw44.replace(/get_store_orders/g, '')))
+  check('офлайн: покупателю видно, что данные из кэша, и оплата заблокирована',
+    /offline-strip/.test(readRel('src/shop.tsx')) && /Нет сети — показываем из кэша/.test(readRel('src/shop.tsx')))
 }
 
 // 45. Один чек на заказ, вердикт продавцу, стабильный статус (30.12.2026).

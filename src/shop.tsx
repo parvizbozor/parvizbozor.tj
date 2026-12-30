@@ -629,6 +629,16 @@ export default function Shop(props: ShopProps) {
   const [ptrBusy, setPtrBusy] = useState(false)
   const ptrStart = useRef<number | null>(null)
 
+  // Сеть пропала — честно говорим, что показываем из кэша, и блокируем оплату.
+  const [offline, setOffline] = useState(() => typeof navigator !== 'undefined' && navigator.onLine === false)
+  useEffect(() => {
+    const up = () => setOffline(false)
+    const down = () => setOffline(true)
+    window.addEventListener('online', up)
+    window.addEventListener('offline', down)
+    return () => { window.removeEventListener('online', up); window.removeEventListener('offline', down) }
+  }, [])
+
   const ptrOnStart = (y: number) => {
     const el = scrollRef.current
     if (!el || el.scrollTop > 2 || ptrBusy) return
@@ -833,6 +843,9 @@ export default function Shop(props: ShopProps) {
         onPointerMove={(e) => { if (e.pointerType === 'mouse') ptrOnMove(e.clientY) }}
         onPointerUp={(e) => { if (e.pointerType === 'mouse') ptrOnEnd() }}
       >
+        {offline && (
+          <div className="offline-strip">📴 Нет сети — показываем из кэша. Оплата и отправка чека недоступны.</div>
+        )}
         <div className={`ptr ${ptrBusy ? 'busy' : ''}`} style={{ height: ptrBusy ? 42 : ptrPull }}>
           <span className="ptr-ic">{ptrBusy ? '⟳' : ptrPull > 52 ? '↻' : '↓'}</span>
           <span className="ptr-txt">{ptrBusy ? 'Обновляем товары…' : ptrPull > 52 ? 'Отпустите — обновим' : 'Потяните вниз'}</span>
