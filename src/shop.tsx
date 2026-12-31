@@ -796,11 +796,21 @@ export default function Shop(props: ShopProps) {
 
   /** Гость: статус своего заказа узнаём по номеру и коду оплаты (только по кнопке). */
   const refreshGuestOrder = async (o: DemoOrder) => {
+    if (!o.paymentCode) {
+      notify('⚠️ У этого заказа не сохранился код оплаты — обновите страницу и попробуйте снова')
+      return
+    }
     setOrderBusy(o.id)
-    const r = await store.getGuestOrder(o.number, o.paymentCode || '')
+    const r = await store.getGuestOrder(o.number, o.paymentCode)
     setOrderBusy(null)
     if (!r.ok) {
-      notify('⚠️ Не удалось обновить статус — попробуйте ещё раз')
+      // Показываем причину, а не «что-то пошло не так»: так сразу видно, что делать.
+      const why: Record<string, string> = {
+        too_many_attempts: 'слишком часто — подождите минуту и нажмите ещё раз',
+        not_found: 'сервер не нашёл заказ по этому коду — обновите страницу',
+        offline: 'нет связи с сервером — проверьте интернет',
+      }
+      notify(`⚠️ Не удалось обновить статус: ${why[r.error || ''] || 'попробуйте ещё раз'}`)
       return
     }
     store.patchLocalOrder(o.id, {
