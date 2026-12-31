@@ -39,9 +39,7 @@ export default function SellerApp() {
   const [stockMoves, setStockMoves] = useState<StockMove[]>([])
   const [toast, setToast] = useState('')
   const [loading, setLoading] = useState(true)
-  /** Уведомления продавцу: новый чек, заказ, тариф. */
-  const [notes, setNotes] = useState<store.AppNotification[]>([])
-  const [bellOpen, setBellOpen] = useState(false)
+  /** Уведомления продавцу: новый чек, заказ, тариф (звук и всплывающее сообщение). */
   const lastNoteId = useRef<number>(0)
   /** Кто вошёл: логин, роль и магазин из профиля. */
   const [profile, setProfile] = useState<{ login: string; role: string; storeId: number | null } | null>(null)
@@ -49,14 +47,8 @@ export default function SellerApp() {
   /** Сохранённый вход уже проверили? Пока нет — не показываем форму логина. */
   const [authChecked, setAuthChecked] = useState(!LIVE)
 
-  // Колокольчик: «новыми» считаем только то, что пришло ПОСЛЕ последнего открытия.
-  // Счётчик храним в браузере — иначе старые уведомления снова висят красным
-  // после каждого входа, хотя человек их уже видел.
-  const bellKey = `bell-seen-${profile?.login || 'seller'}`
-  const [seenId, setSeenId] = useState(0)
-  useEffect(() => {
-    try { setSeenId(Number(localStorage.getItem(bellKey) || 0)) } catch { setSeenId(0) }
-  }, [bellKey])
+  // Верхний колокольчик убран (раунд 070): уведомления уже приходят звуком
+  // и всплывающим сообщением, а список — в шапке панели (NotificationsBell).
   /** Вход восстановлен (или его нет) — только теперь можно спрашивать сервер про магазин. */
   const [sessionReady, setSessionReady] = useState(!LIVE)
 
@@ -102,7 +94,6 @@ export default function SellerApp() {
         }
         lastNoteId.current = newest
       }
-      setNotes(list)
     } catch { /* уведомления не критичны */ }
     setLoading(false)
   }, [storeId])
@@ -136,16 +127,14 @@ export default function SellerApp() {
         if (n > 0 && lastNoteId.current === 0) {
           const list = await store.loadMyNotifications(12)
           lastNoteId.current = list.reduce((m, x) => Math.max(m, x.id), 0)
-          setNotes(list)
-          return
+              return
         }
         if (n > 0) {
           const list = await store.loadMyNotifications(12)
           const newest = list.reduce((m, x) => Math.max(m, x.id), 0)
           if (newest > lastNoteId.current) {
             lastNoteId.current = newest
-            setNotes(list)
-            notify('🔔 Новое уведомление — проверьте заказы и чеки')
+                  notify('🔔 Новое уведомление — проверьте заказы и чеки')
             playBeep()
           }
         }
@@ -295,13 +284,18 @@ export default function SellerApp() {
     await store.updateOrderStatus(id, (patch.status as any) ?? '', patch.paymentStatus, patch.deliveryInfo)
     await refresh()
   }
-  async function acceptOrder(id: number) {
-    const r = await store.sellerAcceptOrder(id)
+  async function acceptOrder(id: number, courier?: store.CourierSnapshot) {
+    const r = await store.sellerAcceptOrder(id, courier)
     if (r.ok) await refresh()
     return r
   }
-  async function startDelivery(id: number, minutes: number) {
-    const r = await store.sellerStartDelivery(id, minutes)
+  async function startAssembly(id: number, courier?: store.CourierSnapshot) {
+    const r = await store.sellerStartAssembly(id, courier)
+    if (r.ok) await refresh()
+    return r
+  }
+  async function startDelivery(id: number, minutes: number, courier?: store.CourierSnapshot) {
+    const r = await store.sellerStartDelivery(id, minutes, courier)
     if (r.ok) await refresh()
     return r
   }
@@ -447,61 +441,9 @@ export default function SellerApp() {
   }
 
 
-  const unread = notes.filter((n) => n.id > seenId).length
-
-  const openBell = () => {
-    const next = !bellOpen
-    setBellOpen(next)
-    if (!next) return
-    const max = notes.reduce((m, n) => Math.max(m, n.id), 0)
-    if (max > seenId) {
-      setSeenId(max)
-      try { localStorage.setItem(bellKey, String(max)) } catch { /* приватный режим */ }
-    }
-    // На сервере тоже отмечаем прочитанными — чтобы счётчик не возвращался
-    // после входа с другого устройства и не дёргал звуком.
-    store.markNotificationsRead().then((n) => {
-      if (n > 0) setNotes((list) => list.map((x) => ({ ...x, read: true })))
-    }).catch(() => {})
-  }
-
   return (
     <>
       {toast && <div className="toast">{toast}</div>}
-      {loggedIn && (
-        <button
-          type="button"
-          className={`seller-bell ${bellOpen ? 'on' : ''}`}
-          onClick={openBell}
-          aria-label="Уведомления"
-          aria-expanded={bellOpen}
-          title="Уведомления"
-        >
-          🔔{unread > 0 && <span className="seller-bell-n">{unread}</span>}
-        </button>
-      )}
-      {loggedIn && bellOpen && (
-        <div className="seller-bell-panel" role="dialog" aria-label="Уведомления">
-          <div className="seller-bell-head">
-            <b>🔔 Уведомления</b>
-            <button type="button" onClick={() => setBellOpen(false)} aria-label="Закрыть">✕</button>
-          </div>
-          <div className="seller-bell-list">
-            {notes.length === 0 ? (
-              <div className="seller-bell-empty">Пока пусто — здесь появится «Покупатель прислал чек» и новый заказ.</div>
-            ) : (
-              notes.map((n) => (
-                <div key={n.id} className={`seller-bell-item ${n.id > seenId ? 'unread' : ''}`}>
-                  <div className="seller-bell-title">{n.title}</div>
-                  <div className="seller-bell-body">{n.body}</div>
-                  <div className="seller-bell-date">{n.createdAt}</div>
-                </div>
-              ))
-            )}
-          </div>
-          <div className="seller-bell-foot">Новые уведомления подсвечены — остальные вы уже видели.</div>
-        </div>
-      )}
       {loggedIn ? (
         <Admin
           shopName={shopName}
@@ -524,6 +466,7 @@ export default function SellerApp() {
           onStockDelta={stockDelta}
           onUpdateOrder={updateOrder}
           onAcceptOrder={acceptOrder}
+          onStartAssembly={startAssembly}
           onStartDelivery={startDelivery}
           onDeleteOrder={deleteOrder}
           onSavePaymentMethods={savePaymentMethods}
@@ -535,6 +478,7 @@ export default function SellerApp() {
           onDeleteZone={deleteZone}
           onSaveSettings={saveSettings}
           onSaveDeliveryPrice={(id, price) => store.setStoreDeliveryPrice(id, price)}
+          onSaveSocials={(id, data) => store.saveStoreSocials(id, data)}
           onSavePayment={(storeId, data) => store.saveStorePaymentDetails({ storeId, ...data })}
           headId={headId}
           stock={stockMap}

@@ -2693,8 +2693,8 @@ console.log('\n19. Дизайн продавца и админки, одно п�
     /in_my_chain\(v_store\)/.test(mig50) && /seller_reply_review/.test(mig50) && /seller_product_reviews/.test(mig50))
   check('отзывы: после «Получил» сразу предлагаем оценить товар',
     /if \(action === 'received' && o\.items\.length\)/.test(shop50) && /setReviewFor\(\{ order: o \}\)/.test(shop50))
-  check('отзывы: кнопка «Оставить отзыв» у полученного заказа и в карточке товара',
-    /✍️ Оставить отзыв/.test(shop50) && /rev-block/.test(shop50) && /reviewsLabel\(p\.reviews\)/.test(shop50))
+  check('отзывы: кнопка «Отзыв» у полученного заказа и в карточке товара (компактная)',
+    /✍️ Отзыв</.test(shop50) && /rev-block/.test(shop50) && /reviewsLabel\(p\.reviews\)/.test(shop50))
   check('отзывы: без отзывов пишем «нет отзывов», а не «★ 5 · 0 отзывов»',
     /if \(count === 0\) return 'нет отзывов'/.test(shop50) && /p\.reviews > 0 \? `★ \$\{p\.rating\}` : '☆'/.test(shop50))
   check('отзывы: в панели магазина есть вкладка «Отзывы» с ответом', /key: 'reviews'/.test(admin50) &&
@@ -2759,14 +2759,83 @@ console.log('\n19. Дизайн продавца и админки, одно п�
       /не сохранился код оплаты/.test(shop52))
   check('гостевой статус: без кода оплаты кнопка не дёргает сервер впустую',
     /if \(!o\.paymentCode\)/.test(shop52))
-  check('колокольчик: «новыми» считаются только уведомления новее последнего открытия',
-    /bell-seen-/.test(seller52) && /notes\.filter\(\(n\) => n\.id > seenId\)/.test(seller52) &&
-      /localStorage\.setItem\(bellKey/.test(seller52))
-  check('колокольчик: панель плотная и контрастная в любой теме',
-    /\.seller-bell-panel \{[^}]*background: #ffffff/.test(css52) && /\.seller-bell-panel \{[^}]*color: #0f172a/.test(css52) &&
-      /\.seller-bell-title \{[^}]*color: #0f172a/.test(css52) && /\.seller-bell-item\.unread/.test(css52))
-  check('колокольчик: старые уведомления не подсвечиваются как новые',
-    /seller-bell-item \$\{n\.id > seenId \? 'unread' : ''\}/.test(seller52))
+  // Раунд 070: верхний колокольчик у продавца убран — уведомления идут звуком
+  // и всплывающим сообщением, список уже есть в шапке (NotificationsBell).
+  check('колокольчик: фиксированный колокольчик продавца убран',
+    !/seller-bell/.test(seller52) && !/\.seller-bell/.test(css52))
+  check('колокольчик: уведомления приходят звуком и всплывающим сообщением',
+    /loadMyNotifications/.test(seller52) && /playBeep/.test(seller52) && /Новое уведомление/.test(seller52))
+  check('колокольчик: список уведомлений в шапке непрозрачный в любой теме',
+    /\.bell-drop\{[^}]*background:var\(--card\)/.test(css52))
+}
+
+// 53. Скриншот чека, сборка, доставщики, соцсети, продажи по «Готово», правила.
+{
+  const mig53 = readRel('supabase/migrations/057_receipt_screenshot_sales_couriers.sql')
+  const store53 = readRel('src/store.ts')
+  const image53 = readRel('src/lib/image.ts')
+  const edge53 = readRel('supabase/functions/verify-payment-receipt/index.ts')
+  const admin53 = readRel('src/admin.tsx')
+  const shop53 = readRel('src/shop.tsx')
+  const seller53 = readRel('src/seller-main.tsx')
+  const data53 = readRel('src/data.ts')
+  const rules53 = readRel('src/lib/rules.ts')
+
+  check('чек-скриншот: клиент считает dHash-отпечаток и шлёт его на сервер',
+    /receiptFingerprintFromBase64/.test(store53) && /receipt_phash: myPhash/.test(store53) &&
+      /phashFromGray/.test(image53) && /PHASH_W = 17/.test(image53))
+  check('чек-скриншот: edge-функция проверяет v2 с отпечатком и суммой',
+    /receipt_used_anywhere_v2/.test(edge53) && /p_phash: receiptPhash \|\| null/.test(edge53) &&
+      /\/\^\[0-9a-f\]\{32,\}\$\//.test(edge53))
+  check('чек-скриншот: база ловит скриншот по OCR-ключу и phash+сумма',
+    /receipt_norm_ocr/.test(mig53) && /receipt_ocr_key/.test(mig53) && /phash_distance/.test(mig53) &&
+      /receipt_used_anywhere_v2/.test(mig53) && /p_phash/.test(mig53) &&
+      /p_payload->>'receipt_phash'/.test(mig53) && /receipt_phash/.test(mig53))
+  check('чек-скриншот: предпроверка на клиенте тоже вызывает v2',
+    /lookupUsedReceipt\(\{ hash: myHash, text: receiptText, phash: myPhash, amount \}\)/.test(store53))
+
+  check('статусы: подписи как у покупателя (Сборка/Доставка/Готово)',
+    /assembling: 'Сборка'/.test(data53) && /delivering: 'Доставка'/.test(data53) && /delivered: 'Готово'/.test(data53))
+  check('статусы: у продавца есть кнопка «Сборка» и RPC seller_start_assembly',
+    /📦 Сборка/.test(admin53) && /seller_start_assembly/.test(mig53) && /sellerStartAssembly/.test(store53) &&
+      /onStartAssembly/.test(admin53) && /startAssembly/.test(seller53))
+  check('статусы: «Ожидание» больше не путается со статусом заказа',
+    /Ждём оплату/.test(admin53) && !/'⏳ Ожидание'/.test(admin53))
+
+  check('доставщики: таблица и RPC в базе',
+    /create table if not exists public\.couriers/.test(mig53) && /get_couriers/.test(mig53) &&
+      /upsert_courier/.test(mig53) && /delete_courier/.test(mig53))
+  check('доставщики: снимок уходит в заказ при приёме/сборке/доставке и меняется отдельно',
+    /seller_accept_order\(p_order_id integer, p_courier jsonb/.test(mig53) &&
+      /seller_start_assembly\(p_order_id integer, p_courier jsonb/.test(mig53) &&
+      /seller_start_delivery\(p_order_id integer, p_minutes integer default 60, p_courier jsonb/.test(mig53) &&
+      /seller_set_order_courier/.test(mig53) && /sellerSetOrderCourier/.test(store53))
+  check('доставщики: в карточке заказа есть выбор и предупреждение о запрете доплаты',
+    /courier-pick/.test(admin53) && /Доставщик заказа/.test(admin53) &&
+      /доплату с покупателя требовать нельзя/.test(admin53))
+  check('доставщики: у продавца есть вкладка «Доставщики» с формой',
+    /label: 'Доставщики'/.test(admin53) && /CouriersPage/.test(admin53) && /CourierFormModal/.test(admin53))
+
+  check('соцсети: колонки магазина и RPC для продавца',
+    /whatsapp_phone/.test(mig53) && /facebook_url/.test(mig53) && /instagram_url/.test(mig53) &&
+      /seller_save_socials/.test(mig53) && /get_store_socials/.test(mig53))
+  check('соцсети: чат в карточке товара и в заказе покупателя',
+    /oc-chat/.test(shop53) && /messengerUrl\('whatsapp'/.test(shop53) &&
+      /Доставщик:/.test(shop53) && /messengerUrl\(courierSnap\.messenger/.test(shop53))
+  check('соцсети: продавец заполняет WhatsApp/Facebook/Instagram в настройках',
+    /WhatsApp \(номер\)/.test(admin53) && /onSaveSocials/.test(admin53) && /saveStoreSocials/.test(store53))
+
+  check('продажи: оформление заказа не накручивает sales, «Получил» — накручивает один раз',
+    /Продажи \(products\.sales\) здесь НЕ трогаем/.test(mig53) &&
+      /if v_order\.status <> 'delivered' then/.test(mig53) &&
+      /set sales = coalesce\(sales, 0\) \+ v_qty/.test(mig53) &&
+      /set sales = coalesce\(\(/.test(mig53) && /status = 'delivered'/.test(mig53))
+  check('продажи: выручка продавца только по завершённым заказам',
+    /status === 'delivered'\)\.reduce/.test(admin53) && /Выручка по завершённым/.test(admin53))
+
+  check('правила: список для продавца в настройках (и тексты для покупателя)',
+    /SELLER_RULES/.test(rules53) && /BUYER_RULES/.test(rules53) && /SELLER_RULES/.test(admin53) &&
+      /Правила BozorTJ для продавца/.test(admin53) && /rules-list/.test(admin53))
 }
 
 // ============ Итог ============

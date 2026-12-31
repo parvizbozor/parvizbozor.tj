@@ -9,7 +9,7 @@ import { t } from './lib/i18n'
 import { authErrorMessage, displayLogin, loginToEmail, normalizeLogin, normalizePhone } from './lib/login'
 import { parseReceiptText } from '../supabase/functions/verify-payment-receipt/core.ts'
 import { bustCache, clearCache, readCache, swr, writeCache } from './lib/cache'
-import { compressImage, extForMime } from './lib/image'
+import { compressImage, extForMime, receiptFingerprintFromBase64 } from './lib/image'
 import { fromDateDMY, mapRows, toCategory, toDateDMY, toDateTimeHuman, toOrder, toPlan, toProduct, toPromo, toStore, toZone } from './lib/mappers'
 import type { Category, DemoOrder, Promo, Product, Store, Zone } from './data'
 
@@ -723,22 +723,227 @@ export async function saveStorePaymentMethods(
   return { ok: false, error: `Не удалось сохранить способы оплаты: ${error.message || 'проверьте интернет'}` }
 }
 
-/** Продавец принял заказ. */
-export async function sellerAcceptOrder(orderId: number): Promise<{ ok: boolean; error?: string }> {
+/** Продавец принял заказ. Доставщик (если выбран) уходит снимком в заказ. */
+export async function sellerAcceptOrder(orderId: number, courier?: CourierSnapshot): Promise<{ ok: boolean; error?: string }> {
   if (!(LIVE && supabase)) return { ok: true }
-  return orderAction('seller_accept_order', { p_order_id: orderId })
+  const courierJson = courier ? JSON.stringify(courierJsonFields(courier)) : null
+  let r = await orderAction('seller_accept_order', { p_order_id: orderId, p_courier: courierJson })
+  // Запасной путь: старая функция без параметра доставщика — принимаем без него.
+  if (!r.ok && courier && /function|schema|PGRST|Could not find/i.test(r.code || '')) {
+    r = await orderAction('seller_accept_order', { p_order_id: orderId })
+  }
+  return r
 }
 
-/** Заказ ушёл в доставку: через сколько минут прибудет. */
-export async function sellerStartDelivery(orderId: number, minutes: number): Promise<{ ok: boolean; error?: string }> {
+/** Продавец начал сборку заказа (шкала как у покупателя: Новый → Принят → Сборка → Доставка → Готово). */
+export async function sellerStartAssembly(orderId: number, courier?: CourierSnapshot): Promise<{ ok: boolean; error?: string }> {
   if (!(LIVE && supabase)) return { ok: true }
-  return orderAction('seller_start_delivery', { p_order_id: orderId, p_minutes: minutes })
+  const courierJson = courier ? JSON.stringify(courierJsonFields(courier)) : null
+  let r = await orderAction('seller_start_assembly', { p_order_id: orderId, p_courier: courierJson })
+  if (!r.ok && /function|schema|PGRST|Could not find/i.test(r.code || '')) {
+    r = await orderAction('seller_start_assembly', { p_order_id: orderId })
+  }
+  return r
+}
+
+/** Заказ ушёл в доставку: через сколько минут прибудет. Доставщик — снимком. */
+export async function sellerStartDelivery(orderId: number, minutes: number, courier?: CourierSnapshot): Promise<{ ok: boolean; error?: string }> {
+  if (!(LIVE && supabase)) return { ok: true }
+  const courierJson = courier ? JSON.stringify(courierJsonFields(courier)) : null
+  let r = await orderAction('seller_start_delivery', { p_order_id: orderId, p_minutes: minutes, p_courier: courierJson })
+  if (!r.ok && courier && /function|schema|PGRST|Could not find/i.test(r.code || '')) {
+    r = await orderAction('seller_start_delivery', { p_order_id: orderId, p_minutes: minutes })
+  }
+  return r
+}
+
+/** Сменить доставщика на принятом/собираемом/доставляемом заказе. Цена не меняется. */
+export async function sellerSetOrderCourier(orderId: number, courier: CourierSnapshot): Promise<{ ok: boolean; error?: string }> {
+  if (!(LIVE && supabase)) return { ok: true }
+  const res = await rpcResult<{ ok?: boolean; error?: string }>('seller_set_order_courier', {
+    p_order_id: orderId,
+    p_courier: JSON.stringify(courierJsonFields(courier)),
+  })
+  if (res.data?.ok) {
+    bustCache('orders:')
+    return { ok: true }
+  }
+  const code = res.data?.error || ''
+  if (code === 'wrong_status') return { ok: false, error: 'Заказ уже завершён — доставщика сменить нельзя.' }
+  if (code === 'forbidden') return { ok: false, error: FORBIDDEN_HINT }
+  // Запасной путь: пишем прямо в delivery_info заказа.
+  try {
+    await updateOrderStatus(orderId, '', undefined, { courier: courierJsonFields(courier) })
+    return { ok: true }
+  } catch {
+    return { ok: false, error: 'Не удалось сохранить доставщика.' }
+  }
 }
 
 /** Продавец отменил заказ — он удаляется из базы. */
 export async function sellerCancelOrder(orderId: number): Promise<{ ok: boolean; error?: string }> {
   if (!(LIVE && supabase)) return { ok: true }
   return orderAction('seller_cancel_order', { p_order_id: orderId })
+}
+
+// ============================================================
+// Доставщики и соцсети магазина (чат через WhatsApp/Facebook/Instagram)
+// ============================================================
+
+export type MessengerKind = 'whatsapp' | 'facebook' | 'instagram'
+export type CourierMethod = 'foot' | 'bike' | 'car' | 'taxi'
+
+export interface Courier {
+  id: number
+  storeId: number
+  name: string
+  phone: string
+  messenger: MessengerKind
+  messengerId: string
+  method: CourierMethod
+  car: string
+  price: number
+  isDefault: boolean
+  active: boolean
+}
+
+export interface CourierSnapshot {
+  id: number
+  name: string
+  phone: string
+  messenger: MessengerKind
+  messengerId: string
+  method: CourierMethod
+  car: string
+  price: number
+}
+
+export function courierSnapshot(c: Courier): CourierSnapshot {
+  return {
+    id: c.id, name: c.name, phone: c.phone, messenger: c.messenger,
+    messengerId: c.messengerId, method: c.method, car: c.car, price: c.price,
+  }
+}
+
+/** Снимок доставщика для delivery_info заказа — переживает удаление доставщика. */
+function courierJsonFields(c: CourierSnapshot): Record<string, unknown> {
+  return {
+    id: c.id,
+    name: c.name,
+    phone: c.phone,
+    messenger: c.messenger,
+    messenger_id: c.messengerId,
+    method: c.method,
+    car: c.car,
+    price: c.price,
+  }
+}
+
+/** Ссылка на чат: WhatsApp по номеру, Facebook/Instagram по нику или ссылке. */
+export function messengerUrl(kind: MessengerKind | string, id: string, phone = ''): string {
+  const raw = String(id || '').trim()
+  const digits = raw.replace(/\D/g, '')
+  if (kind === 'whatsapp') {
+    const num = digits.length === 9 ? '992' + digits : digits
+    const target = num || String(phone || '').replace(/\D/g, '')
+    return target ? `https://wa.me/${target}` : ''
+  }
+  if (kind === 'facebook') {
+    if (/^https?:\/\//i.test(raw)) return raw
+    const nick = raw.replace(/^@/, '').replace(/^https?:\/\/(www\.)?facebook\.com\//i, '').replace(/\/.*$/, '')
+    return nick ? `https://facebook.com/${nick}` : ''
+  }
+  if (kind === 'instagram') {
+    if (/^https?:\/\//i.test(raw)) return raw
+    const nick = raw.replace(/^@/, '').replace(/^https?:\/\/(www\.)?instagram\.com\//i, '').replace(/\/.*$/, '')
+    return nick ? `https://instagram.com/${nick}` : ''
+  }
+  return ''
+}
+
+export const MESSENGER_LABELS: Record<MessengerKind, string> = {
+  whatsapp: 'WhatsApp',
+  facebook: 'Facebook',
+  instagram: 'Instagram',
+}
+
+export const COURIER_METHOD_LABELS: Record<CourierMethod, string> = {
+  foot: 'Пешком',
+  bike: 'Велосипед',
+  car: 'Машина',
+  taxi: 'Такси',
+}
+
+const DEMO_COURIERS: Courier[] = []
+
+function toCourier(row: Record<string, unknown>): Courier {
+  return {
+    id: Number(row.id || 0),
+    storeId: Number(row.store_id ?? row.storeId ?? 0),
+    name: String(row.name ?? ''),
+    phone: String(row.phone ?? ''),
+    messenger: (String(row.messenger || 'whatsapp') as MessengerKind),
+    messengerId: String(row.messenger_id ?? row.messengerId ?? ''),
+    method: (String(row.method || 'car') as CourierMethod),
+    car: String(row.car ?? ''),
+    price: Number(row.price ?? 0),
+    isDefault: row.is_default === true || row.isDefault === true,
+    active: row.active !== false,
+  }
+}
+
+/** Доставщики магазина (продавец своей сети). */
+export async function loadCouriers(storeId: number): Promise<Courier[]> {
+  if (!(LIVE && supabase) || !storeId) return DEMO_COURIERS.filter((c) => c.storeId === storeId)
+  const r = await rpc<unknown>('get_couriers', { p_store_id: storeId })
+  return mapRows(r, toCourier)
+}
+
+/** Создать или изменить доставщика. */
+export async function saveCourier(input: Omit<Courier, 'id'> & { id?: number }): Promise<{ ok: boolean; error?: string; id?: number }> {
+  if (!(LIVE && supabase)) return { ok: true }
+  const res = await rpcResult<{ ok?: boolean; error?: string; id?: number }>('upsert_courier', {
+    p_id: input.id || 0,
+    p_store_id: input.storeId,
+    p_name: input.name,
+    p_phone: input.phone,
+    p_messenger: input.messenger,
+    p_messenger_id: input.messengerId,
+    p_method: input.method,
+    p_car: input.car,
+    p_price: input.price,
+    p_is_default: input.isDefault,
+    p_active: input.active,
+  })
+  if (res.data?.ok) return { ok: true, id: res.data.id }
+  return { ok: false, error: res.data?.error === 'forbidden' ? FORBIDDEN_HINT : 'Не удалось сохранить доставщика.' }
+}
+
+/** Удалить доставщика (мягко). */
+export async function deleteCourier(id: number): Promise<{ ok: boolean; error?: string }> {
+  if (!(LIVE && supabase)) return { ok: true }
+  const res = await rpcResult<{ ok?: boolean; error?: string }>('delete_courier', { p_id: id })
+  if (res.data?.ok) return { ok: true }
+  return { ok: false, error: 'Не удалось удалить доставщика.' }
+}
+
+/** Соцсети магазина для чата из карточки товара. */
+export async function saveStoreSocials(
+  storeId: number,
+  data: { whatsapp: string; facebook: string; instagram: string },
+): Promise<{ ok: boolean; error?: string }> {
+  if (!(LIVE && supabase)) return { ok: true }
+  const res = await rpcResult<{ ok?: boolean; error?: string }>('seller_save_socials', {
+    p_store_id: storeId,
+    p_whatsapp: data.whatsapp,
+    p_facebook: data.facebook,
+    p_instagram: data.instagram,
+  })
+  if (res.data?.ok) {
+    bustCache('stores', 'chain')
+    return { ok: true }
+  }
+  return { ok: false, error: res.data?.error === 'forbidden' ? FORBIDDEN_HINT : 'Не удалось сохранить соцсети.' }
 }
 
 /** Покупатель: «заказ получен» или «отменить заказ» (пока продавец не принял). */
@@ -821,7 +1026,7 @@ export async function refreshGuestOrders(list: DemoOrder[]): Promise<DemoOrder[]
   return touched ? out : list
 }
 
-async function orderAction(name: string, params: Record<string, unknown>): Promise<{ ok: boolean; error?: string }> {
+async function orderAction(name: string, params: Record<string, unknown>): Promise<{ ok: boolean; error?: string; code?: string }> {
   const res = await rpcResult<{ ok?: boolean; error?: string }>(name, params)
   if (res.data?.ok) {
     bustCache('orders:')
@@ -835,7 +1040,7 @@ async function orderAction(name: string, params: Record<string, unknown>): Promi
     order_cancelled: 'Заказ уже отменён.',
     not_your_order: 'Это заказ другого покупателя.',
   }
-  return { ok: false, error: hints[code] || 'Не получилось. Проверьте интернет и попробуйте ещё раз.' }
+  return { ok: false, error: hints[code] || 'Не получилось. Проверьте интернет и попробуйте ещё раз.', code }
 }
 
 export async function saveStorePaymentDetails(input: {
@@ -1671,13 +1876,34 @@ export async function lookupUsedReceipt(input: {
   hash?: string
   tx?: string
   text?: string
+  /** Отпечаток изображения (dHash): ловит скриншот того же чека. */
+  phash?: string
+  /** Сумма чека: скриншот сравнивается только при той же сумме. */
+  amount?: number
 }): Promise<UsedReceiptInfo> {
   if (!(LIVE && supabase)) return { found: false }
-  const { data, error } = await supabase.rpc('receipt_used_anywhere', {
+  // v2 видит и нормализованный OCR-ключ, и отпечаток изображения (скриншот).
+  // Старая функция оставлена для совместимости — если v2 ещё не видна, идём в неё.
+  let data: unknown = null
+  let error: { message?: string } | null = null
+  const v2 = await supabase.rpc('receipt_used_anywhere_v2', {
     p_tx: input.tx || null,
     p_hash: input.hash || null,
     p_ocr_text: input.text && input.text.length >= 120 ? input.text : null,
+    p_phash: input.phash || null,
+    p_amount: input.amount ?? null,
   })
+  if (v2.error) {
+    const old = await supabase.rpc('receipt_used_anywhere', {
+      p_tx: input.tx || null,
+      p_hash: input.hash || null,
+      p_ocr_text: input.text && input.text.length >= 120 ? input.text : null,
+    })
+    data = old.data
+    error = old.error
+  } else {
+    data = v2.data
+  }
   if (error || !data) return { found: false }
   const row = data as Record<string, unknown>
   if (row.found !== true) return { found: false }
@@ -1741,8 +1967,11 @@ export async function submitPayment(
     //    чтобы покупатель не получал «заказ не найден» на повторный чек,
     //    и сразу видел, что именно было куплено этим чеком.
     const myHash = receiptHash || (imageBase64 ? await receiptImageHash(imageBase64) : '')
-    if (myHash || receiptText) {
-      const used = await lookupUsedReceipt({ hash: myHash, text: receiptText })
+    // Отпечаток изображения: скриншот того же чека даёт другие байты, но тот же
+    // нормализованный отпечаток — сервер его узнает и отклонит.
+    const myPhash = imageBase64 ? await receiptFingerprintFromBase64(imageBase64) : ''
+    if (myHash || receiptText || myPhash) {
+      const used = await lookupUsedReceipt({ hash: myHash, text: receiptText, phash: myPhash, amount })
       if (
         used.found &&
         used.kind === 'order' &&
@@ -1781,6 +2010,7 @@ export async function submitPayment(
         image_base64: imageBase64,
         receipt_url: receiptUrl,
         receipt_hash: receiptHash,
+        receipt_phash: myPhash,
       },
     )
     if (r && r.ok) {
@@ -1832,6 +2062,7 @@ export async function submitPayment(
         source: receiptHash ? 'photo' : receiptUrl ? 'photo_url' : 'text',
         receipt_number: parsed.transaction_id,
         receipt_at: parsed.receipt_paid_at,
+        receipt_phash: myPhash,
       },
       p_recipient_account: parsed.recipient_account ?? '',
       p_receipt_hash: receiptHash,

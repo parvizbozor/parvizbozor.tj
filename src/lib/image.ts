@@ -176,3 +176,101 @@ export function humanBytes(size: number): string {
   if (size < 1024 * 1024) return `${Math.round(size / 1024)} КБ`
   return `${(size / (1024 * 1024)).toFixed(1)} МБ`
 }
+
+// ============================================================
+// Отпечаток чека (dHash 16×16): скриншот того же чека тоже отклоняется.
+// Байтовый SHA-256 скриншот не проходит (другие байты JPEG), поэтому
+// считаем нормализованный отпечаток: картинку уменьшаем до 17×16 серого
+// и сравниваем соседние пиксели. Тот же чек на скриншоте отличается на
+// единицы бит, другой чек — на десятки. Сервер сравнивает по Хэммингу
+// (<= 24 бит из 256) вместе с суммой.
+// ============================================================
+
+/** Сетка сравнения dHash: 17×16 пикселей дают 16×16 = 256 бит. */
+export const PHASH_W = 17
+export const PHASH_H = 16
+
+/** dHash по серым пикселям (строки по H, в каждой W значений 0..255). */
+export function phashFromGray(gray: number[][]): string {
+  const bits: number[] = []
+  for (let y = 0; y < PHASH_H; y += 1) {
+    const row = gray[y] || []
+    for (let x = 0; x < PHASH_W - 1; x += 1) {
+      bits.push((row[x] ?? 0) > (row[x + 1] ?? 0) ? 1 : 0)
+    }
+  }
+  let hex = ''
+  for (let i = 0; i < bits.length; i += 4) {
+    const nibble = (bits[i] << 3) | (bits[i + 1] << 2) | (bits[i + 2] << 1) | bits[i + 3]
+    hex += nibble.toString(16)
+  }
+  return hex
+}
+
+/** Расстояние Хэмминга между двумя dHash (hex): 0 = одинаковые картинки. */
+export function phashDistance(a: string, b: string): number {
+  const ha = String(a || '').toLowerCase()
+  const hb = String(b || '').toLowerCase()
+  if (!ha || !hb || ha.length !== hb.length) return 999
+  let d = 0
+  for (let i = 0; i < ha.length; i += 1) {
+    const va = parseInt(ha[i], 16)
+    const vb = parseInt(hb[i], 16)
+    if (Number.isNaN(va) || Number.isNaN(vb)) return 999
+    let x = va ^ vb
+    while (x) {
+      d += x & 1
+      x >>= 1
+    }
+  }
+  return d
+}
+
+/** Отпечаток фото чека: картинка → серый 17×16 → dHash (64 hex-знака). */
+export async function receiptFingerprint(file: File | Blob): Promise<string> {
+  try {
+    if (!file || !file.size || !canUseDom()) return ''
+    const source = await loadBitmap(file)
+    if (!source) return ''
+    const srcW = 'width' in source ? source.width : 0
+    const srcH = 'height' in source ? source.height : 0
+    if (!srcW || !srcH) return ''
+    const canvas = document.createElement('canvas')
+    canvas.width = PHASH_W
+    canvas.height = PHASH_H
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return ''
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, PHASH_W, PHASH_H)
+    ctx.drawImage(source as CanvasImageSource, 0, 0, PHASH_W, PHASH_H)
+    if ('close' in source && typeof source.close === 'function') source.close()
+    const data = ctx.getImageData(0, 0, PHASH_W, PHASH_H).data
+    const gray: number[][] = []
+    for (let y = 0; y < PHASH_H; y += 1) {
+      const row: number[] = []
+      for (let x = 0; x < PHASH_W; x += 1) {
+        const i = (y * PHASH_W + x) * 4
+        row.push(Math.round(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]))
+      }
+      gray.push(row)
+    }
+    return phashFromGray(gray)
+  } catch {
+    return ''
+  }
+}
+
+/** Отпечаток по base64-картинке (та же, что уходит на сервер). */
+export async function receiptFingerprintFromBase64(base64: string): Promise<string> {
+  try {
+    if (!base64) return ''
+    const raw = base64.replace(/^data:[^,]+,/, '')
+    const bin = atob(raw)
+    const bytes = new Uint8Array(bin.length)
+    for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i)
+    const blob = new Blob([bytes], { type: 'image/jpeg' })
+    return await receiptFingerprint(blob)
+  } catch {
+    return ''
+  }
+}

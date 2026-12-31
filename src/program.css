@@ -915,19 +915,19 @@ body{-webkit-tap-highlight-color:transparent}
 @keyframes shake{20%,60%{transform:translate(-10px)}
 40%,80%{transform:translate(10px)}
 }
-#root .admin-shell{--ink:#eef2ff;--gray:#9aa6c4;--line:#ffffff1a;--card:#141b33;color:#eef2ff;background:radial-gradient(70% 50% at 70% 100%,#8a3b22aa,#0000),radial-gradient(50% 40% at 30% 0,#1d3f6e,#0000),#0a0e1f;font-family:inherit}
-#root .admin-shell .admin-main{color:#eef2ff;background:0 0}
-#root .admin-shell .admin-side{border-right:1px solid var(--line);background:#10162bd9}
+#root .admin-shell{font-family:inherit}:root[data-theme="dark"] #root .admin-shell{--ink:#eef2ff;--gray:#9aa6c4;--line:#ffffff1a;--card:#141b33;color:#eef2ff;background:radial-gradient(70% 50% at 70% 100%,#8a3b22aa,#0000),radial-gradient(50% 40% at 30% 0,#1d3f6e,#0000),#0a0e1f}
+:root[data-theme="dark"] #root .admin-shell .admin-main{color:#eef2ff;background:0 0}
+#root .admin-shell .admin-side{border-right:1px solid var(--line)}:root[data-theme="dark"] #root .admin-shell .admin-side{background:#10162bd9}
 #root .admin-shell .side-nav button{box-shadow:none;border-radius:12px}
-#root .admin-shell :is(.side-nav button.on,.btn-primary,.btn-add,.chip-f.on){color:#fff;background:linear-gradient(90deg,#ff3b42,#ff6a55);box-shadow:0 6px 20px #ff3b4266}
-#root .admin-shell :is(.panel,.stat-card){border:1px solid var(--line);color:#eef2ff;background:#1a2342a6;border-radius:16px;box-shadow:inset 0 1px #ffffff14}
-#root .admin-shell :is(.admin-top h1,.sv,h3){color:#fff}
+:root[data-theme="dark"] #root .admin-shell :is(.side-nav button.on,.btn-primary,.btn-add,.chip-f.on){color:#fff;background:linear-gradient(90deg,#ff3b42,#ff6a55);box-shadow:0 6px 20px #ff3b4266}
+:root[data-theme="dark"] #root .admin-shell :is(.panel,.stat-card){border:1px solid var(--line);color:#eef2ff;background:#1a2342a6;border-radius:16px;box-shadow:inset 0 1px #ffffff14}
+:root[data-theme="dark"] #root .admin-shell :is(.admin-top h1,.sv,h3){color:#fff}
 #root .admin-shell :is(.sub,.panel-sub,.sl,.muted,th){color:var(--gray)}
 #root .admin-shell :is(td,th){border-color:var(--line)}
-#root .admin-shell :is(.top-search,.chip-f:not(.on),.btn-view-shop,.btn-outline){border-color:var(--line);color:#eef2ff;background:#ffffff12}
+:root[data-theme="dark"] #root .admin-shell :is(.top-search,.chip-f:not(.on),.btn-view-shop,.btn-outline){border-color:var(--line);color:#eef2ff;background:#ffffff12}
 #root .admin-shell .theme-toggle{display:none}
-#root .admin-shell .modal{color:#eef2ff;background:#141b33}
-#root .admin-shell .bf{background:linear-gradient(90deg,#ff3b42,#ff8a70)}
+:root[data-theme="dark"] #root .admin-shell .modal{color:#eef2ff;background:#141b33}
+:root[data-theme="dark"] #root .admin-shell .bf{background:linear-gradient(90deg,#ff3b42,#ff8a70)}
 .nv-row{grid-template-columns:2.4fr 1fr;gap:14px;margin-bottom:14px;display:grid}
 .nv-bars{align-items:flex-end;gap:10px;height:180px;display:flex}
 .nv-bars div{text-align:center;color:#9aa6c4;flex-direction:column;flex:1;justify-content:flex-end;height:100%;font-size:11px;display:flex}
@@ -937,30 +937,30 @@ body{-webkit-tap-highlight-color:transparent}
 @media (max-width: 800px){.nv-row{grid-template-columns:1fr}
 }
 #root .admin-shell .theme-btn{display:none}
-#root .admin-shell .store-bar{border:1px solid var(--line);color:#eef2ff;background:#1a2342a6}
-#root .admin-shell .store-bar :not(.store-badge,.pill,option){color:#eef2ff}
-#root .admin-shell .store-bar select{background:#141b33}
-#root .admin-shell .top-search input{color:#fff;background:0 0;border:0}
+:root[data-theme="dark"] #root .admin-shell .store-bar{border:1px solid var(--line);color:#eef2ff;background:#1a2342a6}
+:root[data-theme="dark"] #root .admin-shell .store-bar :not(.store-badge,.pill,option){color:#eef2ff}
+:root[data-theme="dark"] #root .admin-shell .store-bar select{background:#141b33}
+:root[data-theme="dark"] #root .admin-shell .top-search input{color:#fff;background:0 0;border:0}
 .au .login-card{color:#eef6ff!important;background:#14233f8c!important;border:1px solid #ffffff30!important}
 .au.bad .login-card{border-color:#ff5468!important}
 .au .login-card :is(input,select){color:#fff!important;background:#060c20cc!important;border:1px solid #ffffff2b!important}
 .au .login-card input:focus{border-color:#2df0c0!important}
 .au .login-card .pass-eye{color:#fff;background:0 0}
 .au .login-card .note-box{color:#ffd5da!important;background:#3a0f1ecc!important;border-color:#ff5468!important}
-#root .admin-shell :is(input,select,textarea):not([type=checkbox],[type=radio]):disabled{color:#9aa6c4;background:#141b33}
-#root .admin-shell :is(.inline-num button,.stock-cell button,.stock-mini button,.icon-act,.x-btn){border-color:var(--line);color:#fff;background:#ffffff1a}
-#root .admin-shell td :is(a,b){color:#eef2ff}
+:root[data-theme="dark"] #root .admin-shell :is(input,select,textarea):not([type=checkbox],[type=radio]):disabled{color:#9aa6c4;background:#141b33}
+:root[data-theme="dark"] #root .admin-shell :is(.inline-num button,.stock-cell button,.stock-mini button,.icon-act,.x-btn){border-color:var(--line);color:#fff;background:#ffffff1a}
+:root[data-theme="dark"] #root .admin-shell td :is(a,b){color:#eef2ff}
 .au .login-card :is(h2,p,label,b){-webkit-text-fill-color:#eef6ff;color:#eef6ff!important}
 .au-hi button{color:#04162a;cursor:pointer;background:linear-gradient(90deg,#5ff5d0,#48c4ff);border:0;border-radius:11px;margin:18px auto 0;padding:11px 26px;font:600 16px system-ui;display:block}
 html:root #root .au .login-card h2{color:#fff!important;-webkit-text-fill-color:#fff!important;background:0 0!important}
 @property --p{syntax:"<number>";inherits:true;initial-value:0}
-#root .admin-shell{background:radial-gradient(45% 35% at 75% 85%,#ff7a3d88,#0000),radial-gradient(40% 40% at 15% 20%,#2f7fb866,#0000),radial-gradient(35% 30% at 85% 10%,#7a4bd155,#0000),linear-gradient(160deg,#101a30,#1b1422 60%,#2a1712) fixed}
-#root .admin-shell:before{content:"";pointer-events:none;background:radial-gradient(circle,#ffd9a0aa 1px,#0000 2px) 0 0/137px 173px,radial-gradient(circle,#fff6 1px,#0000 2px) 60px 90px/211px 149px;animation:18s ease-in-out infinite alternate dust;position:fixed;inset:-50px}
+:root[data-theme="dark"] #root .admin-shell{background:radial-gradient(45% 35% at 75% 85%,#ff7a3d88,#0000),radial-gradient(40% 40% at 15% 20%,#2f7fb866,#0000),radial-gradient(35% 30% at 85% 10%,#7a4bd155,#0000),linear-gradient(160deg,#101a30,#1b1422 60%,#2a1712) fixed}
+:root[data-theme="dark"] #root .admin-shell:before{content:"";pointer-events:none;background:radial-gradient(circle,#ffd9a0aa 1px,#0000 2px) 0 0/137px 173px,radial-gradient(circle,#fff6 1px,#0000 2px) 60px 90px/211px 149px;animation:18s ease-in-out infinite alternate dust;position:fixed;inset:-50px}
 @keyframes dust{to{transform:translate(30px,-40px)}
 }
-#root .admin-shell :is(.panel,.stat-card,.store-bar){background:linear-gradient(150deg,#ffffff1c,#ffffff08);border:1px solid #ffffff26;border-radius:20px;transition:transform .35s,border-color .35s,box-shadow .35s}
-#root .admin-shell :is(.panel,.stat-card):hover{border-color:#fff5;transform:translateY(-3px);box-shadow:0 16px 40px #0006}
-#root .admin-shell .admin-side{background:linear-gradient(170deg,#ffffff1f,#ffffff0a);border:1px solid #ffffff26;border-radius:22px;transition:width .45s cubic-bezier(.2,.8,.2,1),transform .45s cubic-bezier(.2,.8,.2,1)}
+#root .admin-shell :is(.panel,.stat-card,.store-bar){border-radius:20px;transition:transform .35s,border-color .35s,box-shadow .35s}:root[data-theme="dark"] #root .admin-shell :is(.panel,.stat-card,.store-bar){background:linear-gradient(150deg,#ffffff1c,#ffffff08);border:1px solid #ffffff26}
+#root .admin-shell :is(.panel,.stat-card):hover{transform:translateY(-3px)}:root[data-theme="dark"] #root .admin-shell :is(.panel,.stat-card):hover{border-color:#fff5;box-shadow:0 16px 40px #0006}
+#root .admin-shell .admin-side{border-radius:22px;transition:width .45s cubic-bezier(.2,.8,.2,1),transform .45s cubic-bezier(.2,.8,.2,1)}:root[data-theme="dark"] #root .admin-shell .admin-side{background:linear-gradient(170deg,#ffffff1f,#ffffff0a);border:1px solid #ffffff26}
 #root .admin-shell button{transition:transform .2s,filter .2s,background .35s,box-shadow .35s}
 #root .admin-shell button:hover{filter:brightness(1.18)}
 #root .admin-shell button:active{transform:scale(.95)}
@@ -979,7 +979,7 @@ html:root #root .au .login-card h2{color:#fff!important;-webkit-text-fill-color:
 .nv-ring{background:radial-gradient(#1c1a2d 60%,transparent 61%),conic-gradient(#ff3b42 calc(var(--p)*1%),#ffffff1a 0);animation:1.4s ease-out both ring}
 @keyframes ring{0%{--p:0}
 }
-#root .admin-shell .modal{background:#1c2340cc;border:1px solid #ffffff30;animation:.4s both rise}
+#root .admin-shell .modal{animation:.4s both rise}:root[data-theme="dark"] #root .admin-shell .modal{background:#1c2340cc;border:1px solid #ffffff30}
 .au .login-card{background:linear-gradient(150deg,#ffffff1f,#ffffff08)!important}
 .au button{transition:transform .2s,filter .2s,box-shadow .3s}
 .au button:hover{filter:brightness(1.12);box-shadow:0 8px 24px #48c4ff66}
@@ -1000,8 +1000,8 @@ html:root #root .au .login-card h2{color:#fff!important;-webkit-text-fill-color:
 }
 .au .login-card.gold{box-shadow:0 20px 60px #0007,0 0 50px #ffc85755}
 .au .login-card.gold .au-go{background:linear-gradient(90deg,#ffe08a,#ffab3d)}
-#root .admin-shell.owner .admin-side{background:linear-gradient(170deg,#ffd06b2b,#ffffff0a)}
-#root .admin-shell.owner :is(.side-nav button.on,.btn-primary,.btn-add,.chip-f.on){color:#24160a;background:linear-gradient(90deg,#ffd978,#ff9f38);box-shadow:0 6px 22px #ffab3d66}
+:root[data-theme="dark"] #root .admin-shell.owner .admin-side{background:linear-gradient(170deg,#ffd06b2b,#ffffff0a)}
+:root[data-theme="dark"] #root .admin-shell.owner :is(.side-nav button.on,.btn-primary,.btn-add,.chip-f.on){color:#24160a;background:linear-gradient(90deg,#ffd978,#ff9f38);box-shadow:0 6px 22px #ffab3d66}
 #root .owner .stat-card{position:relative;overflow:hidden}
 #root .owner .stat-card:after{content:"";background:linear-gradient(100deg,#0000,#fff2,#0000);width:40%;animation:5s ease-in-out infinite shine;position:absolute;top:0;bottom:0;left:-60%}
 .owner .nv-bars i{background:linear-gradient(#ffd978,#c96a12)!important}
@@ -1009,11 +1009,11 @@ html:root #root .au .login-card h2{color:#fff!important;-webkit-text-fill-color:
 .owner .nv-bars div{min-width:0}
 .owner .nv-ring{background:radial-gradient(#1c1a2d 60%,transparent 61%),conic-gradient(#ffb23f calc(var(--p)*1%),#ffffff1a 0)}
 #root .admin-shell.owner .admin-side .logo{white-space:nowrap;font-size:17px}
-#root .admin-shell :is(input,select,textarea):not([type=checkbox],[type=radio]){color:#fff!important;background-color:#ffffff14!important}
+:root[data-theme="dark"] #root .admin-shell :is(input,select,textarea):not([type=checkbox],[type=radio]){color:#fff!important;background-color:#ffffff14!important}
 #root .admin-shell select option{color:#111}
-#root .admin-shell td button:not(.btn-primary,.switch,.toggle){border:1px solid var(--line);color:#fff;background:#ffffff1a}
+:root[data-theme="dark"] #root .admin-shell td button:not(.btn-primary,.switch,.toggle){border:1px solid var(--line);color:#fff;background:#ffffff1a}
 #root .admin-shell .top-search input{background-color:#0000!important}
-#root .admin-shell .note-box{border-color:var(--line);color:#ffe3b0;background:#ffffff14}
+:root[data-theme="dark"] #root .admin-shell .note-box{border-color:var(--line);color:#ffe3b0;background:#ffffff14}
  .au-links,.admin-shell .btn-view-shop[title],.admin-top .btn-view-shop{display:none!important}
 
 
@@ -1191,104 +1191,6 @@ html:root #root .au .login-card h2{color:#fff!important;-webkit-text-fill-color:
 .eta-chip.on{background:var(--grad);border-color:transparent;color:#fff}
 .eta-input{width:72px;border:1px solid var(--line);border-radius:10px;padding:5px 8px;font-size:12px;font-weight:800}
 
-/* Колокольчик уведомлений продавца */
-.seller-bell {
-  position: fixed;
-  top: 12px;
-  right: 12px;
-  z-index: 60;
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  border: 1px solid #e2e8f0;
-  background: #fff;
-  color: #0f172a;
-  font-size: 18px;
-  line-height: 1;
-  display: grid;
-  place-items: center;
-  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.14);
-  cursor: pointer;
-  transition: transform .12s, box-shadow .12s;
-}
-.seller-bell:active { transform: scale(.96); }
-.seller-bell.on { box-shadow: 0 0 0 3px rgba(79,70,229,.25), 0 6px 18px rgba(15,23,42,.14); }
-.seller-bell-n {
-  position: absolute;
-  top: -5px;
-  right: -5px;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 5px;
-  border-radius: 10px;
-  background: #ef4444;
-  color: #fff;
-  font-size: 11px;
-  font-weight: 800;
-  display: grid;
-  place-items: center;
-  box-shadow: 0 2px 6px rgba(239,68,68,.45);
-}
-
-/* Панель уведомлений: всегда плотная и контрастная, в любой теме. */
-.seller-bell-panel {
-  position: fixed;
-  top: 64px;
-  right: 12px;
-  z-index: 61;
-  width: min(360px, calc(100vw - 24px));
-  max-height: min(70vh, 560px);
-  display: flex;
-  flex-direction: column;
-  background: #ffffff;
-  color: #0f172a;
-  border: 1px solid #dbe3ee;
-  border-radius: 16px;
-  box-shadow: 0 18px 44px rgba(15, 23, 42, 0.28);
-  padding: 10px 12px 10px;
-  overflow: hidden;
-}
-.seller-bell-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  padding: 2px 2px 8px;
-  border-bottom: 1px solid #eef2f7;
-}
-.seller-bell-head b { color: #0f172a; font-size: 14px; }
-.seller-bell-head button {
-  border: 0;
-  width: 28px;
-  height: 28px;
-  border-radius: 9px;
-  background: #f1f5f9;
-  color: #475569;
-  font-size: 13px;
-  line-height: 1;
-  cursor: pointer;
-}
-.seller-bell-head button:hover { background: #e2e8f0; }
-.seller-bell-list { overflow: auto; padding: 4px 0 2px; }
-.seller-bell-item {
-  border-top: 1px solid #f1f5f9;
-  padding: 9px 8px;
-  line-height: 1.35;
-  border-radius: 10px;
-}
-.seller-bell-item:first-child { border-top: 0; }
-.seller-bell-item.unread { background: #eff6ff; box-shadow: inset 0 0 0 1px #bfdbfe; }
-.seller-bell-title { font-weight: 800; font-size: 12.5px; color: #0f172a; }
-.seller-bell-body { font-size: 12px; color: #475569; margin-top: 2px; }
-.seller-bell-date { font-size: 10.5px; color: #94a3b8; margin-top: 3px; }
-.seller-bell-empty { font-size: 12px; color: #64748b; line-height: 1.45; padding: 8px 4px; }
-.seller-bell-foot {
-  border-top: 1px solid #eef2f7;
-  padding-top: 7px;
-  font-size: 10.5px;
-  color: #94a3b8;
-}
-
 /* Вердикт автопроверки чека за тариф */
 .ac-verdict {
   margin-top: 6px;
@@ -1396,9 +1298,9 @@ html:root #root .au .login-card h2{color:#fff!important;-webkit-text-fill-color:
 .rev-block { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
 .rev-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .rev-head b { font-size: 12.5px; }
-.rev-add { border: 1.5px solid rgba(124,58,237,.4); background: #fff; color: #5b21b6; font-weight: 800; font-size: 11px; padding: 6px 10px; border-radius: 10px; }
+.rev-add { border: 1.5px solid rgba(124,58,237,.4); background: #fff; color: #5b21b6; font-weight: 800; font-size: 10.5px; padding: 4px 8px; border-radius: 9px; white-space: nowrap; }
 .rev-empty { font-size: 11.5px; color: #64748b; margin-top: 6px; }
-.rev-item { margin-top: 8px; padding: 8px 9px; border-radius: 12px; background: rgba(148,163,184,.12); }
+.rev-item { margin-top: 6px; padding: 6px 8px; border-radius: 11px; background: rgba(148,163,184,.12); }
 .rev-top { display: flex; align-items: center; gap: 6px; font-size: 11px; flex-wrap: wrap; }
 .rev-stars { color: #f59e0b; font-weight: 800; letter-spacing: .5px; }
 .rev-date { color: #94a3b8; font-size: 10px; margin-left: auto; }
@@ -1410,6 +1312,20 @@ html:root #root .au .login-card h2{color:#fff!important;-webkit-text-fill-color:
 .rev-stars-pick button.on { color: #f59e0b; }
 .rev-stars-pick span { font-size: 11.5px; color: #64748b; margin-left: 6px; font-weight: 700; }
 .rev-input { width: 100%; border: 1.5px solid var(--line); border-radius: 12px; padding: 9px 10px; font-size: 13px; font-family: inherit; resize: vertical; }
+
+/* Доставщик в карточке заказа: выбор, предупреждение о доплате, контакты */
+.courier-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; padding: 10px 12px; border: 1px dashed var(--line); border-radius: 12px; background: var(--card-soft); }
+.courier-pick .eta-label { font-size: 11.5px; font-weight: 800; color: var(--gray); }
+.courier-select { max-width: 300px; }
+.courier-warn { width: 100%; font-size: 11.5px; font-weight: 700; color: #92400e; background: #fffbeb; border: 1px solid #fde68a; border-radius: 10px; padding: 7px 10px; line-height: 1.4; }
+:root[data-theme="dark"] .courier-warn { background: rgba(251,191,36,.12); border-color: rgba(251,191,36,.35); color: #fbbf24; }
+.courier-contact { width: 100%; font-size: 11.5px; color: var(--gray); }
+.courier-contact a { color: #1d4ed8; font-weight: 700; text-decoration: none; }
+:root[data-theme="dark"] .courier-contact a { color: #93c5fd; }
+
+/* Правила BozorTJ в настройках */
+.rules-list { margin: 4px 0 0 18px; display: grid; gap: 7px; font-size: 12.5px; color: var(--ink); line-height: 1.5; }
+.rules-list li::marker { color: var(--violet); font-weight: 800; }
 
 /* ================= Таблица «Города и стоимость доставки» ================= */
 .admin-shell .zone-tbl td { vertical-align: middle; }
