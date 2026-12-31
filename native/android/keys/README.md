@@ -81,3 +81,15 @@ python3 native/android/keys/make_keystore.py --out /tmp/keys
 - Храните архив только в закрытом месте (Google Drive / менеджер секретов), не в Git и не в чате.
 - Для Google Play этот ключ — **upload key**; сертификат `bozortj-release.cer` пригодится при первом AAB.
 - Ключ в Git не попадёт: `*.jks`, `*.p12`, `*.cer`, `*.txt` в `native/android/keys/` и архивы ключа в `.gitignore`.
+
+## Если сборка упала на шаге «Prepare release keystore from secret»
+
+| Сообщение | Что значит | Что делать |
+|---|---|---|
+| `Тип хранилища: JKS` | в секрете `ANDROID_KEYSTORE_BASE64` лежит **старый ключ v1** (JKS), он не читается | заменить секрет содержимым `ANDROID_KEYSTORE_BASE64.txt` из архива **v2 (PKCS12)** |
+| `пароль хранилища не подходит` | не совпал `ANDROID_KEYSTORE_PASSWORD` (для v2 — `bozortj123`) | проверить секрет `ANDROID_KEYSTORE_PASSWORD` |
+| `нет приватного ключа или пароль хранилища не подходит` | файл ключа повреждён или это не тот файл | перезалить секрет из v2 |
+| `SHA-256 сертификата … не совпал` | ключ другой, не тот, что ждёт переменная | обновить переменную `ANDROID_CERT_SHA256` (v2: `57023a843a9ac856c12df9d8ffe799c77669e2bdd53d9db8fbcedd4cb5d90175`) |
+| `пустой ANDROID_KEYSTORE_PASSWORD` | секрет не задан | добавить секрет `ANDROID_KEYSTORE_PASSWORD` |
+
+Проверочная сборка **на временном ключе убрана**: workflow собирает только боевым ключом из секретов.
