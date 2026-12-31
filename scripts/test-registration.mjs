@@ -1641,15 +1641,20 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   const keystoreScript = readLocal('scripts/android-keystore.sh')
   check('android CI: keystore берётся из секрета', /ANDROID_KEYSTORE_BASE64/.test(androidFlow) && /release\.jks/.test(androidFlow))
   check('android CI: тип хранилища, alias и пароль ключа определяются сами', /STORETYPE=PKCS12/.test(keystoreScript) && /keytool -certreq -alias/.test(keystoreScript) && /BOZOR_ANDROID_STORE_TYPE/.test(keystoreScript) && /feedfeed/.test(keystoreScript))
-  check('android CI: есть проверка сборки на временном ключе', /inputs\.temp_key/.test(androidFlow) && /keytool -genkeypair/.test(androidFlow))
-  check('android CI: временный ключ не попадает в Releases', /publish_release && !inputs\.temp_key/.test(androidFlow))
+  check('android CI: сборка только на боевом ключе из секретов', /Prepare release keystore from secret/.test(androidFlow) &&
+    /secrets\.ANDROID_KEYSTORE_BASE64/.test(androidFlow) && !/inputs\.temp_key/.test(androidFlow) && !/keytool -genkeypair/.test(androidFlow))
   check('android CI: сертификат сверяется по SHA-256', /ANDROID_CERT_SHA256/.test(androidFlow) && /ANDROID_CERT_SHA256/.test(keystoreScript) && /не совпал/.test(keystoreScript))
   check('android CI: сертификат считается из самого keystore', /exportcert/.test(keystoreScript) && /sha256sum/.test(keystoreScript))
   check('android CI: собирает APK и AAB', /assembleRelease/.test(androidFlow) && /bundleRelease/.test(androidFlow))
   check('android CI: проверяет подпись apksigner и jarsigner', /apksigner/.test(androidFlow) && /verify --print-certs/.test(androidFlow) && /jarsigner/.test(androidFlow))
   check('android CI: можно собрать оба формата сразу', /options: \[APK, AAB, BOTH\]/.test(androidFlow))
   check('android CI: версия и versionCode проверяются', /Версия должна быть X\.Y\.Z/.test(androidFlow) && /versionCode должен быть целым/.test(androidFlow))
-  check('android CI: APK может попасть в Releases', /inputs\.publish_release/.test(androidFlow) && /android-v\$v/.test(androidFlow))
+  check('android CI: APK публикуется в Releases без лишних флажков', /inputs\.format != 'AAB'/.test(androidFlow) &&
+    /gh release create "\$tag"/.test(androidFlow) && /android-v\$v/.test(androidFlow) &&
+    !/inputs\.publish_release/.test(androidFlow))
+  check('ключ: старый JKS распознаётся и понятно объясняет, что делать',
+    /JKS \(v1\)/.test(readLocal('scripts/android-keystore.sh')) && /PKCS12 v2/.test(readLocal('scripts/android-keystore.sh')) &&
+      /storetype PKCS12/.test(readLocal('scripts/android-keystore.sh')))
   check('android CI: android-релиз не перебивает «latest» у Windows', /--latest=false/.test(androidFlow))
 
   // 20.6 Android: манифест, ресурсы, gradle.

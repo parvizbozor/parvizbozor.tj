@@ -35,11 +35,14 @@ fi
 [ -s "$KS" ] || fail "keystore не найден: $KS"
 
 # --- Тип хранилища ----------------------------------------------------------
+# JKS начинается с байтов FE ED FE ED, PKCS12 — с DER-последовательности (30 82…).
 magic=$(od -An -tx1 -N4 "$KS" | tr -d ' \n')
 case "$magic" in
-  feedfeed) STORETYPE=JKS ;;
+  feedfeed)
+    fail "ключ в секрете ANDROID_KEYSTORE_BASE64 — старый JKS (v1). Он не читается keytool и Gradle: нужен PKCS12 v2 из архива BozorTJ_Android_Release_Key_v2_PKCS12.zip (файл bozortj-release.p12). Замените секрет ANDROID_KEYSTORE_BASE64 содержимым ANDROID_KEYSTORE_BASE64.txt из этого архива."
+    ;;
   30*)      STORETYPE=PKCS12 ;;
-  *)        fail "неизвестный формат файла ключа (первые байты: $magic)" ;;
+  *)        fail "неизвестный формат файла ключа (первые байты: $magic) — замените секрет ANDROID_KEYSTORE_BASE64" ;;
 esac
 echo "Тип хранилища: $STORETYPE"
 
@@ -49,9 +52,18 @@ KEYPASS=$(printf '%s' "${ANDROID_KEY_PASSWORD:-}" | tr -d '\r\n')
 [ -n "$STOREPASS" ] || fail "пустой ANDROID_KEYSTORE_PASSWORD"
 
 # --- Alias -----------------------------------------------------------------
-ALIASES=$(keytool -list -keystore "$KS" -storepass "$STOREPASS" 2>/dev/null \
-  | awk -F, '/PrivateKeyEntry/ {gsub(/^ +| +$/,"",$1); print $1}') \
-  || fail "не удалось прочитать записи: пароль хранилища не подходит (или файл ключа повреждён)"
+# Список записей: пробуем авто-определение и оба типа хранилища — так ошибка
+# «пароль не подходит» не возникает из-за неверно определённого типа.
+ALIASES=""
+for st in "" "-storetype $STORETYPE" "-storetype PKCS12" "-storetype JKS"; do
+  # shellcheck disable=SC2086
+  ALIASES=$(keytool -list -keystore "$KS" -storepass "$STOREPASS" $st 2>/dev/null \
+    | awk -F, '/PrivateKeyEntry/ {gsub(/^ +| +$/,"",$1); print $1}' || true)
+  [ -n "$ALIASES" ] && break
+done
+if [ -z "$ALIASES" ]; then
+  fail "не удалось прочитать записи: пароль хранилища не подходит (или файл ключа повреждён). Проверьте секреты: ANDROID_KEYSTORE_PASSWORD (пароль хранилища), ANDROID_KEYSTORE_BASE64 (сам ключ), ANDROID_KEY_ALIAS."
+fi
 [ -n "$ALIASES" ] || fail "KEYSTORE: нет приватного ключа или пароль хранилища не подходит"
 echo "Alias с ключом: $(printf '%s' "$ALIASES" | paste -sd, -)"
 

@@ -7,8 +7,8 @@ name: BozorTJ — Android APK/AAB
 #   APK — установка «с телефона» (продавцу, для проверки, для раздачи ссылкой)
 #   AAB — загрузка в Google Play Console
 #
-# Внизу страницы запуска — файл-артефакт (хранится 14 дней). Если включить
-# «publish_release», APK дополнительно попадёт в GitHub Releases (тег android-vX.Y.Z).
+# Внизу страницы запуска — файл-артефакт (хранится 14 дней), а APK дополнительно
+# публикуется в GitHub Releases (тег android-vX.Y.Z).
 
 on:
   workflow_dispatch:
@@ -29,14 +29,6 @@ on:
         type: string
         default: '1'
         required: true
-      publish_release:
-        description: 'Положить APK в GitHub Releases (тег android-vX.Y.Z)'
-        type: boolean
-        default: false
-      temp_key:
-        description: 'ПРОВЕРКА: собрать на временном ключе (без секретов, APK только для теста)'
-        type: boolean
-        default: false
 
 permissions:
   contents: write
@@ -101,7 +93,6 @@ jobs:
       # Достаём ключ из секрета, сверяем сертификат и определяем рабочие
       # параметры подписи (тип хранилища, alias, пароль ключа).
       - name: Prepare release keystore from secret
-        if: ${{ !inputs.temp_key }}
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -112,25 +103,6 @@ jobs:
           bash scripts/android-keystore.sh "$RUNNER_TEMP/keys/release.jks" 2>&1 | tee /tmp/keystore.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then echo "Подготовка ключа не удалась (код $rc)"; exit "$rc"; fi
-
-      # Проверка всей цепочки без секретов: временный ключ создаётся и живёт
-      # только на этом запуске. APK из такой сборки нельзя публиковать.
-      - name: Временный ключ (только для проверки сборки)
-        if: ${{ inputs.temp_key }}
-        env:
-          # Временному ключу нечего сверять с боевым сертификатом.
-          ANDROID_CERT_SHA256: ''
-        run: |
-          set -euo pipefail
-          KS="$RUNNER_TEMP/keys/release-temp.p12"
-          mkdir -p "$RUNNER_TEMP/keys"
-          keytool -genkeypair -keystore "$KS" -storetype PKCS12 -alias bozortj \
-            -keyalg RSA -keysize 4096 -validity 10000 \
-            -storepass bozortj123 -keypass bozortj123 \
-            -dname "CN=BozorTJ TEMP, O=BozorTJ, C=TJ" >/dev/null 2>&1
-          ANDROID_KEYSTORE_PASSWORD=bozortj123 ANDROID_KEY_PASSWORD=bozortj123 \
-            ANDROID_KEY_ALIAS=bozortj bash scripts/android-keystore.sh "$KS"
-          echo "::warning title=Временный ключ::Сборка проверочная: APK подписан временным ключом, публиковать нельзя"
 
       # Сайт кладём внутрь APK (assets/www): приложение открывается мгновенно
       # даже без сети, а данные подтягивает из Supabase, когда связь есть.
@@ -211,7 +183,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Публикация APK в GitHub Releases
-        if: ${{ inputs.publish_release && !inputs.temp_key }}
+        if: ${{ inputs.format != 'AAB' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -222,7 +194,9 @@ jobs:
             echo "Нет APK для публикации — выберите формат APK или BOTH"; exit 1
           fi
           if gh release view "$tag" >/dev/null 2>&1; then
-            echo "Релиз $tag уже существует — поднимите версию"; exit 1
+            echo "Релиз $tag уже есть — обновляем файл APK"
+            gh release upload "$tag" "dist/BozorTJ-$v.apk" --clobber
+            exit 0
           fi
           cat > notes.md <<EOF
           ## BozorTJ для Android — версия $v
@@ -242,7 +216,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: BozorTJ-${{ inputs.release_version }}-${{ inputs.format }}${{ inputs.temp_key && '-TEMP' || '' }}-signed
+          name: BozorTJ-${{ inputs.release_version }}-${{ inputs.format }}-signed
           path: dist/*
           if-no-files-found: error
           retention-days: 14
