@@ -48,6 +48,15 @@ export default function SellerApp() {
   const [autoTried, setAutoTried] = useState(false)
   /** Сохранённый вход уже проверили? Пока нет — не показываем форму логина. */
   const [authChecked, setAuthChecked] = useState(!LIVE)
+
+  // Колокольчик: «новыми» считаем только то, что пришло ПОСЛЕ последнего открытия.
+  // Счётчик храним в браузере — иначе старые уведомления снова висят красным
+  // после каждого входа, хотя человек их уже видел.
+  const bellKey = `bell-seen-${profile?.login || 'seller'}`
+  const [seenId, setSeenId] = useState(0)
+  useEffect(() => {
+    try { setSeenId(Number(localStorage.getItem(bellKey) || 0)) } catch { setSeenId(0) }
+  }, [bellKey])
   /** Вход восстановлен (или его нет) — только теперь можно спрашивать сервер про магазин. */
   const [sessionReady, setSessionReady] = useState(!LIVE)
 
@@ -437,7 +446,24 @@ export default function SellerApp() {
     )
   }
 
-  const unread = notes.filter((n) => !n.read).length
+
+  const unread = notes.filter((n) => n.id > seenId).length
+
+  const openBell = () => {
+    const next = !bellOpen
+    setBellOpen(next)
+    if (!next) return
+    const max = notes.reduce((m, n) => Math.max(m, n.id), 0)
+    if (max > seenId) {
+      setSeenId(max)
+      try { localStorage.setItem(bellKey, String(max)) } catch { /* приватный режим */ }
+    }
+    // На сервере тоже отмечаем прочитанными — чтобы счётчик не возвращался
+    // после входа с другого устройства и не дёргал звуком.
+    store.markNotificationsRead().then((n) => {
+      if (n > 0) setNotes((list) => list.map((x) => ({ ...x, read: true })))
+    }).catch(() => {})
+  }
 
   return (
     <>
@@ -445,33 +471,35 @@ export default function SellerApp() {
       {loggedIn && (
         <button
           type="button"
-          className="seller-bell"
-          onClick={() => {
-            setBellOpen((v) => !v)
-            if (unread) store.markNotificationsRead().then(() => { setNotes((list) => list.map((n) => ({ ...n, read: true }))) }).catch(() => {})
-          }}
+          className={`seller-bell ${bellOpen ? 'on' : ''}`}
+          onClick={openBell}
+          aria-label="Уведомления"
+          aria-expanded={bellOpen}
           title="Уведомления"
         >
           🔔{unread > 0 && <span className="seller-bell-n">{unread}</span>}
         </button>
       )}
       {loggedIn && bellOpen && (
-        <div className="seller-bell-panel">
+        <div className="seller-bell-panel" role="dialog" aria-label="Уведомления">
           <div className="seller-bell-head">
             <b>🔔 Уведомления</b>
-            <button type="button" onClick={() => setBellOpen(false)}>✕</button>
+            <button type="button" onClick={() => setBellOpen(false)} aria-label="Закрыть">✕</button>
           </div>
-          {notes.length === 0 ? (
-            <div className="seller-bell-empty">Пока пусто — здесь появится «Покупатель прислал чек» и новый заказ.</div>
-          ) : (
-            notes.map((n) => (
-              <div key={n.id} className={`seller-bell-item ${n.read ? '' : 'unread'}`}>
-                <div style={{ fontWeight: 700 }}>{n.title}</div>
-                <div style={{ fontSize: 12, color: '#64748b' }}>{n.body}</div>
-                <div style={{ fontSize: 11, color: '#94a3b8' }}>{n.createdAt}</div>
-              </div>
-            ))
-          )}
+          <div className="seller-bell-list">
+            {notes.length === 0 ? (
+              <div className="seller-bell-empty">Пока пусто — здесь появится «Покупатель прислал чек» и новый заказ.</div>
+            ) : (
+              notes.map((n) => (
+                <div key={n.id} className={`seller-bell-item ${n.id > seenId ? 'unread' : ''}`}>
+                  <div className="seller-bell-title">{n.title}</div>
+                  <div className="seller-bell-body">{n.body}</div>
+                  <div className="seller-bell-date">{n.createdAt}</div>
+                </div>
+              ))
+            )}
+          </div>
+          <div className="seller-bell-foot">Новые уведомления подсвечены — остальные вы уже видели.</div>
         </div>
       )}
       {loggedIn ? (

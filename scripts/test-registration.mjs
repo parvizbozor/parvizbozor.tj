@@ -2743,6 +2743,32 @@ console.log('\n19. Дизайн продавца и админки, одно п�
       /\.shop-app \.rev-item/.test(css51) && /\.shop-app \.rev-reply/.test(css51))
 }
 
+// 52. Гостевой статус заказа и колокольчик продавца.
+{
+  const mig52 = readRel('supabase/migrations/056_fix_guest_order_volatility.sql')
+  const store52 = readRel('src/store.ts')
+  const shop52 = readRel('src/shop.tsx')
+  const seller52 = readRel('src/seller-main.tsx')
+  const css52 = readRel('src/program.css')
+
+  check('гостевой статус: функции с rate_limit_check больше не STABLE (read-only транзакция PostgREST → 25006)',
+    /alter function public\.get_guest_order\(integer, text\) volatile/.test(mig52) &&
+      /alter function public\.receipt_used_anywhere\(text, text, text\) volatile/.test(mig52))
+  check('гостевой статус: ошибка обновления объясняет причину, а не «что-то пошло не так»',
+    /too_many_attempts/.test(shop52) && /not_found/.test(shop52) && /Не удалось обновить статус: /.test(shop52) &&
+      /не сохранился код оплаты/.test(shop52))
+  check('гостевой статус: без кода оплаты кнопка не дёргает сервер впустую',
+    /if \(!o\.paymentCode\)/.test(shop52))
+  check('колокольчик: «новыми» считаются только уведомления новее последнего открытия',
+    /bell-seen-/.test(seller52) && /notes\.filter\(\(n\) => n\.id > seenId\)/.test(seller52) &&
+      /localStorage\.setItem\(bellKey/.test(seller52))
+  check('колокольчик: панель плотная и контрастная в любой теме',
+    /\.seller-bell-panel \{[^}]*background: #ffffff/.test(css52) && /\.seller-bell-panel \{[^}]*color: #0f172a/.test(css52) &&
+      /\.seller-bell-title \{[^}]*color: #0f172a/.test(css52) && /\.seller-bell-item\.unread/.test(css52))
+  check('колокольчик: старые уведомления не подсвечиваются как новые',
+    /seller-bell-item \$\{n\.id > seenId \? 'unread' : ''\}/.test(seller52))
+}
+
 // ============ Итог ============
 
 console.log(`\n${failed === 0 ? '✅' : '❌'} Проверок пройдено: ${passed}, провалено: ${failed}`)

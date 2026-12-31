@@ -1197,72 +1197,96 @@ html:root #root .au .login-card h2{color:#fff!important;-webkit-text-fill-color:
   top: 12px;
   right: 12px;
   z-index: 60;
-  width: 42px;
-  height: 42px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
   border: 1px solid #e2e8f0;
   background: #fff;
+  color: #0f172a;
   font-size: 18px;
   line-height: 1;
-  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.12);
+  display: grid;
+  place-items: center;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.14);
   cursor: pointer;
+  transition: transform .12s, box-shadow .12s;
 }
+.seller-bell:active { transform: scale(.96); }
+.seller-bell.on { box-shadow: 0 0 0 3px rgba(79,70,229,.25), 0 6px 18px rgba(15,23,42,.14); }
 .seller-bell-n {
   position: absolute;
-  top: -4px;
-  right: -4px;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 4px;
-  border-radius: 9px;
+  top: -5px;
+  right: -5px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 10px;
   background: #ef4444;
   color: #fff;
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 800;
   display: grid;
   place-items: center;
+  box-shadow: 0 2px 6px rgba(239,68,68,.45);
 }
+
+/* Панель уведомлений: всегда плотная и контрастная, в любой теме. */
 .seller-bell-panel {
   position: fixed;
-  top: 62px;
+  top: 64px;
   right: 12px;
   z-index: 61;
-  width: min(340px, calc(100vw - 24px));
-  max-height: 60vh;
-  overflow: auto;
-  background: #fff;
-  border: 1px solid #e2e8f0;
-  border-radius: 14px;
-  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.18);
-  padding: 10px 12px 12px;
+  width: min(360px, calc(100vw - 24px));
+  max-height: min(70vh, 560px);
+  display: flex;
+  flex-direction: column;
+  background: #ffffff;
+  color: #0f172a;
+  border: 1px solid #dbe3ee;
+  border-radius: 16px;
+  box-shadow: 0 18px 44px rgba(15, 23, 42, 0.28);
+  padding: 10px 12px 10px;
+  overflow: hidden;
 }
 .seller-bell-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 6px;
+  gap: 8px;
+  padding: 2px 2px 8px;
+  border-bottom: 1px solid #eef2f7;
 }
+.seller-bell-head b { color: #0f172a; font-size: 14px; }
 .seller-bell-head button {
   border: 0;
-  background: transparent;
-  font-size: 16px;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 13px;
+  line-height: 1;
   cursor: pointer;
 }
+.seller-bell-head button:hover { background: #e2e8f0; }
+.seller-bell-list { overflow: auto; padding: 4px 0 2px; }
 .seller-bell-item {
   border-top: 1px solid #f1f5f9;
-  padding: 8px 0;
+  padding: 9px 8px;
   line-height: 1.35;
+  border-radius: 10px;
 }
-.seller-bell-item.unread {
-  background: #f0f9ff;
-  margin: 0 -6px;
-  padding: 8px 6px;
-  border-radius: 8px;
-}
-.seller-bell-empty {
-  font-size: 12px;
+.seller-bell-item:first-child { border-top: 0; }
+.seller-bell-item.unread { background: #eff6ff; box-shadow: inset 0 0 0 1px #bfdbfe; }
+.seller-bell-title { font-weight: 800; font-size: 12.5px; color: #0f172a; }
+.seller-bell-body { font-size: 12px; color: #475569; margin-top: 2px; }
+.seller-bell-date { font-size: 10.5px; color: #94a3b8; margin-top: 3px; }
+.seller-bell-empty { font-size: 12px; color: #64748b; line-height: 1.45; padding: 8px 4px; }
+.seller-bell-foot {
+  border-top: 1px solid #eef2f7;
+  padding-top: 7px;
+  font-size: 10.5px;
   color: #94a3b8;
-  line-height: 1.4;
 }
 
 /* Вердикт автопроверки чека за тариф */
