@@ -199,6 +199,9 @@ export function toStore(row: Row, plans: Map<string, number> = new Map()): Store
     showBranches: bool(row.show_branches),
     acceptBranchOrders: bool(row.accept_branch_orders),
     workHours: text(row.work_hours),
+    whatsapp: text(row.whatsapp_phone ?? row.whatsapp) || text(row.phone),
+    facebook: text(row.facebook_url ?? row.facebook),
+    instagram: text(row.instagram_url ?? row.instagram),
   }
 }
 

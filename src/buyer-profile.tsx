@@ -10,6 +10,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { LanguageSwitch, useLang } from './components/lang'
 import { APP_CONTACT, APP_OWNER, APP_VERSION, PRIVACY_URL, TERMS_URL } from './lib/legal'
+import { BUYER_RULES } from './lib/rules'
 import * as store from './store'
 import { formatAddress, type AddressValue } from './lib/locations'
 
@@ -268,6 +269,15 @@ export default function BuyerProfile(props: Props) {
       </div>
 
       <div style={{ padding: '4px 14px 28px' }}>
+        <div className="profile-block">
+          <div className="profile-block-title">Правила BozorTJ для покупателя</div>
+          <ol className="rules-list">
+            {BUYER_RULES.map((r, i) => (
+              <li key={i}>{r}</li>
+            ))}
+          </ol>
+        </div>
+
         <div className="profile-block">
         <div className="profile-block-title">О программе / Дар бораи барнома</div>
         <a className="profile-row" href={PRIVACY_URL} target="_blank" rel="noreferrer">

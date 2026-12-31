@@ -1171,7 +1171,7 @@ export default function Shop(props: ShopProps) {
                 <div className="rev-block">
                   <div className="rev-head">
                     <b>Отзывы покупателей</b>
-                    <button className="rev-add" onClick={() => { setReviewFor({ productId: selected.id, name: selected.name }); setReviewPick(0); setReviewStars(0); setReviewText('') }}>✍️ Оставить отзыв</button>
+                    <button className="rev-add" onClick={() => { setReviewFor({ productId: selected.id, name: selected.name }); setReviewPick(0); setReviewStars(0); setReviewText('') }}>✍️ Отзыв</button>
                   </div>
                   {reviews.length === 0 ? (
                     <div className="rev-empty">Отзывов пока нет — станьте первым, кто поделится впечатлением.</div>
@@ -1216,6 +1216,24 @@ export default function Shop(props: ShopProps) {
                     >
                       Все товары магазина →
                     </button>
+                    {/* Чат с магазином: WhatsApp / Facebook / Instagram из настроек продавца. */}
+                    {(() => {
+                      const st = storeOf(selected)!
+                      const links = [
+                        { label: 'WhatsApp', url: store.messengerUrl('whatsapp', st.whatsapp || '', st.phone) },
+                        { label: 'Facebook', url: store.messengerUrl('facebook', st.facebook || '') },
+                        { label: 'Instagram', url: store.messengerUrl('instagram', st.instagram || '') },
+                      ].filter((l) => l.url)
+                      if (links.length === 0) return null
+                      return (
+                        <div className="oc-chat" style={{ marginTop: 9 }}>
+                          <span className="oc-chat-label">💬 Чат:</span>
+                          {links.map((l) => (
+                            <a key={l.label} href={l.url} target="_blank" rel="noreferrer">{l.label}</a>
+                          ))}
+                        </div>
+                      )
+                    })()}
                   </div>
                 )}
 
@@ -1743,6 +1761,15 @@ export default function Shop(props: ShopProps) {
                   etaLeft = Math.ceil(left / 60000)
                   idx = left > total * 0.7 ? 2 : 3
                 }
+                // Чат: магазин — по соцсебям из настроек, доставщик — из снимка заказа.
+                const orderStore = props.stores.find((s) => s.id === o.store_id)
+                const courierSnap = (o.deliveryInfo?.courier || null) as { name?: string; phone?: string; messenger?: string; messenger_id?: string } | null
+                const chatStore: { label: string; url: string }[] = orderStore ? ([
+                  { label: 'WhatsApp', url: store.messengerUrl('whatsapp', orderStore.whatsapp || '', orderStore.phone) },
+                  { label: 'Facebook', url: store.messengerUrl('facebook', orderStore.facebook || '') },
+                  { label: 'Instagram', url: store.messengerUrl('instagram', orderStore.instagram || '') },
+                ].filter((l) => l.url)) : []
+                const courierUrl = courierSnap ? store.messengerUrl(courierSnap.messenger || '', courierSnap.messenger_id || '', courierSnap.phone || '') : ''
                 return (
                   <div className="order-card" key={o.id}>
                     <div className="oc-top">
@@ -1788,6 +1815,23 @@ export default function Shop(props: ShopProps) {
                         🚚 {etaLeft > 0 ? `Прибудет примерно через ${etaLeft} мин` : 'Курьер уже должен быть на месте'} · <b>{whenText(o.etaAt)}</b>
                       </div>
                     ) : null}
+                    {o.status !== 'cancelled' && (chatStore.length > 0 || courierSnap) && (
+                      <div className="oc-chat">
+                        <span className="oc-chat-label">💬 Чат:</span>
+                        {chatStore.map((l) => (
+                          <a key={l.label} href={l.url} target="_blank" rel="noreferrer">{l.label}</a>
+                        ))}
+                        {courierSnap && (
+                          <>
+                            <span className="oc-chat-courier">Доставщик: <b>{courierSnap.name || '—'}</b></span>
+                            {courierSnap.phone && <a href={`tel:${courierSnap.phone}`}>📞 {courierSnap.phone}</a>}
+                            {courierUrl && (
+                              <a href={courierUrl} target="_blank" rel="noreferrer">Написать в {store.MESSENGER_LABELS[(courierSnap.messenger || 'whatsapp') as store.MessengerKind] || 'мессенджер'}</a>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    )}
                     {o.paymentMethod === 'online_pending' && o.status !== 'cancelled' && o.paymentStatus === 'unpaid' && (
                       <button className="oc-pay" onClick={() => { setLastOrderNumber(o.number); setScreen('pay') }}>
                         <Icon e="💳" /> Отправить чек об оплате
@@ -1829,8 +1873,8 @@ export default function Shop(props: ShopProps) {
                           </button>
                         )}
                         {o.status === 'delivered' && o.items.length > 0 && (
-                          <button className="oc-received" onClick={() => { setReviewFor({ order: o }); setReviewPick(0); setReviewStars(0); setReviewText('') }}>
-                            ✍️ Оставить отзыв
+                          <button className="oc-received oc-rev" onClick={() => { setReviewFor({ order: o }); setReviewPick(0); setReviewStars(0); setReviewText('') }}>
+                            ✍️ Отзыв
                           </button>
                         )}
                         {o.status === 'delivering' && (

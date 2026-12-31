@@ -90,9 +90,9 @@ export interface Zone {
 export const STATUS_LABELS: Record<StatusKey, string> = {
   new: 'Новый',
   accepted: 'Принят',
-  assembling: 'Собирается',
-  delivering: 'В доставке',
-  delivered: 'Доставлен',
+  assembling: 'Сборка',
+  delivering: 'Доставка',
+  delivered: 'Готово',
   cancelled: 'Отменён',
 }
 
@@ -575,6 +575,10 @@ export interface Store {
   acceptBranchOrders?: boolean
   /** Время работы магазина (настройки продавца). */
   workHours?: string
+  /** Соцсети для чата из карточки товара: WhatsApp (номер), Facebook, Instagram. */
+  whatsapp?: string
+  facebook?: string
+  instagram?: string
 }
 
 export const SEED_STORES: Store[] = [

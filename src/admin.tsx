@@ -10,6 +10,7 @@ import { STATUS_FLOW, STATUS_LABELS, effPrice, fmt } from './data'
 import LocationSheet from './components/location-sheet'
 import { PhotoLibraryModal } from './components/photo-library'
 import { formatAddress, type AddressValue } from './lib/locations'
+import { SELLER_RULES } from './lib/rules'
 import type { BranchInput, StockMove } from './store'
 import * as store from './store'
 import { checkReceipt, providerLabel, receiptAutoCheck } from './lib/receipt'
@@ -26,7 +27,7 @@ export const ACCESS_LABELS: Record<Store['access'], string> = {
   blocked: 'Заблокирован',
 }
 
-type AdminPage = 'dash' | 'products' | 'stock' | 'branches' | 'orders' | 'promos' | 'delivery' | 'payments' | 'plan' | 'settings' | 'reviews'
+type AdminPage = 'dash' | 'products' | 'stock' | 'branches' | 'orders' | 'promos' | 'delivery' | 'couriers' | 'payments' | 'plan' | 'settings' | 'reviews'
 
 interface AdminProps {
   shopName: string
@@ -48,10 +49,12 @@ interface AdminProps {
   onToggleProduct: (id: number) => void
   onStockDelta: (id: number, delta: number) => void
   onUpdateOrder: (id: number, patch: Partial<DemoOrder>) => void
-  /** Продавец принял заказ. */
-  onAcceptOrder: (id: number) => Promise<{ ok: boolean; error?: string }>
+  /** Продавец принял заказ (с доставщиком по умолчанию, если выбран). */
+  onAcceptOrder: (id: number, courier?: store.CourierSnapshot) => Promise<{ ok: boolean; error?: string }>
+  /** Продавец начал сборку заказа. */
+  onStartAssembly: (id: number, courier?: store.CourierSnapshot) => Promise<{ ok: boolean; error?: string }>
   /** Заказ в доставке: через сколько минут прибудет. */
-  onStartDelivery: (id: number, minutes: number) => Promise<{ ok: boolean; error?: string }>
+  onStartDelivery: (id: number, minutes: number, courier?: store.CourierSnapshot) => Promise<{ ok: boolean; error?: string }>
   /** Отменить заказ навсегда (удаляется из базы). */
   onDeleteOrder: (id: number) => Promise<{ ok: boolean; error?: string }>
   onAddPromo: (p: Omit<Promo, 'id' | 'used'>) => void
@@ -67,6 +70,8 @@ interface AdminProps {
   onSavePaymentMethods: (storeId: number, cash: boolean, online: boolean) => Promise<{ ok: boolean; error?: string }>
   /** Доставка по умолчанию для магазина (её получают новые товары). */
   onSaveDeliveryPrice: (storeId: number, price: number) => Promise<{ ok: boolean; error?: string }>
+  /** Соцсети магазина для чата из карточки товара. */
+  onSaveSocials: (storeId: number, data: { whatsapp: string; facebook: string; instagram: string }) => Promise<{ ok: boolean; error?: string }>
   // ---- филиалы и склад (этап 3) ----
   headId: number
   stock: Record<number, Record<number, number>>
@@ -87,6 +92,7 @@ const PAGE_TITLES: Record<AdminPage, { title: string; sub: string }> = {
   stock: { title: 'Склад', sub: 'Остатки каждого товара по филиалам: видно, что есть и чего не хватает' },
   branches: { title: 'Филиалы', sub: 'Свой логин и пароль у каждого филиала — и общая сеть магазинов' },
   delivery: { title: 'Доставка', sub: 'Города Таджикистана, стоимость и бесплатная доставка от суммы' },
+  couriers: { title: 'Доставщики', sub: 'Кто везёт заказы: имя, телефон, мессенджер, способ, машина и цены' },
   plan: { title: 'Мой тариф', sub: 'Текущий тариф, сколько дней осталось и как продлить' },
   payments: { title: 'Оплата и реквизиты', sub: 'Как покупатель платит за заказ: способы оплаты и ваша карта' },
   settings: { title: 'Настройки магазина', sub: 'Название, телефон и контакты — видно в магазине' },
@@ -104,7 +110,7 @@ const chainOf = (p: { stores: Store[]; headId: number }) => {
 const catName = (slug: string, list: Category[]) => list.find((c) => c.slug === slug)?.name || slug
 const payMethodLabel = (m: DemoOrder['paymentMethod']) => (m === 'cash' ? 'При получении' : 'Онлайн (чек)')
 const payStatusLabel = (s: DemoOrder['paymentStatus']) =>
-  s === 'paid' ? '✓ Оплачен' : s === 'underpaid' ? '⚠ Недоплата' : s === 'pending' ? '⏳ Ожидание' : s === 'refunded' ? '↩ Возвращён' : 'Не оплачен'
+  s === 'paid' ? '✓ Оплачен' : s === 'underpaid' ? '⚠ Недоплата' : s === 'pending' ? '⏳ Ждём оплату' : s === 'refunded' ? '↩ Возвращён' : 'Не оплачен'
 
 export default function Admin(props: AdminProps) {
   const [page, setPage] = useState<AdminPage>('dash')
@@ -140,7 +146,9 @@ export default function Admin(props: AdminProps) {
   const sellerOrders = useMemo<DemoOrder[]>(() => [...orders].sort((a, b) => b.number - a.number), [orders])
 
   const newCount = sellerOrders.filter((o) => o.status === 'new').length
-  const revenue = sellerOrders.filter((o) => o.status !== 'cancelled').reduce((s, o) => s + o.total, 0)
+  // Продажи считаются только по завершённым заказам (покупатель подтвердил получение).
+  const revenue = sellerOrders.filter((o) => o.status === 'delivered').reduce((s, o) => s + o.total, 0)
+  const doneCount = sellerOrders.filter((o) => o.status === 'delivered').length
   const lowStock = storeProducts.filter((p) => p.active && p.stock <= 5)
   const topProducts = [...storeProducts].sort((a, b) => b.sales - a.sales).slice(0, 5)
   const maxSales = topProducts[0]?.sales || 1
@@ -154,6 +162,7 @@ export default function Admin(props: AdminProps) {
     { key: 'orders', icon: '🛒', label: 'Заказы', badge: newCount },
     { key: 'promos', icon: '🎁', label: 'Акции и промокоды' },
     { key: 'delivery', icon: '🚚', label: 'Доставка' },
+    { key: 'couriers', icon: '🛵', label: 'Доставщики' },
     { key: 'payments', icon: '💳', label: 'Оплата' },
     { key: 'plan', icon: '💳', label: 'Мой тариф' },
     { key: 'reviews', icon: '⭐', label: 'Отзывы' },
@@ -239,8 +248,8 @@ export default function Admin(props: AdminProps) {
               <div className="stat-card">
                 <div className="ic" style={{ background: '#dcfce7' }}>💰</div>
                 <div className="sv">{fmt(revenue)} с.</div>
-                <div className="sl">Выручка по заказам</div>
-                <div className="sd">▲ {sellerOrders.filter((o) => o.status !== 'cancelled').length} завершённых заказов</div>
+                <div className="sl">Выручка по завершённым</div>
+                <div className="sd">▲ {doneCount} завершённых заказов</div>
               </div>
               <div className="stat-card">
                 <div className="ic" style={{ background: '#dbeafe' }}>🛒</div>
@@ -392,6 +401,14 @@ export default function Admin(props: AdminProps) {
           />
         )}
 
+        {page === 'couriers' && selectedStore && (
+          <CouriersPage
+            key={`cour-${selectedStore.id}`}
+            storeId={selectedStore.id}
+            notify={props.notify}
+          />
+        )}
+
         {page === 'payments' && selectedStore && (
           <PaymentsPage
             key={`pay-${selectedStore.id}`}
@@ -412,6 +429,7 @@ export default function Admin(props: AdminProps) {
             store={selectedStore}
             notify={props.notify}
             onSave={(name, phone, address, hours) => props.onSaveSettings(name, phone, address, hours)}
+            onSaveSocials={props.onSaveSocials}
           />
         )}
       </main>
@@ -442,6 +460,7 @@ export default function Admin(props: AdminProps) {
           onClose={() => setSelectedOrderId(null)}
           onUpdate={(patch) => props.onUpdateOrder(selectedOrder.id, patch)}
           onAccept={props.onAcceptOrder}
+          onAssemble={props.onStartAssembly}
           onDeliver={props.onStartDelivery}
           onDelete={props.onDeleteOrder}
         />
@@ -846,19 +865,33 @@ function OrderDetailModal(p: {
   notify: (m: string) => void
   onClose: () => void
   onUpdate: (patch: Partial<DemoOrder>) => void
-  onAccept: (id: number) => Promise<{ ok: boolean; error?: string }>
-  onDeliver: (id: number, minutes: number) => Promise<{ ok: boolean; error?: string }>
+  onAccept: (id: number, courier?: store.CourierSnapshot) => Promise<{ ok: boolean; error?: string }>
+  onAssemble: (id: number, courier?: store.CourierSnapshot) => Promise<{ ok: boolean; error?: string }>
+  onDeliver: (id: number, minutes: number, courier?: store.CourierSnapshot) => Promise<{ ok: boolean; error?: string }>
   onDelete: (id: number) => Promise<{ ok: boolean; error?: string }>
 }) {
   const o = p.order
   const [minutes, setMinutes] = useState(60)
   const [busy, setBusy] = useState(false)
   const [receipt, setReceipt] = useState<store.OrderReceipt | null>(null)
+  const [couriers, setCouriers] = useState<store.Courier[]>([])
+  const [courierId, setCourierId] = useState(0)
   useEffect(() => {
     let alive = true
     store.loadOrderReceipt(o.id).then((r) => { if (alive) setReceipt(r) }).catch(() => {})
+    store.loadCouriers(o.store_id).then((list) => {
+      if (!alive) return
+      const active = list.filter((c) => c.active)
+      setCouriers(active)
+      const saved = (o.deliveryInfo?.courier as { id?: number } | undefined)?.id || 0
+      const def = active.find((c) => c.isDefault) || active[0]
+      setCourierId(saved || def?.id || 0)
+    }).catch(() => {})
     return () => { alive = false }
-  }, [o.id])
+  }, [o.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  const courier = couriers.find((c) => c.id === courierId) || null
+  const courierSnap = courier ? store.courierSnapshot(courier) : undefined
+  const savedCourier = (o.deliveryInfo?.courier as { name?: string } | undefined)?.name || ''
   return (
     <div className="modal-bg" onClick={p.onClose}>
       <div className="modal sm" onClick={(e) => e.stopPropagation()}>
@@ -986,15 +1019,29 @@ function OrderDetailModal(p: {
         <div className="status-flow-btns">
           <button
             className={`sf-btn ${o.status === 'accepted' ? 'cur' : ''}`}
-            disabled={busy || o.status === 'delivered' || o.status === 'cancelled'}
+            disabled={busy || ['accepted', 'assembling', 'delivering', 'delivered'].includes(o.status) || o.status === 'cancelled'}
             onClick={async () => {
               setBusy(true)
-              const r = await p.onAccept(o.id)
+              const r = await p.onAccept(o.id, courierSnap)
               setBusy(false)
               p.notify(r.ok ? `✅ Заказ №${o.number} принят — покупатель увидел статус` : `⚠️ ${r.error || 'Не удалось принять заказ'}`)
             }}
           >
             {o.status === 'accepted' ? '● ' : '→ '}Принять заказ
+          </button>
+
+          <button
+            className={`sf-btn ${o.status === 'assembling' ? 'cur' : 'next'}`}
+            disabled={busy || ['assembling', 'delivering', 'delivered'].includes(o.status) || o.status === 'cancelled' || o.status === 'new'}
+            title={o.status === 'new' ? 'Сначала примите заказ' : 'Начать сборку'}
+            onClick={async () => {
+              setBusy(true)
+              const r = await p.onAssemble(o.id, courierSnap)
+              setBusy(false)
+              p.notify(r.ok ? `📦 Заказ №${o.number} собирается` : `⚠️ ${r.error || 'Не удалось перевести в сборку'}`)
+            }}
+          >
+            📦 Сборка
           </button>
 
           <div className="eta-picker">
@@ -1020,7 +1067,7 @@ function OrderDetailModal(p: {
             title={o.paymentMethod !== 'cash' && o.paymentStatus !== 'paid' ? 'Сначала отметьте оплату — иначе в доставку нельзя' : 'В доставку'}
             onClick={async () => {
               setBusy(true)
-              const r = await p.onDeliver(o.id, minutes)
+              const r = await p.onDeliver(o.id, minutes, courierSnap)
               setBusy(false)
               p.notify(r.ok ? `🚚 Заказ №${o.number} в доставке — прибудет через ${minutes} мин` : `⚠️ ${r.error || 'Не удалось отправить в доставку'}`)
             }}
@@ -1043,6 +1090,60 @@ function OrderDetailModal(p: {
             Отменить и удалить
           </button>
         </div>
+
+        {/* Доставщик: по умолчанию при приёме, сменить можно в любой момент.
+            Цену доставки менять нельзя — покупатель не должен доплачивать. */}
+        {couriers.length > 0 && (
+          <div className="courier-pick">
+            <span className="eta-label">Доставщик</span>
+            <select
+              className="eta-input courier-select"
+              value={courierId}
+              onChange={(e) => {
+                const id = Number(e.target.value) || 0
+                setCourierId(id)
+                const picked = couriers.find((c) => c.id === id)
+                if (!picked) return
+                // Пока заказ новый — доставщик уйдёт вместе с «Принять».
+                // Дальше сохраняем сразу: цена не меняется, доплата запрещена.
+                if (o.status === 'new') return
+                store.sellerSetOrderCourier(o.id, store.courierSnapshot(picked)).then((r) => {
+                  if (r.ok) {
+                    p.onUpdate({ deliveryInfo: { ...(o.deliveryInfo || {}), courier: { id: picked.id, name: picked.name, phone: picked.phone, messenger: picked.messenger, messenger_id: picked.messengerId, method: picked.method, car: picked.car, price: picked.price } } })
+                    p.notify(`🛵 Доставщик заказа №${o.number}: ${picked.name}`)
+                  } else {
+                    p.notify(`⚠️ ${r.error || 'Не удалось сохранить доставщика'}`)
+                  }
+                })
+              }}
+              aria-label="Доставщик заказа"
+            >
+              <option value={0}>— не назначен —</option>
+              {couriers.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} · {store.COURIER_METHOD_LABELS[c.method] || c.method}{c.price > 0 ? ` · ${c.price} с.` : ''}{c.isDefault ? ' · по умолчанию' : ''}
+                </option>
+              ))}
+            </select>
+            {savedCourier && courier && savedCourier !== courier.name && (
+              <div className="courier-warn">⚠️ Смена доставчика: цена доставки уже зафиксирована — доплату с покупателя требовать нельзя.</div>
+            )}
+            {courier && (
+              <div className="courier-contact">
+                {courier.phone && <a href={`tel:${courier.phone}`}>{courier.phone}</a>}
+                {store.messengerUrl(courier.messenger, courier.messengerId, courier.phone) && (
+                  <>
+                    {' · '}
+                    <a href={store.messengerUrl(courier.messenger, courier.messengerId, courier.phone)} target="_blank" rel="noreferrer">
+                      Написать в {store.MESSENGER_LABELS[courier.messenger] || courier.messenger}
+                    </a>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
         <p className="hint" style={{ marginTop: 8 }}>
           {o.paymentMethod !== 'cash' && o.paymentStatus !== 'paid'
             ? 'Сначала подтвердите оплату кнопкой «💰 Отметить оплаченным» — потом можно отправлять в доставку.'
@@ -1503,12 +1604,207 @@ function DeliveryPage(p: {
 }
 
 
+/* ---------------- Доставщики ---------------- */
+
+function CouriersPage(p: { storeId: number; notify: (m: string) => void }) {
+  const [list, setList] = useState<store.Courier[]>([])
+  const [loaded, setLoaded] = useState(false)
+  const [editing, setEditing] = useState<store.Courier | null>(null)
+  const [showForm, setShowForm] = useState(false)
+
+  useEffect(() => {
+    let alive = true
+    store.loadCouriers(p.storeId).then((l) => {
+      if (!alive) return
+      setList(l)
+      setLoaded(true)
+    }).catch(() => setLoaded(true))
+    return () => { alive = false }
+  }, [p.storeId])
+
+  async function save(c: store.Courier & { id?: number }) {
+    const r = await store.saveCourier({ ...c, storeId: p.storeId })
+    if (r.ok) {
+      p.notify(c.id ? '✅ Доставщик обновлён' : '✅ Доставщик добавлен')
+      const fresh = await store.loadCouriers(p.storeId)
+      setList(fresh)
+      setShowForm(false)
+      setEditing(null)
+    } else {
+      p.notify(`⚠️ ${r.error || 'Не удалось сохранить доставщика'}`)
+    }
+  }
+
+  async function remove(c: store.Courier) {
+    const r = await store.deleteCourier(c.id)
+    if (r.ok) {
+      p.notify(`🗑 ${c.name} убран из списка`)
+      setList((l) => l.map((x) => (x.id === c.id ? { ...x, active: false, isDefault: false } : x)))
+    } else {
+      p.notify(`⚠️ ${r.error || 'Не удалось удалить доставщика'}`)
+    }
+  }
+
+  const active = list.filter((c) => c.active)
+  const def = active.find((c) => c.isDefault)
+
+  return (
+    <>
+      <div className="panel">
+        <div className="toolbar">
+          <div>
+            <h3>Доставщики</h3>
+            <div className="panel-sub" style={{ textAlign: 'left' }}>
+              Кто везёт заказы: имя, телефон, мессенджер для чата, способ и машина. Доставщик по умолчанию
+              назначается на заказ автоматически — в карточке заказа его можно сменить.
+              <b> Цену доставки в заказе менять нельзя: доплату с покупателя требовать запрещено.</b>
+            </div>
+          </div>
+          <button className="btn-add" onClick={() => { setEditing(null); setShowForm(true) }}>＋ Добавить доставщика</button>
+        </div>
+        {def && <div className="note-box" style={{ background: '#eff6ff', borderColor: '#bfdbfe', color: '#1e40af' }}>🛵 По умолчанию: <b>{def.name}</b> · {store.COURIER_METHOD_LABELS[def.method]}{def.price > 0 ? ` · ${def.price} с.` : ''}</div>}
+        <div style={{ overflowX: 'auto' }}>
+          <table className="tbl">
+            <thead><tr><th>Имя</th><th>Телефон</th><th>Мессенджер</th><th>Способ</th><th>Машина</th><th>Цена, с.</th><th>По умолчанию</th><th /></tr></thead>
+            <tbody>
+              {active.map((c) => (
+                <tr key={c.id}>
+                  <td><b>{c.name}</b></td>
+                  <td>{c.phone ? <a href={`tel:${c.phone}`}>{c.phone}</a> : '—'}</td>
+                  <td className="muted">{store.MESSENGER_LABELS[c.messenger] || c.messenger}{c.messengerId ? ` · ${c.messengerId}` : ''}</td>
+                  <td className="muted">{store.COURIER_METHOD_LABELS[c.method] || c.method}</td>
+                  <td className="muted">{c.car || '—'}</td>
+                  <td>{c.price > 0 ? `${c.price} с.` : '—'}</td>
+                  <td>{c.isDefault ? '✓' : ''}</td>
+                  <td style={{ whiteSpace: 'nowrap' }}>
+                    <button className="icon-act" title="Изменить" onClick={() => { setEditing(c); setShowForm(true) }}>✏️</button>
+                    <button className="icon-act" title="Убрать" onClick={() => remove(c)}>🗑</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {loaded && active.length === 0 && (
+            <p className="hint" style={{ padding: '18px 0' }}>Доставщиков пока нет. Добавьте хотя бы одного — он будет назначаться на новые заказы.</p>
+          )}
+        </div>
+      </div>
+
+      {showForm && (
+        <CourierFormModal
+          initial={editing}
+          onClose={() => { setShowForm(false); setEditing(null) }}
+          onSave={save}
+        />
+      )}
+    </>
+  )
+}
+
+function CourierFormModal(p: {
+  initial: store.Courier | null
+  onClose: () => void
+  onSave: (c: store.Courier & { id?: number }) => void
+}) {
+  const c = p.initial
+  const [name, setName] = useState(c?.name || '')
+  const [phone, setPhone] = useState(c?.phone || '')
+  const [messenger, setMessenger] = useState<store.MessengerKind>(c?.messenger || 'whatsapp')
+  const [messengerId, setMessengerId] = useState(c?.messengerId || '')
+  const [method, setMethod] = useState<store.CourierMethod>(c?.method || 'car')
+  const [car, setCar] = useState(c?.car || '')
+  const [price, setPrice] = useState(c?.price ? String(c.price) : '')
+  const [isDefault, setIsDefault] = useState(c?.isDefault || false)
+  return (
+    <div className="modal-bg" onClick={p.onClose}>
+      <div className="modal sm" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-head">
+          <div>
+            <h2>{c ? 'Изменить доставщика' : 'Новый доставщик'}</h2>
+            <p>Телефон и мессенджер — чтобы покупатель мог связаться с доставщиком из заказа.</p>
+          </div>
+          <button className="x-btn" onClick={p.onClose}>✕</button>
+        </div>
+        <div className="form-grid">
+          <div className="field">
+            <label>Имя</label>
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Фаридун" />
+          </div>
+          <div className="field">
+            <label>Телефон</label>
+            <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+992 90 000 00 00" />
+          </div>
+          <div className="field">
+            <label>Мессенджер</label>
+            <select value={messenger} onChange={(e) => setMessenger(e.target.value as store.MessengerKind)}>
+              {Object.entries(store.MESSENGER_LABELS).map(([k, v]) => (
+                <option key={k} value={k}>{v}</option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
+            <label>Ник / номер в мессенджере</label>
+            <input value={messengerId} onChange={(e) => setMessengerId(e.target.value)} placeholder={messenger === 'whatsapp' ? '90 000 00 00' : '@ник'} />
+          </div>
+          <div className="field">
+            <label>Способ доставки</label>
+            <select value={method} onChange={(e) => setMethod(e.target.value as store.CourierMethod)}>
+              {Object.entries(store.COURIER_METHOD_LABELS).map(([k, v]) => (
+                <option key={k} value={k}>{v}</option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
+            <label>Машина / транспорт</label>
+            <input value={car} onChange={(e) => setCar(e.target.value)} placeholder="Damas, белый · 01·45" />
+          </div>
+          <div className="field">
+            <label>Цена доставки, с. (не меняется в заказах)</label>
+            <input type="number" min={0} value={price} onChange={(e) => setPrice(e.target.value)} placeholder="15" />
+          </div>
+          <div className="field">
+            <label>По умолчанию для новых заказов</label>
+            <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontWeight: 400 }}>
+              <input type="checkbox" checked={isDefault} onChange={(e) => setIsDefault(e.target.checked)} />
+              назначать автоматически при приёме заказа
+            </label>
+          </div>
+        </div>
+        <div className="modal-actions">
+          <button
+            className="btn-primary"
+            disabled={!name.trim()}
+            onClick={() => p.onSave({
+              id: c?.id,
+              storeId: c?.storeId || 0,
+              name: name.trim(),
+              phone: phone.trim(),
+              messenger,
+              messengerId: messengerId.trim(),
+              method,
+              car: car.trim(),
+              price: Math.max(0, Number(price) || 0),
+              isDefault,
+              active: true,
+            } as store.Courier & { id?: number })}
+          >
+            Сохранить
+          </button>
+          <button className="btn-cancel" onClick={p.onClose}>Отмена</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+
 /* ---------------- Настройки ---------------- */
 
 function SettingsPage(p: {
   store: Store
   notify: (m: string) => void
   onSave: (name: string, phone: string, address: string, hours: string) => Promise<{ ok: boolean; error?: string } | void> | void
+  onSaveSocials: (storeId: number, data: { whatsapp: string; facebook: string; instagram: string }) => Promise<{ ok: boolean; error?: string }>
 }) {
   const lang = useLang()
   const [name, setName] = useState(p.store.name)
@@ -1517,6 +1813,11 @@ function SettingsPage(p: {
   const [hours, setHours] = useState(p.store.workHours || 'Пн–Сб 09:00–20:00')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
+  // Соцсети: чат с покупателем из карточки товара (WhatsApp / Facebook / Instagram).
+  const [wa, setWa] = useState(p.store.whatsapp || '')
+  const [fb, setFb] = useState(p.store.facebook || '')
+  const [ig, setIg] = useState(p.store.instagram || '')
+  const [socialBusy, setSocialBusy] = useState(false)
 
   // Сменили магазин в шапке — подставляем его данные.
   useEffect(() => {
@@ -1524,8 +1825,11 @@ function SettingsPage(p: {
     setPhone(p.store.phone)
     setAddress(p.store.address)
     setHours(p.store.workHours || 'Пн–Сб 09:00–20:00')
+    setWa(p.store.whatsapp || '')
+    setFb(p.store.facebook || '')
+    setIg(p.store.instagram || '')
     setMsg(null)
-  }, [p.store.id, p.store.name, p.store.phone, p.store.address, p.store.workHours])
+  }, [p.store.id, p.store.name, p.store.phone, p.store.address, p.store.workHours, p.store.whatsapp, p.store.facebook, p.store.instagram])
 
   async function save() {
     setMsg(null)
@@ -1604,6 +1908,54 @@ function SettingsPage(p: {
         <button className="btn-primary" style={{ flex: 'none', padding: '13px 30px', marginTop: 6 }} disabled={busy} onClick={save}>
           {busy ? 'Сохраняю…' : 'Сохранить настройки'}
         </button>
+      </div>
+
+      {/* Соцсети для чата: покупатель пишет вам из карточки товара одним нажатием. */}
+      <div className="panel" style={{ maxWidth: 760 }}>
+        <h3>Чат и соцсети</h3>
+        <div className="panel-sub">
+          Кнопки «Написать в …» появятся в карточках ваших товаров и в заказе покупателя.
+          WhatsApp — номер в любом виде (например 90 000 00 00 или +992…), Facebook/Instagram — @ник или ссылка.
+        </div>
+        <div className="form-grid">
+          <div className="field">
+            <label>WhatsApp (номер)</label>
+            <input value={wa} onChange={(e) => setWa(e.target.value)} placeholder="+992 90 000 00 00" />
+          </div>
+          <div className="field">
+            <label>Facebook (@ник или ссылка)</label>
+            <input value={fb} onChange={(e) => setFb(e.target.value)} placeholder="bozor.tj" />
+          </div>
+          <div className="field">
+            <label>Instagram (@ник или ссылка)</label>
+            <input value={ig} onChange={(e) => setIg(e.target.value)} placeholder="@bozor.tj" />
+          </div>
+        </div>
+        <button
+          className="btn-primary"
+          style={{ flex: 'none', padding: '12px 26px', marginTop: 4 }}
+          disabled={socialBusy}
+          onClick={async () => {
+            setSocialBusy(true)
+            const r = await p.onSaveSocials(p.store.id, { whatsapp: wa.trim(), facebook: fb.trim(), instagram: ig.trim() })
+            setSocialBusy(false)
+            if (r.ok) p.notify('✅ Соцсети сохранены — кнопки чата уже у покупателей')
+            else p.notify(`⚠️ ${r.error || 'Не удалось сохранить соцсети'}`)
+          }}
+        >
+          {socialBusy ? 'Сохраняю…' : 'Сохранить соцсети'}
+        </button>
+      </div>
+
+      {/* Правила программы: коротко и по-человечески, без юридических слов. */}
+      <div className="panel rules-panel" style={{ maxWidth: 760 }}>
+        <h3>Правила BozorTJ для продавца</h3>
+        <div className="panel-sub">Главное — коротко. Полные документы: «О программе» ниже.</div>
+        <ol className="rules-list">
+          {SELLER_RULES.map((r, i) => (
+            <li key={i}>{r}</li>
+          ))}
+        </ol>
       </div>
 
       {/* О программе и документы — нужны для Google Play и просто по-человечески. */}

@@ -669,17 +669,24 @@ Deno.serve(async (req: Request) => {
     // из тела запроса больше не принимаем: браузеру верить нельзя, иначе отпечаток
     // можно подделать и обойти защиту «один чек = одна оплата».
     const receiptHash = imageBase64 ? await imageHash(imageBase64) : ''
+    // Нормализованный отпечаток изображения (dHash из браузера): скриншот того же
+    // чека даёт другие байты, но тот же отпечаток. Сам по себе он не решает —
+    // сервер сравнивает его вместе с суммой и нормализованным OCR-ключом.
+    const receiptPhashRaw = String(body.receipt_phash || '').toLowerCase().trim()
+    const receiptPhash = /^[0-9a-f]{32,}$/.test(receiptPhashRaw) ? receiptPhashRaw : ''
 
     /**
      * Главное правило: сначала выясняем, не применяли ли уже этот чек.
      * Пока чек не проверен, покупателю нельзя говорить «заказа нет» —
      * иначе на повторный чек он видит непонятное «оформите заказ заново».
      */
-    const usedAnywhere = async (text: string) =>
-      (await restRpc(supabaseUrl, serviceKey, 'receipt_used_anywhere', {
+    const usedAnywhere = async (text: string, amount?: number | null) =>
+      (await restRpc(supabaseUrl, serviceKey, 'receipt_used_anywhere_v2', {
         p_tx: parseOperationNumber(text),
         p_hash: receiptHash,
         p_ocr_text: text ? text.slice(0, 4000) : null,
+        p_phash: receiptPhash || null,
+        p_amount: amount ?? null,
       })) as { found?: boolean; order_number?: number; kind?: string; used_at?: string } | null
 
     const alreadyUsedReply = (
@@ -781,7 +788,9 @@ Deno.serve(async (req: Request) => {
     const receiptAt = bank.dateISO || parseReceiptAt(ocrText)
 
     // Чек уже применяли в другом заказе или как оплата тарифа? Тогда не принимаем.
-    const usedNow = await usedAnywhere(ocrText)
+    // Скриншот того же чека ловится здесь же: нормализованный OCR-ключ и отпечаток
+    // изображения совпадают, хотя байты JPEG другие.
+    const usedNow = await usedAnywhere(ocrText, amount)
     if (usedNow && usedNow.found) {
       const usedNumber = Number(usedNow.order_number || 0)
       if (usedNow.kind === 'plan' || !usedNumber) {
@@ -817,6 +826,7 @@ Deno.serve(async (req: Request) => {
       receipt_number: operationNumber,
       receipt_at: receiptAt,
       ocr_text: ocrText.slice(0, 4000),
+      receipt_phash: receiptPhash,
     }
 
     const rpcRes = await fetch(`${supabaseUrl}/rest/v1/rpc/submit_payment_receipt_v2`, {
@@ -863,6 +873,7 @@ Deno.serve(async (req: Request) => {
           receipt_number: operationNumber,
           receipt_at: receiptAt,
           receipt_hash: receiptHash,
+          receipt_phash: receiptPhash,
           provider_code: provider,
           bank: bank.bank,
           bank_label: bank.bankLabel,
