@@ -79,7 +79,7 @@
 📦 **Скачать архив:** https://drive.google.com/file/d/1MfRztj_kEohuCS53eBPQLM-_nCniUNxu/view?usp=drivesdk
 
 Архив в таком строении, как у Smart Maktab — папка `BozorTJ_Android_Release_Key\`:
-- `bozortj-release.jks` (основной keystore)
+- `bozortj-release.p12` (основной keystore, PKCS12)
 - `bozortj-release.cer` (сертификат)
 - `ANDROID_KEYSTORE_BASE64.txt` (keystore в base64)
 - `ANDROID_CERT_SHA256.txt` (SHA-256 сертификата)
@@ -89,17 +89,17 @@
 | Alias | `bozortj` |
 | Store password | `bozortj123` |
 | Key password | `bozortj123` |
-| SHA-256 сертификата | `f6b68276e2a4d63a199e2aed709be98eb860d99458ef74e0f102f7cd518b1fde` |
+| SHA-256 сертификата (ключ v2, PKCS12) | `57023a843a9ac856c12df9d8ffe799c77669e2bdd53d9db8fbcedd4cb5d90175` |
 
 **Где:** GitHub → репозиторий → **«Settings」** → **«Secrets and variables」** → **«Actions」** → **«New repository secret」**.
 
 | Secret / Variable | Зачем | Значение |
 |---|---|---|
-| `ANDROID_KEYSTORE_BASE64` | Сам keystore (JKS), base64 (secret) | `base64 -w0 bozortj-release.jks` из архива |
+| `ANDROID_KEYSTORE_BASE64` | Сам keystore (PKCS12), base64 (secret) | `base64 -w0 bozortj-release.p12` из архива |
 | `ANDROID_KEYSTORE_PASSWORD` | Пароль keystore (secret) | `bozortj123` |
 | `ANDROID_KEY_ALIAS` | Имя ключа (secret) | `bozortj` |
 | `ANDROID_KEY_PASSWORD` | Пароль ключа (secret) | `bozortj123` |
-| `ANDROID_CERT_SHA256` | **Variable** (не secret) — для проверки подписи | `f6b68276e2a4d63a199e2aed709be98eb860d99458ef74e0f102f7cd518b1fde` |
+| `ANDROID_CERT_SHA256` | **Variable** (не secret) — для проверки подписи | `57023a843a9ac856c12df9d8ffe799c77669e2bdd53d9db8fbcedd4cb5d90175` |
 
 > ⚠️ **Файл подписи — это цифровое ождество приложения.** Не показывайте архив, ключ и пароли никому. Не кладите ключ в открытый репозиторий. Для Google Play с этого ключа делается **upload key** — Play Console спросит его при первом отправлении AAB.
 
@@ -165,7 +165,7 @@
    - `ANDROID_KEYSTORE_PASSWORD` = `bozortj123`
    - `ANDROID_KEY_ALIAS` = `bozortj`
    - `ANDROID_KEY_PASSWORD` = `bozortj123`
-   - **New repository variable**: `ANDROID_CERT_SHA256` = `f6b68276e2a4d63a199e2aed709be98eb860d99458ef74e0f102f7cd518b1fde`.
+   - **New repository variable**: `ANDROID_CERT_SHA256` = `57023a843a9ac856c12df9d8ffe799c77669e2bdd53d9db8fbcedd4cb5d90175` (актуальный ключ v2; старое значение `f6b6…1fde` — сломанный первый ключ, его больше не используем).
 4. **Windows (по желанию)**: секреты `WIN_CSC_LINK`, `WIN_CSC_KEY_PASSWORD`, `WINDOWS_SIGN_PUBLISHER` + variable `WINDOWS_SIGNING_MODE=pfx`.
 5. **Запуск сборки**: GitHub → **Actions** → workflow **«BozorTJ — Android APK/AAB»** → **Run workflow** → выбрать формат (APK/AAB), ввести `BOZOR_RELEASE_VERSION` и `BOZOR_ANDROID_VERSION_CODE`.
 
