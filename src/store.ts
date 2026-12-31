@@ -464,11 +464,14 @@ export async function deletePromo(id: number): Promise<void> {
   }
 }
 
-export async function saveZone(zone: Zone): Promise<void> {
+/** Сохранить город и его доставку. false — сервер отказал или пропала сеть. */
+export async function saveZone(zone: Zone): Promise<boolean> {
   if (LIVE && supabase) {
-    await rpc('admin_upsert_zone', { p_id: zone.id, p_city: zone.city, p_cost: zone.cost, p_free_from: zone.freeFrom, p_days: zone.days })
+    const r = await rpc('admin_upsert_zone', { p_id: zone.id, p_city: zone.city, p_cost: zone.cost, p_free_from: zone.freeFrom, p_days: zone.days })
+    if (!r) return false
     bustCache('catalog')
   }
+  return true
 }
 
 export async function addZone(zone: Omit<Zone, 'id'>): Promise<void> {
@@ -774,6 +777,48 @@ export async function getGuestOrder(
   })
   if (!r || !r.ok) return { ok: false, error: r?.error || 'not_found' }
   return { ok: true, status: r.status, paymentStatus: r.payment_status }
+}
+
+/**
+ * Гостевые заказы сервер списком не отдаёт (нет входа) — статус меняется на
+ * сервере, а копия лежит в браузере. Раз в N секунд спрашиваем статус по
+ * номеру и коду оплаты и подтягиваем его в локальную копию, иначе покупатель
+ * видит «ждём продавца», даже когда продавец уже подтвердил оплату и отправил
+ * заказ. Возвращает тот же список с обновлёнными полями.
+ */
+export async function refreshGuestOrders(list: DemoOrder[]): Promise<DemoOrder[]> {
+  if (!(LIVE && supabase)) return list
+  let touched = false
+  const out = list.map((o) => ({ ...o }))
+  for (const o of out) {
+    // Вошедшему покупателю заказы отдаёт сервер — гостевой опрос не нужен.
+    if (o.email || !o.paymentCode || !o.number) continue
+    const done = o.status === 'delivered' || o.status === 'cancelled'
+    const waiting = o.paymentStatus === 'pending' || o.paymentStatus === 'underpaid'
+    if (done && !waiting) continue
+    let r: { ok: boolean; status?: string; paymentStatus?: string }
+    try {
+      r = await getGuestOrder(o.number, o.paymentCode)
+    } catch {
+      continue
+    }
+    if (!r.ok) continue
+    const patch: Partial<DemoOrder> = {}
+    if (r.status && r.status !== o.status) {
+      o.status = r.status as DemoOrder['status']
+      patch.status = o.status
+    }
+    if (r.paymentStatus && r.paymentStatus !== o.paymentStatus) {
+      o.paymentStatus = r.paymentStatus as DemoOrder['paymentStatus']
+      patch.paymentStatus = o.paymentStatus
+    }
+    if (Object.keys(patch).length) {
+      patchLocalOrder(o.id, patch)
+      touched = true
+    }
+  }
+  // Если ничего не поменялось — отдаём исходный список без лишних перерисовок.
+  return touched ? out : list
 }
 
 async function orderAction(name: string, params: Record<string, unknown>): Promise<{ ok: boolean; error?: string }> {

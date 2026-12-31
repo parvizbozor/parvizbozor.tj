@@ -1962,7 +1962,12 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('оплата: реквизиты берутся из заказа, а не из пустой корзины', /payStoreFromOrder/.test(shop25) && /s.id === payOrder.store_id/.test(shop25))
   check('оплата: в доставку нельзя без оплаты онлайн-заказа', /o\.paymentMethod !== 'cash' && o\.paymentStatus !== 'paid'/.test(admin25))
   check('оплата: продавцу видно «Оплатил / ещё не оплатил»', /Покупатель оплатил/.test(admin25) && /Покупатель ещё не оплатил/.test(admin25))
-  check('оплата: покупателю кнопка «Перевести оплату»', /Перевести оплату/.test(shop25))
+  check('оплата: покупателю кнопка «Отправить чек об оплате»', /Отправить чек об оплате/.test(shop25))
+  check('оплата: пока чек на проверке, кнопки «отправить ещё раз» нет',
+    /o\.paymentStatus === 'pending' && \(/.test(shop25) && /Чек отправлен — продавец проверит оплату/.test(shop25) &&
+    /o\.paymentMethod === 'online_pending' && o\.status !== 'cancelled' && o\.paymentStatus === 'unpaid'/.test(shop25))
+  check('оплата: на экране оплаты повторная отправка заблокирована',
+    /payOrder\?\.paymentStatus === 'pending'/.test(shop25) && /Чек по этому заказу уже отправлен/.test(shop25))
 
   check('вход: сессия восстанавливается до проверки профиля', /export async function waitForSession/.test(supabase25) && /store\.waitForSession\(\)/.test(sellerMain25) && /store\.waitForSession\(\)/.test(parvizMain25))
   check('уведомления: счётчик гаснет после открытия', /markNotificationsRead\(\)\.then\(\(\) => \{ setUnread\(0\)/.test(admin25))
@@ -2227,7 +2232,7 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('оплата: блок «Текст или фото чека» убран', !/Текст или фото чека/.test(shop36) && !/Скопируй текст чека банка перевода/.test(shop36))
   check('оплата: осталось только фото чека из банка', /Фото чека из банка/.test(I18N) && /Прикрепите фото чека из банка/.test(I18N))
   check('оплата: текстовое поле убрано и у продавца при оплате тарифа', !/напишите текст перевода/.test(lock36) && /Прикрепите фото чека из банка/.test(I18N))
-  check('оплата: кнопка отправки смотрит только на фото', /disabled=\{payBusy \|\| payDone \|\| payResult === 'paid' \|\| \(!payFile && !payPhoto\)\}/.test(shop36))
+  check('оплата: кнопка отправки смотрит только на фото', /disabled=\{payBusy \|\| payDone \|\| payResult === 'paid' \|\| payOrder\?\.paymentStatus === 'pending' \|\| \(!payFile && !payPhoto\)\}/.test(shop36))
 
   check('повтор: свой чек — отдельный ответ, а не «у продавца»', /duplicate_own_receipt/.test(fn36) && /Вы уже использовали этот чек для заказа №/.test(I18N))
   check('повтор: чужой чек — предупреждение со счётчиком 1 из 3', /fraud_other_user/.test(fn36) && /попытка 1 из 3|strikeCount/.test(shop36))
@@ -2695,6 +2700,47 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('отзывы: в панели магазина есть вкладка «Отзывы» с ответом', /key: 'reviews'/.test(admin50) &&
     /SellerReviewsPage/.test(admin50) && /replySellerReview/.test(admin50))
   check('кэш: каталог в service worker, заказы и уведомления — нет', /bozortj-catalog-v1/.test(sw50) && !/orders/.test(sw50))
+}
+
+// 51. Живой статус заказа у покупателя и правка городов/доставки без «залипаний».
+{
+  const store51 = readRel('src/store.ts')
+  const shop51 = readRel('src/shop.tsx')
+  const shopMain51 = readRel('src/shop-main.tsx')
+  const seller51 = readRel('src/seller-main.tsx')
+  const admin51 = readRel('src/admin.tsx')
+  const css51 = readRel('src/program.css') + readRel('src/index.css')
+
+  check('статус: гостевые заказы подтягиваются по номеру и коду оплаты',
+    /export async function refreshGuestOrders/.test(store51) && /getGuestOrder\(o\.number, o\.paymentCode\)/.test(store51) &&
+      /patchLocalOrder\(o\.id, patch\)/.test(store51))
+  check('статус: приложение покупателя само опрашивает заказы (15 с, только на видимой вкладке)',
+    /store\.refreshGuestOrders\(await store\.loadMyOrders\(''\)\)/.test(shopMain51) &&
+      /setInterval\(tick, 15000\)/.test(shopMain51) && /visibilityState !== 'visible'/.test(shopMain51) &&
+      /visibilitychange/.test(shopMain51))
+  check('статус: покупателю приходит сообщение, когда продавец подтвердил оплату',
+    /Продавец подтвердил оплату заказа/.test(shopMain51) && /Заказ №\$\{o\.number\}:/.test(shopMain51))
+  check('оплата: пока чек на проверке, кнопки «отправить чек» у покупателя нет',
+    /o\.paymentMethod === 'online_pending' && o\.status !== 'cancelled' && o\.paymentStatus === 'unpaid'/.test(shop51) &&
+      /o\.paymentStatus === 'pending' && \(/.test(shop51) && /Чек отправлен — продавец проверит оплату/.test(shop51))
+  check('оплата: недоплату можно доплатить, а не «отправить тот же чек»',
+    /o\.paymentStatus === 'underpaid' && \(/.test(shop51) && /Доплатить — отправить чек/.test(shop51))
+  check('города: правка цены/срока сохраняется сама, без перезагрузки каталога',
+    /async function updateZone\(z: Zone\)[\s\S]{0,400}setZones\(\(list\) => list\.map/.test(seller51) &&
+      /const ok = await store\.saveZone\(z\)/.test(seller51) && !/await store\.saveZone\(z\); await refresh\(\)/.test(seller51))
+  check('города: в таблице черновик поля и автосохранение по таймеру/blur',
+    /function ZoneRow\(p:/.test(admin51) && /window\.setTimeout\(\(\) => \{ void commit\(\) \}, 650\)/.test(admin51) &&
+      /onBlur=\{flush\}/.test(admin51) && /сохранено ✓/.test(admin51))
+  check('города: поля и статус сохранения оформлены', /\.zone-num/.test(css51) && /\.zone-state/.test(css51) && /\.zone-add/.test(css51))
+  check('оплата: кнопки «Деньги пришли» / «Денег нет» — крупные и разного цвета',
+    /pay-actions/.test(admin51) && /btn-confirm/.test(admin51) && /btn-reject/.test(admin51) &&
+      /\.pay-actions \.btn-confirm/.test(css51) && /\.pay-actions \.btn-reject/.test(css51))
+  check('отзывы: ответ продавца — поле и кнопка в одну строку, отправка по Enter',
+    /rev-reply-row/.test(admin51) && /rev-send/.test(admin51) && /e\.key === 'Enter'/.test(admin51) &&
+      /\.rev-reply-row/.test(css51) && /\.rev-send/.test(css51))
+  check('отзывы: у покупателя форма и список отзывов оформлены (не «голые» поля)',
+    /\.shop-app \.rev-input/.test(css51) && /\.shop-app \.rev-stars-pick button/.test(css51) &&
+      /\.shop-app \.rev-item/.test(css51) && /\.shop-app \.rev-reply/.test(css51))
 }
 
 // ============ Итог ============

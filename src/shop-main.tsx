@@ -1,7 +1,7 @@
 // Самостоятельная программа BozorTJ · Покупатель (shop)
 import { Icon } from './icons'
 import { registerServiceWorker } from './lib/register-sw'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { hideBoot } from './lib/boot'
 import { LanguageGate } from './components/lang'
@@ -22,6 +22,16 @@ initTheme()
 
 // Название платформы — постоянное: в шапке всегда BozorTJ, а не имя первого магазина.
 const SHOP_NAME = 'BozorTJ'
+
+// Короткие названия статусов для всплывающих сообщений о смене статуса.
+const STATUS_WORD: Record<string, string> = {
+  new: 'новый',
+  accepted: 'принят продавцом',
+  assembling: 'собирается',
+  delivering: 'в доставке',
+  delivered: 'доставлен',
+  cancelled: 'отменён',
+}
 
 // Кэш этой программы отдельный: у покупателя, магазина и Парвиза разные данные.
 setCacheScope('shop')
@@ -79,6 +89,56 @@ export default function ShopApp() {
   useEffect(() => { store.save('favs', favs) }, [favs])
 
   const notify = (msg: string) => setToast(msg)
+
+  // Живой статус заказов: пока приложение открыто, раз в 15 секунд
+  // перечитываем «Мои заказы» (и гостевые — по номеру и коду оплаты).
+  // Иначе покупатель видит «ждём продавца», хотя продавец уже подтвердил
+  // оплату и отправил заказ. В фоне не опрашиваем — только на видимой вкладке.
+  const ordersRef = useRef<DemoOrder[]>([])
+  useEffect(() => { ordersRef.current = orders }, [orders])
+  useEffect(() => {
+    if (!LIVE) return
+    let busy = false
+    const tick = async () => {
+      if (busy || document.visibilityState !== 'visible') return
+      // Все заказы уже закрыты — сервер не трогаем: ждём новый заказ или возврат на вкладку.
+      const live = ordersRef.current.some(
+        (o) => (o.status !== 'delivered' && o.status !== 'cancelled') || o.paymentStatus === 'pending' || o.paymentStatus === 'underpaid',
+      )
+      if (!live) return
+      busy = true
+      try {
+        const before = new Map(ordersRef.current.map((o) => [o.id, o]))
+        const fresh = await store.refreshGuestOrders(await store.loadMyOrders(''))
+        let changed = fresh.length !== before.size
+        for (const o of fresh) {
+          const was = before.get(o.id)
+          if (!was) { changed = true; continue }
+          if (o.paymentStatus === 'paid' && was.paymentStatus !== 'paid') {
+            setToast(`💰 Продавец подтвердил оплату заказа №${o.number}`)
+          } else if (o.status !== was.status) {
+            setToast(`📦 Заказ №${o.number}: ${STATUS_WORD[o.status] || o.status}`)
+          }
+          if (o.status !== was.status || o.paymentStatus !== was.paymentStatus || o.etaAt !== was.etaAt) changed = true
+        }
+        // Ничего не поменялось — экран не перерисовываем.
+        if (changed) setOrders(fresh)
+      } catch {
+        /* сеть пропала — попробуем на следующем тике */
+      } finally {
+        busy = false
+      }
+    }
+    const id = window.setInterval(tick, 15000)
+    const onWake = () => { if (document.visibilityState === 'visible') void tick() }
+    document.addEventListener('visibilitychange', onWake)
+    window.addEventListener('focus', onWake)
+    return () => {
+      window.clearInterval(id)
+      document.removeEventListener('visibilitychange', onWake)
+      window.removeEventListener('focus', onWake)
+    }
+  }, [])
 
   function addToCart(id: number, qty = 1) {
     setCart((prev) => ({ ...prev, [id]: (prev[id] || 0) + qty }))

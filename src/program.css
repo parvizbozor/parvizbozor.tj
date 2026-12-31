@@ -1386,3 +1386,31 @@ html:root #root .au .login-card h2{color:#fff!important;-webkit-text-fill-color:
 .rev-stars-pick button.on { color: #f59e0b; }
 .rev-stars-pick span { font-size: 11.5px; color: #64748b; margin-left: 6px; font-weight: 700; }
 .rev-input { width: 100%; border: 1.5px solid var(--line); border-radius: 12px; padding: 9px 10px; font-size: 13px; font-family: inherit; resize: vertical; }
+
+/* ================= Таблица «Города и стоимость доставки» ================= */
+.admin-shell .zone-tbl td { vertical-align: middle; }
+.admin-shell .zone-num { width: 88px; border: 1.5px solid var(--line); border-radius: 10px; padding: 7px 6px; font-size: 12.5px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
+.admin-shell .zone-days { width: 116px; border: 1.5px solid var(--line); border-radius: 10px; padding: 7px 8px; font-size: 12.5px; font-weight: 600; }
+.admin-shell .zone-num:focus, .admin-shell .zone-days:focus { border-color: var(--violet); box-shadow: 0 0 0 3px rgba(124,58,237,.18); outline: none; }
+.zone-tail { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.zone-state { font-size: 10.5px; font-weight: 800; white-space: nowrap; color: #16a34a; }
+.zone-state.saving { color: #94a3b8; }
+.zone-state.error { color: #ef4444; }
+.zone-add { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.zone-add input { flex: 1 1 132px; min-width: 120px; border: 1.5px solid var(--line); border-radius: 12px; padding: 10px 12px; font-size: 13px; }
+
+/* ================= Подтверждение оплаты в карточке заказа ================= */
+.pay-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.pay-actions button { border: 0; border-radius: 13px; padding: 12px 14px; font-size: 13.5px; font-weight: 800; transition: transform .12s; }
+.pay-actions button:active { transform: scale(.985); }
+.pay-actions .btn-confirm { color: #fff; background: linear-gradient(135deg, #16a34a, #059669); box-shadow: 0 8px 18px rgba(22,163,74,.32); }
+.pay-actions .btn-reject { color: #b91c1c; background: rgba(239,68,68,.12); border: 1.5px solid rgba(239,68,68,.35); }
+:root[data-theme="dark"] .pay-actions .btn-reject { color: #fca5a5; background: rgba(239,68,68,.18); border-color: rgba(248,113,113,.4); }
+.pay-hint { margin-top: 8px; font-size: 11.5px; line-height: 1.45; color: #64748b; }
+:root[data-theme="dark"] .pay-hint { color: #9fb6c9; }
+
+/* ================= Ответ продавца на отзыв ================= */
+.rev-reply-row { display: flex; align-items: stretch; gap: 8px; margin-top: 8px; }
+.rev-reply-row .rev-input { flex: 1; min-width: 0; border-radius: 12px; padding: 9px 11px; font-size: 12.5px; }
+.rev-send { border: 0; border-radius: 12px; padding: 0 14px; font-size: 12px; font-weight: 800; color: #fff; background: linear-gradient(135deg, #7c3aed, #4f46e5); white-space: nowrap; }
+.rev-send:disabled { opacity: .55; }

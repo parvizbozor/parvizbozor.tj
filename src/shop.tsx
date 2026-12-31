@@ -1557,13 +1557,21 @@ export default function Shop(props: ShopProps) {
                   </div>
                 )}
 
+                {payOrder?.paymentStatus === 'pending' && (
+                  <div className="note-box" style={{ background: '#eff6ff', borderColor: '#bfdbfe', color: '#1e40af', marginTop: 14 }}>
+                    <Icon e="🧾" /> <b>Чек по этому заказу уже отправлен.</b> Продавец видит сумму и ждёт подтверждения —
+                    отправлять чек повторно не нужно. Статус обновится сам, как только продавец подтвердит оплату.
+                  </div>
+                )}
                 <button
                   className="btn-primary"
                   style={{ width: '100%', marginTop: 16 }}
-                  disabled={payBusy || payDone || payResult === 'paid' || (!payFile && !payPhoto)}
+                  disabled={payBusy || payDone || payResult === 'paid' || payOrder?.paymentStatus === 'pending' || (!payFile && !payPhoto)}
                   onClick={submitPayment}
                 >
-                  {payDone || payResult === 'paid' ? t('pay.paid') : payBusy ? t('pay.sending') : t('pay.send')}
+                  {payDone || payResult === 'paid' ? t('pay.paid')
+                    : payOrder?.paymentStatus === 'pending' ? 'Чек уже отправлен — ждём продавца'
+                    : payBusy ? t('pay.sending') : t('pay.send')}
                 </button>
                 <div style={{ display: 'flex', gap: 9, marginTop: 12 }}>
                   <button className="btn-outline" onClick={() => setScreen('orders')}>{t('pay.status')}</button>
@@ -1770,10 +1778,26 @@ export default function Shop(props: ShopProps) {
                         🚚 {etaLeft > 0 ? `Прибудет примерно через ${etaLeft} мин` : 'Курьер уже должен быть на месте'} · <b>{whenText(o.etaAt)}</b>
                       </div>
                     ) : null}
-                    {o.paymentMethod === 'online_pending' && o.paymentStatus !== 'paid' && o.status !== 'cancelled' && (
+                    {o.paymentMethod === 'online_pending' && o.status !== 'cancelled' && o.paymentStatus === 'unpaid' && (
                       <button className="oc-pay" onClick={() => { setLastOrderNumber(o.number); setScreen('pay') }}>
-                        <Icon e="💳" /> Перевести оплату
+                        <Icon e="💳" /> Отправить чек об оплате
                       </button>
+                    )}
+                    {o.paymentMethod === 'online_pending' && o.status !== 'cancelled' && o.paymentStatus === 'pending' && (
+                      <div className="oc-wait">
+                        <Icon e="🧾" /> Чек отправлен — продавец проверит оплату и подтвердит её.
+                        Отправлять чек повторно не нужно: продавец уже видит сумму и ждёт подтверждения.
+                      </div>
+                    )}
+                    {o.paymentMethod === 'online_pending' && o.status !== 'cancelled' && o.paymentStatus === 'underpaid' && (
+                      <>
+                        <div className="oc-wait warn">
+                          <Icon e="⚠" /> В присланном чеке сумма меньше заказа. Продавец видит, сколько не хватает.
+                        </div>
+                        <button className="oc-pay" onClick={() => { setLastOrderNumber(o.number); setScreen('pay') }}>
+                          <Icon e="💳" /> Доплатить — отправить чек
+                        </button>
+                      </>
                     )}
                     <div className="oc-when">
                       <span>📅 Оформлен: <b>{o.date}</b></span>

@@ -309,9 +309,23 @@ export default function SellerApp() {
   async function addPromo(x: Omit<Promo, 'id' | 'used'>) { await store.addPromo(x); await refresh() }
   async function togglePromo(id: number) { await store.togglePromo(id); await refresh() }
   async function deletePromo(id: number) { await store.deletePromo(id); await refresh() }
-  async function updateZone(z: Zone) { await store.saveZone(z); await refresh() }
+  // Города и доставка: правим список на месте, без полной перезагрузки каталога —
+  // иначе таблица «мигает» и поле, в котором печатают, сбрасывается.
+  async function updateZone(z: Zone) {
+    setZones((list) => list.map((x) => (x.id === z.id ? z : x)))
+    const ok = await store.saveZone(z)
+    if (!ok) {
+      notify('⚠️ Не удалось сохранить город — проверьте интернет')
+      await refresh()
+      return false
+    }
+    return true
+  }
   async function addZone(z: Omit<Zone, 'id'>) { await store.addZone(z); await refresh() }
-  async function deleteZone(id: number) { await store.deleteZone(id); await refresh() }
+  async function deleteZone(id: number) {
+    setZones((list) => list.filter((x) => x.id !== id))
+    await store.deleteZone(id)
+  }
   async function saveSettings(name: string, phone: string, address: string, hours: string) {
     const r = await store.saveStoreSettings(storeId, { name, phone, address, hours })
     if (!r.ok) {
