@@ -98,6 +98,8 @@ python3 native/android/keys/make_keystore.py --out /tmp/keys
 | Файл ключа | `native/android/keys/bozortj-release.p12` |
 | base64 для секрета | `native/android/keys/ANDROID_KEYSTORE_BASE64.txt` |
 
+**Архив в Google Drive:** папка «Ключ бозор тч» → `BozorTJ_Android_Release_Key_v3_PKCS12.zip` — https://drive.google.com/drive/folders/1v2XoS3e_Y77h9j2GiwGXpShucpJucA8Q (доступ только у владельца, не публиковать).
+
 ### Что вставить в GitHub (Settings → Secrets and variables → Actions)
 
 | Имя | Тип | Значение |
