@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { LanguageSwitch, useLang } from './components/lang'
 import { APP_CONTACT, APP_OWNER, APP_VERSION, PRIVACY_URL, TERMS_URL } from './lib/legal'
 import { Icon } from './icons'
@@ -57,7 +57,7 @@ interface AdminProps {
   onAddPromo: (p: Omit<Promo, 'id' | 'used'>) => void
   onTogglePromo: (id: number) => void
   onDeletePromo: (id: number) => void
-  onUpdateZone: (z: Zone) => void
+  onUpdateZone: (z: Zone) => Promise<boolean> | boolean | void
   onAddZone: (z: Omit<Zone, 'id'>) => void
   onDeleteZone: (id: number) => void
   onSaveSettings: (name: string, phone: string, address: string, hours: string) => Promise<{ ok: boolean; error?: string } | void> | void
@@ -912,38 +912,41 @@ function OrderDetailModal(p: {
               </div>
             )}
             {(receipt.status === 'pending' || receipt.status === 'underpaid') && (
-              <div style={{ marginTop: 10 }}>
-                <button
-                  className="btn-primary"
-                  onClick={async () => {
-                    const r = await store.confirmReceipt(o.id)
-                    if (!r.ok) {
-                      p.notify(`⚠️ ${r.error || 'Не удалось подтвердить оплату'}`)
-                      return
-                    }
-                    p.notify(`💰 Заказ №${o.number} оплачен — можно принимать и отправлять в доставку`)
-                    p.onUpdate({})
-                  }}
-                >
-                  💰 Деньги пришли — оплачено
-                </button>
-                <button
-                  className="btn-cancel"
-                  style={{ marginLeft: 8 }}
-                  onClick={async () => {
-                    const r = await store.rejectReceipt(o.id)
-                    if (!r.ok) {
-                      p.notify(`⚠️ ${r.error || 'Не удалось отклонить чек'}`)
-                      return
-                    }
-                    p.notify(`🚫 Чек по заказу №${o.number} отклонён — покупатель может прислать другой`)
-                    p.onUpdate({})
-                  }}
-                >
-                  🚫 Денег нет — отклонить
-                </button>
-                <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
-                  Проверьте зачисление в приложении банка. Фото чека не показываем — решение принимаете вы, заказ станет «оплачен» только после вашего «Деньги пришли».
+              <div>
+                <div className="pay-actions">
+                  <button
+                    className="btn-confirm"
+                    onClick={async () => {
+                      const r = await store.confirmReceipt(o.id)
+                      if (!r.ok) {
+                        p.notify(`⚠️ ${r.error || 'Не удалось подтвердить оплату'}`)
+                        return
+                      }
+                      p.notify(`💰 Заказ №${o.number} оплачен — покупатель сразу увидит «Оплачен»`)
+                      p.onUpdate({})
+                    }}
+                  >
+                    💰 Деньги пришли — оплачено
+                  </button>
+                  <button
+                    className="btn-reject"
+                    onClick={async () => {
+                      const r = await store.rejectReceipt(o.id)
+                      if (!r.ok) {
+                        p.notify(`⚠️ ${r.error || 'Не удалось отклонить чек'}`)
+                        return
+                      }
+                      p.notify(`🚫 Чек по заказу №${o.number} отклонён — покупатель может прислать другой`)
+                      p.onUpdate({})
+                    }}
+                  >
+                    🚫 Денег нет — отклонить
+                  </button>
+                </div>
+                <div className="pay-hint">
+                  Сверьте зачисление в приложении банка. Фото чека не показываем — решение принимаете вы:
+                  заказ станет «оплачен» только после «Деньги пришли». После этого покупателю придёт
+                  «Оплачен», а кнопки «отправить чек» у него больше не будет.
                 </div>
               </div>
             )}
@@ -1319,9 +1322,107 @@ function PromosPage(p: {
 
 /* ---------------- Доставка ---------------- */
 
+/** Строка города в таблице доставки: пока человек печатает — значение живёт в поле,
+ *  на сервер уходит само (через 0,65 с после последней буквы или при потере фокуса). */
+function ZoneRow(p: {
+  z: Zone
+  onUpdate: (z: Zone) => Promise<boolean> | boolean | void
+  onDelete: (id: number) => void
+  notify: (m: string) => void
+}) {
+  const z = p.z
+  const [cost, setCost] = useState(String(z.cost ?? 0))
+  const [freeFrom, setFreeFrom] = useState(z.freeFrom == null ? '' : String(z.freeFrom))
+  const [days, setDays] = useState(z.days || '')
+  const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
+  const timer = useRef<number | null>(null)
+  const typing = useRef(false)
+
+  // Значения с сервера подставляем в поля, только если человек не печатает в строке.
+  useEffect(() => {
+    if (typing.current) return
+    setCost(String(z.cost ?? 0))
+    setFreeFrom(z.freeFrom == null ? '' : String(z.freeFrom))
+    setDays(z.days || '')
+  }, [z.cost, z.freeFrom, z.days])
+
+  const commit = async () => {
+    if (timer.current) { window.clearTimeout(timer.current); timer.current = null }
+    const c = Math.max(0, Math.round(Number(cost) || 0))
+    const f = freeFrom.trim() === '' ? null : Math.max(0, Math.round(Number(freeFrom) || 0))
+    const d = days.trim() || '2–3 дня'
+    if (c === (z.cost ?? 0) && f === (z.freeFrom ?? null) && d === (z.days || '')) {
+      typing.current = false
+      setState('idle')
+      return
+    }
+    setState('saving')
+    let ok = true
+    try {
+      ok = (await p.onUpdate({ ...z, cost: c, freeFrom: f, days: d })) !== false
+    } catch {
+      ok = false
+    }
+    typing.current = false
+    setState(ok ? 'saved' : 'error')
+    if (ok) window.setTimeout(() => setState((s) => (s === 'saved' ? 'idle' : s)), 1800)
+    else p.notify(`⚠️ Не удалось сохранить «${z.city}» — проверьте интернет`)
+  }
+
+  const edit = (set: (v: string) => void) => (e: React.ChangeEvent<HTMLInputElement>) => {
+    typing.current = true
+    set(e.target.value)
+    setState('saving')
+    if (timer.current) window.clearTimeout(timer.current)
+    timer.current = window.setTimeout(() => { void commit() }, 650)
+  }
+  const flush = () => { void commit() }
+  const enter = (e: React.KeyboardEvent<HTMLInputElement>) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }
+  useEffect(() => () => { if (timer.current) window.clearTimeout(timer.current) }, [])
+
+  return (
+    <tr>
+      <td><b>{z.city}</b></td>
+      <td>
+        <input
+          className="zone-num" type="number" inputMode="numeric" min={0} step={1}
+          value={cost} onChange={edit(setCost)} onBlur={flush} onKeyDown={enter}
+          aria-label={`Стоимость доставки, ${z.city}`}
+        />
+      </td>
+      <td>
+        <input
+          className="zone-num" type="number" inputMode="numeric" min={0} step={1} placeholder="—"
+          value={freeFrom} onChange={edit(setFreeFrom)} onBlur={flush} onKeyDown={enter}
+          aria-label={`Бесплатно от, ${z.city}`}
+        />
+      </td>
+      <td>
+        <input
+          className="zone-days" value={days} maxLength={24} placeholder="2–3 дня"
+          onChange={edit(setDays)} onBlur={flush} onKeyDown={enter}
+          aria-label={`Срок доставки, ${z.city}`}
+        />
+      </td>
+      <td>
+        <div className="zone-tail">
+          <span className={`zone-state ${state}`}>
+            {state === 'saving' ? 'сохраняем…' : state === 'saved' ? 'сохранено ✓' : state === 'error' ? 'не сохранилось' : ''}
+          </span>
+          <button
+            className="icon-act danger" title="Убрать город из доставки"
+            onClick={async () => { if (await askConfirm(`Убрать город ${z.city} из доставки?`)) p.onDelete(z.id) }}
+          >🗑</button>
+        </div>
+      </td>
+    </tr>
+  )
+}
+
 function DeliveryPage(p: {
   zones: Zone[]; notify: (m: string) => void
-  onUpdate: (z: Zone) => void; onAdd: (z: Omit<Zone, 'id'>) => void; onDelete: (id: number) => void
+  onUpdate: (z: Zone) => Promise<boolean> | boolean | void
+  onAdd: (z: Omit<Zone, 'id'>) => void; onDelete: (id: number) => void
   store?: Store | null
   onSaveDefaultDelivery?: (storeId: number, price: number) => Promise<{ ok: boolean; error?: string }>
 }) {
@@ -1366,31 +1467,31 @@ function DeliveryPage(p: {
       </div>
       <div className="panel">
         <h3>Города и стоимость доставки</h3>
-        <div className="panel-sub">Эти цены покупатель увидит при оформлении. Изменения применяются сразу — проверь после сохранения в магазине.</div>
-        <table className="tbl">
+        <div className="panel-sub">
+          Эти цены покупатель увидит при оформлении. Меняйте прямо в таблице — значение сохраняется само
+          через полсекунды после того, как вы закончили печатать (или по Enter), и сразу действует в магазине.
+        </div>
+        <table className="tbl zone-tbl">
           <thead><tr><th>Город</th><th>Стоимость, с.</th><th>Бесплатно от, с.</th><th>Срок</th><th /></tr></thead>
           <tbody>
             {p.zones.map((z) => (
-              <tr key={z.id}>
-                <td><b>{z.city}</b></td>
-                <td><input className="inline-num" type="number" value={z.cost} onChange={(e) => p.onUpdate({ ...z, cost: Number(e.target.value) })} /></td>
-                <td><input className="inline-num" type="number" value={z.freeFrom ?? ''} placeholder="—" onChange={(e) => p.onUpdate({ ...z, freeFrom: e.target.value === '' ? null : Number(e.target.value) })} /></td>
-                <td><input style={{ border: '1.5px solid var(--line)', borderRadius: 9, padding: '6px 9px', fontSize: 13, fontWeight: 600, width: 130 }} value={z.days} onChange={(e) => p.onUpdate({ ...z, days: e.target.value })} /></td>
-                <td><button className="icon-act danger" onClick={async () => { if (await askConfirm(`Убрать город ${z.city} из доставки?`)) p.onDelete(z.id) }}>🗑</button></td>
-              </tr>
+              <ZoneRow key={z.id} z={z} onUpdate={p.onUpdate} onDelete={p.onDelete} notify={p.notify} />
             ))}
           </tbody>
         </table>
+        {p.zones.length === 0 && (
+          <p className="hint" style={{ marginTop: 10 }}>Городов пока нет — добавьте первый ниже.</p>
+        )}
       </div>
       <div className="panel">
         <h3>Добавить город</h3>
-        <div style={{ display: 'flex', gap: 9, flexWrap: 'wrap', marginTop: 10 }}>
-          <input style={{ border: '1.5px solid var(--line)', borderRadius: 12, padding: '11px 13px', fontSize: 14, flex: 1, minWidth: 180 }} placeholder="Город, напр. Вандж" value={city} onChange={(e) => setCity(e.target.value)} />
-          <input type="number" style={{ border: '1.5px solid var(--line)', borderRadius: 12, padding: '11px 13px', fontSize: 14, width: 150 }} placeholder="Доставка, с." value={cost} onChange={(e) => setCost(e.target.value)} />
-          <input type="number" style={{ border: '1.5px solid var(--line)', borderRadius: 12, padding: '11px 13px', fontSize: 14, width: 170 }} placeholder="Бесплатно от, с." value={freeFrom} onChange={(e) => setFreeFrom(e.target.value)} />
-          <input style={{ border: '1.5px solid var(--line)', borderRadius: 12, padding: '11px 13px', fontSize: 14, width: 140 }} placeholder="Срок" value={days} onChange={(e) => setDays(e.target.value)} />
+        <div className="zone-add">
+          <input placeholder="Город, напр. Вандж" value={city} onChange={(e) => setCity(e.target.value)} />
+          <input type="number" min={0} placeholder="Доставка, с." value={cost} onChange={(e) => setCost(e.target.value)} />
+          <input type="number" min={0} placeholder="Бесплатно от, с." value={freeFrom} onChange={(e) => setFreeFrom(e.target.value)} />
+          <input placeholder="Срок, напр. 2–3 дня" value={days} onChange={(e) => setDays(e.target.value)} />
           <button className="btn-add" onClick={() => {
-            if (!city.trim() || cost === '') return p.notify('⚠️ Укажи город и стоимость доставки')
+            if (!city.trim() || cost === '') return p.notify('⚠️ Укажите город и стоимость доставки')
             p.onAdd({ city: city.trim(), cost: Number(cost), freeFrom: freeFrom === '' ? null : Number(freeFrom), days: days.trim() || '2–3 дня' })
             setCity(''); setCost(''); setFreeFrom('')
             p.notify('🚚 Город добавлен в доставку')
@@ -1400,6 +1501,7 @@ function DeliveryPage(p: {
     </>
   )
 }
+
 
 /* ---------------- Настройки ---------------- */
 
@@ -2383,15 +2485,16 @@ function SellerReviewsPage(p: { notify: (m: string) => void }) {
           {r.reply ? (
             <div className="rev-reply"><b>Ваш ответ:</b> {r.reply}</div>
           ) : (
-            <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
+            <div className="rev-reply-row">
               <input
                 className="rev-input"
                 placeholder="Ответить покупателю…"
                 value={draft[r.id] || ''}
                 maxLength={600}
                 onChange={(e) => setDraft((d) => ({ ...d, [r.id]: e.target.value }))}
+                onKeyDown={(e) => { if (e.key === 'Enter') send(r.id) }}
               />
-              <button className="rev-add" disabled={busy === r.id} onClick={() => send(r.id)}>
+              <button className="rev-send" disabled={busy === r.id || !(draft[r.id] || '').trim()} onClick={() => send(r.id)}>
                 {busy === r.id ? '…' : 'Ответить'}
               </button>
             </div>
