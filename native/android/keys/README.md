@@ -82,6 +82,36 @@ python3 native/android/keys/make_keystore.py --out /tmp/keys
 - Для Google Play этот ключ — **upload key**; сертификат `bozortj-release.cer` пригодится при первом AAB.
 - Ключ в Git не попадёт: `*.jks`, `*.p12`, `*.cer`, `*.txt` в `native/android/keys/` и архивы ключа в `.gitignore`.
 
+## Актуальный ключ (v3, PKCS12) — сгенерирован 30.12.2026
+
+Файлы лежат **локально** в этой папке (в git не попадают — см. `.gitignore`),
+плюс их надо загрузить в секреты GitHub (см. таблицу ниже).
+
+| Параметр | Значение |
+|---|---|
+| **Alias** | `bozortj` |
+| **Пароль хранилища** | `bozortj123` |
+| **Пароль ключа** | `bozortj123` |
+| **Тип хранилища** | `PKCS12` |
+| **SHA-256 сертификата** | `62d84eaee9f23ae0888e0e03b55175971a7bf7fa687793a2351293e5ff602b83` |
+| **Сертификат действует до** | 01.01.2050 |
+| Файл ключа | `native/android/keys/bozortj-release.p12` |
+| base64 для секрета | `native/android/keys/ANDROID_KEYSTORE_BASE64.txt` |
+
+### Что вставить в GitHub (Settings → Secrets and variables → Actions)
+
+| Имя | Тип | Значение |
+|---|---|---|
+| `ANDROID_KEYSTORE_BASE64` | Secret | содержимое файла `ANDROID_KEYSTORE_BASE64.txt` (одна длинная строка) |
+| `ANDROID_KEYSTORE_PASSWORD` | Secret | `bozortj123` |
+| `ANDROID_KEY_PASSWORD` | Secret | `bozortj123` |
+| `ANDROID_KEY_ALIAS` | Secret | `bozortj` |
+| `ANDROID_CERT_SHA256` | **Variable** | `62d84eaee9f23ae0888e0e03b55175971a7bf7fa687793a2351293e5ff602b83` |
+| `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` | Secret | как раньше (нужны для сборки) |
+
+⚠️ Если оставить в `ANDROID_KEYSTORE_BASE64` старый JKS (v1), сборка упадёт с
+сообщением «ключ в секрете … — старый JKS (v1)» — это как раз тот случай.
+
 ## Если сборка упала на шаге «Prepare release keystore from secret»
 
 | Сообщение | Что значит | Что делать |
