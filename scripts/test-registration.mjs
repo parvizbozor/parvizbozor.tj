@@ -2769,7 +2769,7 @@ console.log('\n19. Дизайн продавца и админки, одно п�
     /\.bell-drop\{[^}]*background:rgba\(255,255,255,\.94\)/.test(css52) &&
       /data-theme=dark\] \.bell-drop\{background:rgba\(13,20,36,\.94\)/.test(css52))
   check('колокольчик: выпадающий список открывается НАД контентом, а не под панелями',
-    /\.bell-wrap\{position:relative;z-index:90\}/.test(css52) && /\.bell-drop\{z-index:60/.test(css52))
+    /\.bell-wrap\{position:relative;z-index:90\}/.test(css52) && /\.bell-drop\{z-index:150/.test(css52))
 }
 
 // 53. Скриншот чека, сборка, доставщики, соцсети, продажи по «Готово», правила.
@@ -2847,6 +2847,13 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   const shop54 = readRel('src/shop.tsx')
   const index54 = readRel('src/index.css')
   const program54 = readRel('src/program.css')
+  const admin54 = readRel('src/admin.tsx')
+
+  check('колокольчик: список рендерится порталом в body (position:fixed) — стеки панели не мешают',
+    /createPortal\(/.test(admin54) && /document\.body/.test(admin54) &&
+      /position: 'fixed', top: pos\.top, right: pos\.right/.test(admin54) &&
+      /window\.addEventListener\('scroll', onScroll, true\)/.test(admin54) &&
+      /data-theme=dark\] \.bell-drop\{background:rgba\(13,20,36,\.94\)/.test(program54))
 
   check('отзывы: список свёрнут по умолчанию и раскрывается кнопкой «Показать отзывы»',
     /const \[revOpen, setRevOpen\]/.test(shop54) && /Показать отзывы \(\{reviews\.length\}\)/.test(shop54) &&
@@ -2866,7 +2873,7 @@ console.log('\n19. Дизайн продавца и админки, одно п�
       /data-theme="dark"\] \.oc-courier-chat \{/.test(index54))
 
   check('уведомления: фон панели почти непрозрачный в обеих темах (<=6%)',
-    /\.bell-drop\{z-index:60;background:rgba\(255,255,255,\.94\)/.test(program54) &&
+    /\.bell-drop\{z-index:150;background:rgba\(255,255,255,\.94\)/.test(program54) &&
       /data-theme=dark\] \.bell-drop\{background:rgba\(13,20,36,\.94\)/.test(program54))
 
   check('контраст: серые подписи и старые цены читаются (var(--gray) вместо #94a3b8)',

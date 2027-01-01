@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { LanguageSwitch, useLang } from './components/lang'
 import { APP_CONTACT, APP_OWNER, APP_VERSION, PRIVACY_URL, TERMS_URL } from './lib/legal'
 import { Icon } from './icons'
@@ -2394,14 +2395,22 @@ const NOTIFY_ICONS: Record<string, string> = {
 /** Звоночек в шапке: что ответил Парвиз по чекам и когда кончается тариф. */
 export function NotificationsBell() {
   const [open, setOpen] = useState(false)
+  const [pos, setPos] = useState<{ top: number; right: number } | null>(null)
   const [items, setItems] = useState<store.AppNotification[]>([])
   const [unread, setUnread] = useState(0)
+  const bellRef = useRef<HTMLButtonElement>(null)
+  const dropRef = useRef<HTMLDivElement>(null)
 
   const reload = useCallback(() => {
     store.loadMyNotifications(30).then((list) => {
       setItems(list)
       setUnread(list.filter((n) => !n.read).length)
     })
+  }, [])
+
+  const closeDrop = useCallback(() => {
+    setOpen(false)
+    setPos(null)
   }, [])
 
   useEffect(() => {
@@ -2414,31 +2423,64 @@ export function NotificationsBell() {
     return () => window.removeEventListener('focus', onFocus)
   }, [reload])
 
+  // Список открыт: закрытие по клику мимо, по Esc, а также при прокрутке или
+  // изменении окна (позиция фиксированная — иначе список «уедет» с кнопки).
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as Node
+      if (dropRef.current?.contains(t) || bellRef.current?.contains(t)) return
+      closeDrop()
+    }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') closeDrop() }
+    const onScroll = (e: Event) => {
+      // прокрутка внутри самого списка — не повод закрывать
+      if (dropRef.current && e.target instanceof Node && dropRef.current.contains(e.target)) return
+      closeDrop()
+    }
+    document.addEventListener('pointerdown', onDown)
+    document.addEventListener('keydown', onKey)
+    window.addEventListener('resize', closeDrop)
+    window.addEventListener('scroll', onScroll, true)
+    return () => {
+      document.removeEventListener('pointerdown', onDown)
+      document.removeEventListener('keydown', onKey)
+      window.removeEventListener('resize', closeDrop)
+      window.removeEventListener('scroll', onScroll, true)
+    }
+  }, [open, closeDrop])
+
   async function readAll() {
     await store.markNotificationsRead()
     setItems((prev) => prev.map((n) => ({ ...n, read: true })))
     setUnread(0)
   }
 
+  function toggle() {
+    const next = !open
+    if (!next) { closeDrop(); return }
+    // Позиция по кнопке: список рендерится порталом в body (position: fixed),
+    // поэтому любые панели/таблицы внутри страницы не могут его перекрыть.
+    const r = bellRef.current?.getBoundingClientRect()
+    setPos(r ? { top: r.bottom + 8, right: Math.max(8, window.innerWidth - r.right) } : { top: 56, right: 12 })
+    setOpen(true)
+    reload()
+    // Колокольчик открыли — значит уведомления увидели: счётчик больше не висит.
+    store.markNotificationsRead().then(() => { setUnread(0); setItems((prev) => prev.map((n) => ({ ...n, read: true }))) }).catch(() => {})
+  }
+
   return (
     <div className="bell-wrap">
       <button
+        ref={bellRef}
         className={`bell-btn ${unread > 0 ? 'has' : ''}`}
-        onClick={() => {
-          const next = !open
-          setOpen(next)
-          if (next) {
-            reload()
-            // Колокольчик открыли — значит уведомления увидели: счётчик больше не висит.
-            store.markNotificationsRead().then(() => { setUnread(0); setItems((prev) => prev.map((n) => ({ ...n, read: true }))) }).catch(() => {})
-          }
-        }}
+        onClick={toggle}
         title="Уведомления"
       >
         🔔{unread > 0 && <span className="bell-cnt">{unread}</span>}
       </button>
-      {open && (
-        <div className="bell-drop">
+      {open && pos && createPortal(
+        <div className="bell-drop" ref={dropRef} style={{ position: 'fixed', top: pos.top, right: pos.right, maxWidth: 'calc(100vw - 16px)' }}>
           <div className="bell-head">
             <b>Уведомления</b>
             {unread > 0 && <button className="link-mini" onClick={readAll}>Прочитать все</button>}
@@ -2459,7 +2501,8 @@ export function NotificationsBell() {
               ))}
             </div>
           )}
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   )
