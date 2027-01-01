@@ -2928,6 +2928,61 @@ console.log('\n19. Дизайн продавца и админки, одно п�
       /Средний чек платформы/.test(parviz55) && /покупатель подтвердил получение/.test(parviz55))
 }
 
+// 56. История склада: отменённые заказы возвращают остатки и стираются, автоочистка 14 дней;
+// полный перевод (сегменты «·», продавец); первый запуск — сперва окно языка.
+{
+  const mig56 = readRel('supabase/migrations/059_stock_history_cleanup.sql')
+  const dict56 = readRel('src/lib/tg-dict.ts')
+  const tg56 = readRel('src/lib/tg.ts')
+  const lang56 = readRel('src/components/lang.tsx')
+  const langCss56 = readRel('src/lang.css')
+  const admin56 = readRel('src/admin.tsx')
+
+  check('история склада: отмена покупателем возвращает остатки и стирает движения заказа',
+    /p_action = 'cancel'/.test(mig56) &&
+      /update public\.product_stock\s*\n\s*set stock = stock \+ v_qty/.test(mig56) &&
+      /delete from public\.stock_moves\s*\n\s*where store_id = v_order\.store_id\s*\n\s*and reason like 'Заказ №' \|\| v_order\.number \|\| ' %'/.test(mig56))
+
+  check('история склада: отмена продавцом тоже возвращает остатки и стирает движения',
+    /create or replace function public\.seller_cancel_order/.test(mig56) &&
+      /stock = stock \+ v_qty/.test(mig56.split('seller_cancel_order')[1]) &&
+      /reason like 'Заказ №' \|\| v_order\.number \|\| ' %'/.test(mig56.split('seller_cancel_order')[1]) &&
+      /delete from public\.payment_submissions where order_id = p_order_id/.test(mig56.split('seller_cancel_order')[1]))
+
+  check('история склада: чтение само стирает движения старше 14 дней (VOLATILE) и есть индекс',
+    /create or replace function public\.get_chain_stock_moves/.test(mig56) &&
+      /language plpgsql\s*\nvolatile/.test(mig56) &&
+      /delete from public\.stock_moves\s*\n\s*where stock_moves\.created_at < now\(\) - interval '14 days'/.test(mig56) &&
+      /stock_moves_created_idx on public\.stock_moves \(created_at\)/.test(mig56))
+
+  check('история склада: в панели продавца подписано «хранится 14 дней»',
+    /Кто и когда менял остатки · хранится 14 дней/.test(admin56))
+
+  check('перевод: смешанные строки разбираются по сегментам «·» (история склада переведётся)',
+    /key\.includes\('·'\)/.test(tg56) && /changed/.test(tg56))
+
+  check('перевод: панель продавца в словаре (навигация, аналитика, уведомления, история)',
+    /"Обзор"/.test(dict56) && /"Склад"/.test(dict56) && /"Аналитика магазина"/.test(dict56) &&
+      /"Топ товаров по выручке"/.test(dict56) && /"История склада"/.test(dict56) &&
+      /"Уведомления"/.test(dict56) && /"🗑 Очистить"/.test(dict56) && /"Прочитать все"/.test(dict56) &&
+      /"хранится 14 дней"/.test(dict56) && /"первый приход"/.test(dict56) && /"движение склада"/.test(dict56))
+
+  const BS = String.fromCharCode(92)
+  check('перевод: строки покупателя и шаблоны с числами (отзывы, остатки, дни)',
+    /"скидки до −25%"/.test(dict56) && /"Товар дня"/.test(dict56) &&
+      tg56.includes('Показать отзывы ' + BS + '((' + BS + 'd+)' + BS + ')') &&
+      tg56.includes('стало (' + BS + 'd+) шт') &&
+      tg56.includes('осталось (' + BS + 'd+) дн'))
+
+  check('первый запуск: окно языка — единственный экран, контент не рисуется до выбора',
+    /if \(!ask\) return <>\{children\}<\/>/.test(lang56) &&
+      (lang56.match(/\{children\}/g) || []).length === 1 &&
+      /lang-gate-backdrop lang-gate-first/.test(lang56))
+
+  check('первый запуск: фон окна языка непрозрачный в обеих темах',
+    /\.lang-gate-first \{/.test(langCss56) && /:root\[data-theme="dark"\] \.lang-gate-first \{/.test(langCss56))
+}
+
 // ============ Итог ============
 
 console.log(`\n${failed === 0 ? '✅' : '❌'} Проверок пройдено: ${passed}, провалено: ${failed}`)

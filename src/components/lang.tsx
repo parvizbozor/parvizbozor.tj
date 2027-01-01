@@ -52,6 +52,7 @@ export function LanguageGate({ children }: { children: ReactNode }) {
   const [ask, setAsk] = useState<boolean>(() => needsLangChoice())
   useLang()
 
+  // Первый запуск: сначала ТОЛЬКО окно выбора языка, остальные окна — после выбора.
   if (!ask) return <>{children}</>
 
   const choose = (lang: Lang) => {
@@ -60,28 +61,25 @@ export function LanguageGate({ children }: { children: ReactNode }) {
   }
 
   return (
-    <>
-      {children}
-      <div className="lang-gate-backdrop" role="dialog" aria-modal="true">
-        <div className="lang-gate">
-          <h2 className="lang-gate-title">Выберите язык</h2>
-          <div className="lang-gate-sub">Забонро интихоб кунед</div>
-          <p className="lang-gate-hint">{t('lang.hint')}</p>
-          <div className="lang-gate-list">
-            <button type="button" className="lang-gate-btn" onClick={() => choose('tg')}>
-              <span className="lang-gate-flag">🇹🇯</span>
-              <span>Тоҷикӣ</span>
-            </button>
-            <button type="button" className="lang-gate-btn" onClick={() => choose('ru')}>
-              <span className="lang-gate-flag">🇷🇺</span>
-              <span>Русский</span>
-            </button>
-          </div>
-          <button type="button" className="lang-gate-continue" onClick={() => choose(detectLang())}>
-            {t('lang.continue')}
+    <div className="lang-gate-backdrop lang-gate-first" role="dialog" aria-modal="true">
+      <div className="lang-gate">
+        <h2 className="lang-gate-title">Выберите язык</h2>
+        <div className="lang-gate-sub">Забонро интихоб кунед</div>
+        <p className="lang-gate-hint">{t('lang.hint')}</p>
+        <div className="lang-gate-list">
+          <button type="button" className="lang-gate-btn" onClick={() => choose('tg')}>
+            <span className="lang-gate-flag">🇹🇯</span>
+            <span>Тоҷикӣ</span>
+          </button>
+          <button type="button" className="lang-gate-btn" onClick={() => choose('ru')}>
+            <span className="lang-gate-flag">🇷🇺</span>
+            <span>Русский</span>
           </button>
         </div>
+        <button type="button" className="lang-gate-continue" onClick={() => choose(detectLang())}>
+          {t('lang.continue')}
+        </button>
       </div>
-    </>
+    </div>
   )
 }
