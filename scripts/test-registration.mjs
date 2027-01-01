@@ -2766,7 +2766,8 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('колокольчик: уведомления приходят звуком и всплывающим сообщением',
     /loadMyNotifications/.test(seller52) && /playBeep/.test(seller52) && /Новое уведомление/.test(seller52))
   check('колокольчик: список уведомлений в шапке непрозрачный в любой теме',
-    /\.bell-drop\{[^}]*background:var\(--card\)/.test(css52))
+    /\.bell-drop\{[^}]*background:rgba\(255,255,255,\.94\)/.test(css52) &&
+      /data-theme=dark\] \.bell-drop\{background:rgba\(13,20,36,\.94\)/.test(css52))
 }
 
 // 53. Скриншот чека, сборка, доставщики, соцсети, продажи по «Готово», правила.
@@ -2821,7 +2822,8 @@ console.log('\n19. Дизайн продавца и админки, одно п�
       /seller_save_socials/.test(mig53) && /get_store_socials/.test(mig53))
   check('соцсети: чат в карточке товара и в заказе покупателя',
     /oc-chat/.test(shop53) && /messengerUrl\('whatsapp'/.test(shop53) &&
-      /Доставщик:/.test(shop53) && /messengerUrl\(courierSnap\.messenger/.test(shop53))
+      /Чат с магазином:/.test(shop53) && /Чат с доставщиком:/.test(shop53) &&
+      /messengerUrl\(courierSnap\.messenger/.test(shop53))
   check('соцсети: продавец заполняет WhatsApp/Facebook/Instagram в настройках',
     /WhatsApp \(номер\)/.test(admin53) && /onSaveSocials/.test(admin53) && /saveStoreSocials/.test(store53))
 
@@ -2836,6 +2838,44 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   check('правила: список для продавца в настройках (и тексты для покупателя)',
     /SELLER_RULES/.test(rules53) && /BUYER_RULES/.test(rules53) && /SELLER_RULES/.test(admin53) &&
       /Правила BozorTJ для продавца/.test(admin53) && /rules-list/.test(admin53))
+}
+
+// 54. Отзывы по нажатию, чат с доставщиком на «Доставке», непрозрачные уведомления, контраст.
+{
+  const shop54 = readRel('src/shop.tsx')
+  const index54 = readRel('src/index.css')
+  const program54 = readRel('src/program.css')
+
+  check('отзывы: список свёрнут по умолчанию и раскрывается кнопкой «Показать отзывы»',
+    /const \[revOpen, setRevOpen\]/.test(shop54) && /Показать отзывы \(\{reviews\.length\}\)/.test(shop54) &&
+      /Свернуть отзывы/.test(shop54) &&
+      /setRevOpen\(false\)\n    setScreen\('detail'\)/.test(shop54))
+  check('отзывы: после отправки своего отзыва список раскрывается сам',
+    /setRevOpen\(true\)\n    store\.loadProductReviews/.test(shop54))
+  check('отзывы: кнопка-переключатель оформлена в обеих темах',
+    /\.shop-app \.rev-toggle \{/.test(index54) && /data-theme="dark"\] \.shop-app \.rev-toggle \{/.test(index54))
+
+  check('чат: в заказе два отдельных блока — с магазином и с доставщиком',
+    /Чат с магазином:/.test(shop54) && /Чат с доставщиком:/.test(shop54) &&
+      /oc-courier-chat/.test(shop54) && /Магазин назначит доставщика — чат появится здесь/.test(shop54))
+  check('чат: блок доставщика виден именно на статусе «Доставка»',
+    /o\.status === 'delivering' && \(\s*<div className="oc-chat oc-courier-chat"/.test(shop54) &&
+      /\.oc-courier-chat \{ border-color/.test(index54) &&
+      /data-theme="dark"\] \.oc-courier-chat \{/.test(index54))
+
+  check('уведомления: фон панели почти непрозрачный в обеих темах (<=6%)',
+    /\.bell-drop\{z-index:60;background:rgba\(255,255,255,\.94\)/.test(program54) &&
+      /data-theme=dark\] \.bell-drop\{background:rgba\(13,20,36,\.94\)/.test(program54))
+
+  check('контраст: серые подписи и старые цены читаются (var(--gray) вместо #94a3b8)',
+    /\.tl-dot span \{ font-size: 7\.5px; color:var\(--gray\)/.test(index54) &&
+      /\.p-rate span \{ color:var\(--gray\); font-weight:600; \}/.test(index54) &&
+      /\.shop-app \.rev-empty \{ font-size: 12px; color: var\(--gray\)/.test(index54) &&
+      /\.tl-dot span\{color:var\(--gray\)/.test(program54) && /\.tbl th\{[^}]*color:var\(--gray\)/.test(program54))
+  check('контраст: тёмные плейсхолдеры и старые цены в тёмной теме читаются',
+    /placeholder \{ color: #a9b8cd; \}/.test(index54) && /placeholder\{color:#a9b8cd\}/.test(program54) &&
+      /data-theme="dark"\] \.p-old, :root\[data-theme="dark"\] \.d-old \{ color: #93a2ba; \}/.test(index54) &&
+      /data-theme=dark\] \.login-card \.field input::placeholder\{color:#64748b\}/.test(program54))
 }
 
 // ============ Итог ============
