@@ -218,6 +218,28 @@ export default function Parviz(props: ParvizProps) {
   const attention = stores.filter((s) => s.access === 'pending' || s.access === 'paused' || s.access === 'trial')
   const topIncome = [...stores].filter((s) => s.platformIncome > 0).sort((a, b) => b.platformIncome - a.platformIncome).slice(0, 6)
   const maxIncome = topIncome[0]?.platformIncome || 1
+
+  // ============ Доход магазинов: реальный оборот по завершённым заказам ============
+  const DAY = 86_400_000
+  const pvDayKey = (date: string) => {
+    const m = /(\d{2})\.(\d{2})\.(\d{4})/.exec(date || '')
+    return m ? new Date(`${m[3]}-${m[2]}-${m[1]}T00:00:00`).getTime() : 0
+  }
+  const pvStoreRev = stores
+    .map((s) => {
+      const os = orders.filter((o) => o.store_id === s.id && o.status === 'delivered')
+      const rev = os.reduce((a, o) => a + o.total, 0)
+      const cutoff = Date.now() - 30 * DAY
+      const last30 = os.filter((o) => pvDayKey(o.date) >= cutoff).reduce((a, o) => a + o.total, 0)
+      return { s, rev, count: os.length, avg: os.length ? rev / os.length : 0, last30 }
+    })
+    .sort((a, b) => b.rev - a.rev)
+  const pvTotalRev = pvStoreRev.reduce((a, x) => a + x.rev, 0)
+  const pvTotalOrders = pvStoreRev.reduce((a, x) => a + x.count, 0)
+  const pvAvgOrder = pvTotalOrders ? pvTotalRev / pvTotalOrders : 0
+  const pvRev30 = pvStoreRev.reduce((a, x) => a + x.last30, 0)
+  const pvActiveSellers = pvStoreRev.filter((x) => x.count > 0).length
+  const pvRevMax = Math.max(1, ...pvStoreRev.map((x) => x.rev))
   const countByStore = (id: number) => products.filter((p) => p.storeId === id && p.active).length
   const countByCategory = (slug: string) =>
     slug === 'all' ? products.filter((p) => p.active).length : products.filter((p) => p.active && p.category === slug).length
@@ -365,9 +387,33 @@ export default function Parviz(props: ParvizProps) {
               </div>
             </div>
 
+            {/* ============ Доход магазинов: оборот по завершённым заказам ============ */}
+            <div className="panel ana-panel">
+              <h3>🏪 Доход магазинов</h3>
+              <div className="panel-sub">Реальный оборот по завершённым заказам (покупатель подтвердил получение)</div>
+
+              <div className="stat-row ana-mini">
+                <div className="stat-card"><div className="ic" style={{ background: '#dcfce7' }}>💰</div><div className="sv">{fmt(pvTotalRev)} с.</div><div className="sl">Оборот магазинов всего</div></div>
+                <div className="stat-card"><div className="ic" style={{ background: '#dbeafe' }}>📈</div><div className="sv">{fmt(pvRev30)} с.</div><div className="sl">За последние 30 дней</div></div>
+                <div className="stat-card"><div className="ic" style={{ background: '#ede9fe' }}>🧾</div><div className="sv">{pvAvgOrder > 0 ? fmt(Math.round(pvAvgOrder)) : 0} с.</div><div className="sl">Средний чек платформы</div></div>
+                <div className="stat-card"><div className="ic" style={{ background: '#ffedd5' }}>🏪</div><div className="sv">{pvActiveSellers} / {stores.length}</div><div className="sl">Продают / всего</div></div>
+              </div>
+
+              {pvStoreRev.filter((x) => x.count > 0).length === 0 && (
+                <p className="muted">Пока ни один магазин не завершил заказы — оборот появится после первых «Готово».</p>
+              )}
+              {pvStoreRev.filter((x) => x.count > 0).slice(0, 8).map((x) => (
+                <div className="bar-row" key={x.s.id}>
+                  <span className="bl" title={x.s.name}>{x.s.emoji} {x.s.name}</span>
+                  <span className="bt"><span className="bf" style={{ display: 'block', width: `${Math.max(5, (x.rev / pvRevMax) * 100)}%` }} /></span>
+                  <span className="bv">{fmt(x.rev)} с. · {x.count} зак. · ср. {fmt(Math.round(x.avg))} с. · 30д {fmt(x.last30)} с.</span>
+                </div>
+              ))}
+            </div>
+
             <div className="dash-grid">
               <div className="panel">
-                <h3>🏆 Доход с магазинов</h3>
+                <h3>🏆 Доход платформы с магазинов</h3>
                 <div className="panel-sub">Подписка + комиссия платформы за месяц</div>
                 {topIncome.map((s) => (
                   <div className="bar-row" key={s.id}>

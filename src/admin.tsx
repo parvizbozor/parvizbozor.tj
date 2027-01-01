@@ -152,6 +152,67 @@ export default function Admin(props: AdminProps) {
   const doneCount = sellerOrders.filter((o) => o.status === 'delivered').length
   const lowStock = storeProducts.filter((p) => p.active && p.stock <= 5)
   const topProducts = [...storeProducts].sort((a, b) => b.sales - a.sales).slice(0, 5)
+
+  // ============ Аналитика магазина: период, доход по дням, топ товаров, филиалы, города ============
+  const [anaPeriod, setAnaPeriod] = useState<7 | 30 | 90 | 0>(30)
+  const DAY = 86_400_000
+  const anaDayKey = (date: string) => {
+    const m = /(\d{2})\.(\d{2})\.(\d{4})/.exec(date || '')
+    return m ? `${m[3]}-${m[2]}-${m[1]}` : ''
+  }
+  const anaCutoff = anaPeriod ? Date.now() - anaPeriod * DAY : 0
+  const anaOrders = sellerOrders.filter((o) => {
+    if (o.status === 'cancelled') return false
+    const key = anaDayKey(o.date)
+    if (!key) return false
+    return new Date(key + 'T00:00:00').getTime() >= anaCutoff
+  })
+  const anaDelivered = anaOrders.filter((o) => o.status === 'delivered')
+  const anaRevenue = anaDelivered.reduce((s, o) => s + o.total, 0)
+  const anaAvg = anaDelivered.length ? anaRevenue / anaDelivered.length : 0
+  // Доход по дням: последние 14 дней выбранного периода, включая пустые дни.
+  const anaByDay = new Map<string, number>()
+  for (const o of anaDelivered) {
+    const key = anaDayKey(o.date)
+    if (key) anaByDay.set(key, (anaByDay.get(key) || 0) + o.total)
+  }
+  const anaDays: { key: string; label: string; total: number }[] = []
+  for (let i = 13; i >= 0; i -= 1) {
+    const d = new Date(Date.now() - i * DAY)
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    anaDays.push({ key, label: `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}`, total: anaByDay.get(key) || 0 })
+  }
+  const anaDayMax = Math.max(1, ...anaDays.map((d) => d.total))
+  // Топ товаров по выручке за период.
+  const anaProdMap = new Map<number, { name: string; qty: number; sum: number }>()
+  for (const o of anaDelivered) {
+    for (const it of o.items) {
+      const cur = anaProdMap.get(it.productId) || { name: it.name, qty: 0, sum: 0 }
+      cur.qty += it.qty
+      cur.sum += it.price * it.qty
+      anaProdMap.set(it.productId, cur)
+    }
+  }
+  const anaTopProducts = [...anaProdMap.entries()].map(([id, v]) => ({ id, ...v })).sort((a, b) => b.sum - a.sum).slice(0, 5)
+  const anaTopMax = Math.max(1, ...anaTopProducts.map((p) => p.sum))
+  // По филиалам и по городам.
+  const anaBranchMap = new Map<number, number>()
+  for (const o of anaDelivered) anaBranchMap.set(o.store_id, (anaBranchMap.get(o.store_id) || 0) + o.total)
+  const anaBranches = [...anaBranchMap.entries()]
+    .map(([id, sum]) => ({ id, name: props.stores.find((s) => s.id === id)?.name || `Филиал №${id}`, sum }))
+    .sort((a, b) => b.sum - a.sum).slice(0, 5)
+  const anaBranchMax = Math.max(1, ...anaBranches.map((b) => b.sum))
+  const anaCityMap = new Map<string, { count: number; sum: number }>()
+  for (const o of anaOrders) {
+    const cur = anaCityMap.get(o.city) || { count: 0, sum: 0 }
+    cur.count += 1
+    cur.sum += o.status === 'delivered' ? o.total : 0
+    anaCityMap.set(o.city, cur)
+  }
+  const anaCities = [...anaCityMap.entries()].map(([city, v]) => ({ city, ...v })).sort((a, b) => b.count - a.count).slice(0, 5)
+  const anaCityMax = Math.max(1, ...anaCities.map((c) => c.count))
+  const anaCash = anaOrders.filter((o) => o.paymentMethod === 'cash').length
+  const anaOnline = anaOrders.filter((o) => o.paymentMethod === 'online_pending').length
   const maxSales = topProducts[0]?.sales || 1
   const selectedOrder = sellerOrders.find((o) => o.id === selectedOrderId) || orders.find((o) => o.id === selectedOrderId) || null
 
@@ -269,6 +330,76 @@ export default function Admin(props: AdminProps) {
                 <div className="sv">{storeProducts.filter((p) => p.active).length}</div>
                 <div className="sl">Товаров в магазине</div>
                 <div className="sd bad" style={{ color: lowStock.length ? '#d97706' : '#16a34a' }}>{lowStock.length ? `заканчиваются: ${lowStock.length} шт` : 'остатков хватает ✓'}</div>
+              </div>
+            </div>
+
+            {/* ============ Аналитика магазина ============ */}
+            <div className="panel ana-panel">
+              <div className="ana-head">
+                <h3>📈 Аналитика магазина</h3>
+                <div className="ana-chips">
+                  {([7, 30, 90, 0] as const).map((p) => (
+                    <button key={p} className={`chip-f ${anaPeriod === p ? 'on' : ''}`} onClick={() => setAnaPeriod(p)}>
+                      {p === 0 ? 'Всё время' : `${p} дней`}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="panel-sub">{anaPeriod === 0 ? 'За всё время' : `За последние ${anaPeriod} дней`} · доход считается только по завершённым заказам</div>
+
+              <div className="stat-row ana-mini">
+                <div className="stat-card"><div className="ic" style={{ background: '#dcfce7' }}>💰</div><div className="sv">{fmt(anaRevenue)} с.</div><div className="sl">Доход за период</div></div>
+                <div className="stat-card"><div className="ic" style={{ background: '#dbeafe' }}>🧾</div><div className="sv">{anaAvg > 0 ? fmt(Math.round(anaAvg)) : 0} с.</div><div className="sl">Средний чек</div></div>
+                <div className="stat-card"><div className="ic" style={{ background: '#ede9fe' }}>🛒</div><div className="sv">{anaDelivered.length}</div><div className="sl">Завершённых заказов</div></div>
+                <div className="stat-card"><div className="ic" style={{ background: '#ffedd5' }}>💳</div><div className="sv">{anaOnline} / {anaCash}</div><div className="sl">Онлайн / наличные</div></div>
+              </div>
+
+              <div className="ana-grid">
+                <div className="ana-col">
+                  <h4>📅 Доход по дням</h4>
+                  <div className="nv-bars ana-bars">
+                    {anaDays.map((d) => (
+                      <div key={d.key} title={`${d.label}: ${fmt(d.total)} с.`}>
+                        <i style={{ height: `${Math.max(3, (d.total / anaDayMax) * 100)}%` }} />
+                        <span>{d.total > 0 ? fmt(d.total) : ''}</span>
+                        <em>{d.label}</em>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                <div className="ana-col">
+                  <h4>🏆 Топ товаров по выручке</h4>
+                  {anaTopProducts.length === 0 && <p className="muted">Пока нет завершённых заказов за период.</p>}
+                  {anaTopProducts.map((p) => (
+                    <div className="bar-row" key={p.id}>
+                      <span className="bl" title={p.name}>{p.name}</span>
+                      <span className="bt"><span className="bf" style={{ display: 'block', width: `${Math.max(6, (p.sum / anaTopMax) * 100)}%` }} /></span>
+                      <span className="bv">{fmt(p.sum)} с. · {p.qty} шт</span>
+                    </div>
+                  ))}
+                </div>
+                <div className="ana-col">
+                  <h4>🏬 По филиалам</h4>
+                  {anaBranches.length === 0 && <p className="muted">Нет данных за период.</p>}
+                  {anaBranches.map((b) => (
+                    <div className="bar-row" key={b.id}>
+                      <span className="bl" title={b.name}>{b.name}</span>
+                      <span className="bt"><span className="bf" style={{ display: 'block', width: `${Math.max(6, (b.sum / anaBranchMax) * 100)}%` }} /></span>
+                      <span className="bv">{fmt(b.sum)} с.</span>
+                    </div>
+                  ))}
+                </div>
+                <div className="ana-col">
+                  <h4>📍 По городам</h4>
+                  {anaCities.length === 0 && <p className="muted">Нет заказов за период.</p>}
+                  {anaCities.map((c) => (
+                    <div className="bar-row" key={c.city}>
+                      <span className="bl">{c.city}</span>
+                      <span className="bt"><span className="bf" style={{ display: 'block', width: `${Math.max(6, (c.count / anaCityMax) * 100)}%` }} /></span>
+                      <span className="bv">{c.count} зак. · {fmt(c.sum)} с.</span>
+                    </div>
+                  ))}
+                </div>
               </div>
             </div>
 
@@ -2483,7 +2614,22 @@ export function NotificationsBell() {
         <div className="bell-drop" ref={dropRef} style={{ position: 'fixed', top: pos.top, right: pos.right, maxWidth: 'calc(100vw - 16px)' }}>
           <div className="bell-head">
             <b>Уведомления</b>
-            {unread > 0 && <button className="link-mini" onClick={readAll}>Прочитать все</button>}
+            <span style={{ display: 'flex', gap: 10 }}>
+              {unread > 0 && <button className="link-mini" onClick={readAll}>Прочитать все</button>}
+              {items.length > 0 && (
+                <button
+                  className="link-mini"
+                  onClick={async () => {
+                    await store.clearMyNotifications()
+                    setItems([])
+                    setUnread(0)
+                  }}
+                  title="Удалить все уведомления, чтобы база не росла"
+                >
+                  🗑 Очистить
+                </button>
+              )}
+            </span>
           </div>
           {items.length === 0 ? (
             <div className="empty-hint">Пока тихо. Здесь появятся ответы по чекам и напоминания об оплате.</div>

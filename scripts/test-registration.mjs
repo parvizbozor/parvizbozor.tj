@@ -2887,6 +2887,47 @@ console.log('\n19. Дизайн продавца и админки, одно п�
       /data-theme=dark\] \.login-card \.field input::placeholder\{color:#64748b\}/.test(program54))
 }
 
+// 55. Чек на карточке заказа, чистка уведомлений, аналитика магазина и доход магазинов у Парвиза.
+{
+  const mig55 = readRel('supabase/migrations/058_receipt_info_notifications_cleanup.sql')
+  const store55 = readRel('src/store.ts')
+  const shop55 = readRel('src/shop.tsx')
+  const admin55 = readRel('src/admin.tsx')
+  const parviz55 = readRel('src/parviz.tsx')
+  const program55 = readRel('src/program.css')
+
+  check('чек на карточке заказа: RPC с гвардом (email или код оплаты), без фото и OCR-текста',
+    /create or replace function public\.order_receipt_info/.test(mig55) &&
+      /upper\(btrim\(p_code\)\) <> upper\(coalesce\(o\.payment_code, ''\)\)/.test(mig55) &&
+      /lower\(btrim\(p_email\)\) <> lower\(o\.buyer_email\)/.test(mig55) &&
+      !/ocr_text|receipt_url/.test(mig55.split('order_receipt_info')[1].split('Автоочистка')[0]) &&
+      /grant execute on function public\.order_receipt_info/.test(mig55))
+  check('чек на карточке заказа: клиент тянет данные и показывает на карточке',
+    /loadOrderReceiptInfo/.test(store55) && /receipts\[o\.id\]\?\.receipt/.test(shop55) &&
+      /oc-receipt/.test(shop55) && /Подтверждён продавцом/.test(shop55) &&
+      /Ждёт подтверждения продавца/.test(shop55) && /oc-receipt \{/.test(program55))
+
+  check('уведомления: старше 14 дней удаляются сами (my_notifications VOLATILE с очисткой)',
+    /interval '14 days'/.test(mig55) && /delete from public\.notifications\s*\n\s*where created_at < now\(\) - interval '14 days'/.test(mig55) &&
+      /my_notifications\(p_limit integer default 30\)/.test(mig55) &&
+      /language plpgsql\nvolatile/.test(mig55))
+  check('уведомления: кнопка «Очистить» и RPC notifications_clear',
+    /create or replace function public\.notifications_clear/.test(mig55) && /clearMyNotifications/.test(store55) &&
+      /🗑 Очистить/.test(admin55) && /notifications_created_idx/.test(mig55))
+
+  check('чат доставщика: если мессенджера нет — контакт магазина как запасной путь',
+    /WhatsApp магазина/.test(shop55) && /доставщик не указал мессенджер/.test(shop55))
+
+  check('аналитика магазина: период, доход по дням, топ товаров, филиалы, города',
+    /Аналитика магазина/.test(admin55) && /ana-chips/.test(admin55) && /Доход по дням/.test(admin55) &&
+      /Топ товаров по выручке/.test(admin55) && /По филиалам/.test(admin55) && /По городам/.test(admin55) &&
+      /Средний чек/.test(admin55) && /ana-bars/.test(program55) && /ana-grid/.test(program55))
+
+  check('парвиз: дешборд дохода магазинов по завершённым заказам',
+    /Доход магазинов/.test(parviz55) && /Оборот магазинов всего/.test(parviz55) &&
+      /Средний чек платформы/.test(parviz55) && /покупатель подтвердил получение/.test(parviz55))
+}
+
 // ============ Итог ============
 
 console.log(`\n${failed === 0 ? '✅' : '❌'} Проверок пройдено: ${passed}, провалено: ${failed}`)
