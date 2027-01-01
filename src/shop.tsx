@@ -380,6 +380,7 @@ export default function Shop(props: ShopProps) {
     setSelectedId(id)
     setGalleryIdx(0)
     setDetailQty(1)
+    setRevOpen(false)
     setScreen('detail')
   }
 
@@ -681,7 +682,9 @@ export default function Shop(props: ShopProps) {
   // Сеть пропала — честно говорим, что показываем из кэша, и блокируем оплату.
   const [offline, setOffline] = useState(() => typeof navigator !== 'undefined' && navigator.onLine === false)
   // Отзывы о товаре: список в карточке + форма «как вам товар?».
+  // Список свёрнут по умолчанию — раскрывается кнопкой «Показать отзывы».
   const [reviews, setReviews] = useState<store.ProductReview[]>([])
+  const [revOpen, setRevOpen] = useState(false)
   const [reviewFor, setReviewFor] = useState<{ order?: DemoOrder; productId?: number; name?: string } | null>(null)
   const [reviewPick, setReviewPick] = useState(0)
   const [reviewStars, setReviewStars] = useState(0)
@@ -791,6 +794,7 @@ export default function Shop(props: ShopProps) {
     setReviewFor(null)
     setReviewStars(0)
     setReviewText('')
+    setRevOpen(true)
     store.loadProductReviews(productId, 5).then(setReviews).catch(() => undefined)
   }
 
@@ -1175,14 +1179,23 @@ export default function Shop(props: ShopProps) {
                   </div>
                   {reviews.length === 0 ? (
                     <div className="rev-empty">Отзывов пока нет — станьте первым, кто поделится впечатлением.</div>
+                  ) : !revOpen ? (
+                    <button className="rev-toggle" onClick={() => setRevOpen(true)}>
+                      👁 Показать отзывы ({reviews.length})
+                    </button>
                   ) : (
-                    reviews.map((r) => (
-                      <div className="rev-item" key={r.id}>
-                        <div className="rev-top"><b>{r.author}</b><span className="rev-stars">{'★'.repeat(r.rating)}{'☆'.repeat(Math.max(0, 5 - r.rating))}</span><span className="rev-date">{r.createdAt}</span></div>
-                        {r.text ? <div className="rev-text">{r.text}</div> : null}
-                        {r.reply ? <div className="rev-reply"><b>Ответ магазина:</b> {r.reply}</div> : null}
-                      </div>
-                    ))
+                    <>
+                      {reviews.map((r) => (
+                        <div className="rev-item" key={r.id}>
+                          <div className="rev-top"><b>{r.author}</b><span className="rev-stars">{'★'.repeat(r.rating)}{'☆'.repeat(Math.max(0, 5 - r.rating))}</span><span className="rev-date">{r.createdAt}</span></div>
+                          {r.text ? <div className="rev-text">{r.text}</div> : null}
+                          {r.reply ? <div className="rev-reply"><b>Ответ магазина:</b> {r.reply}</div> : null}
+                        </div>
+                      ))}
+                      {reviews.length > 1 && (
+                        <button className="rev-toggle" onClick={() => setRevOpen(false)}>▲ Свернуть отзывы</button>
+                      )}
+                    </>
                   )}
                 </div>
                 <div className="price-block">
@@ -1227,7 +1240,7 @@ export default function Shop(props: ShopProps) {
                       if (links.length === 0) return null
                       return (
                         <div className="oc-chat" style={{ marginTop: 9 }}>
-                          <span className="oc-chat-label">💬 Чат:</span>
+                          <span className="oc-chat-label">💬 Чат с магазином:</span>
                           {links.map((l) => (
                             <a key={l.label} href={l.url} target="_blank" rel="noreferrer">{l.label}</a>
                           ))}
@@ -1269,7 +1282,7 @@ export default function Shop(props: ShopProps) {
                       <span>{z.days} · {z.freeFrom != null ? `бесплатно от ${fmt(z.freeFrom)} с.` : `${fmt(z.cost)} с.`}</span>
                     </div>
                   ))}
-                  <p style={{ fontSize: 12, color: '#94a3b8', marginTop: 7 }}>В другие города и районы — менеджер уточнит после заказа.</p>
+                  <p style={{ fontSize: 12, color: 'var(--gray)', marginTop: 7 }}>В другие города и районы — менеджер уточнит после заказа.</p>
                 </div>
 
                 {selected.stock > 0 && (
@@ -1797,7 +1810,7 @@ export default function Shop(props: ShopProps) {
                           <span style={{ flex: 1 }}>{it.name} × {it.qty}</span><span style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>{fmt(it.price * it.qty)} с.</span>
                         </div>
                       ))}
-                      <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4, color: '#94a3b8' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4, color: 'var(--gray)' }}>
                         <span>Доставка {o.promo ? `· промокод ${o.promo}` : ''}</span><span>{o.delivery === 0 ? 'бесплатно' : `${fmt(o.delivery)} с.`}</span>
                       </div>
                     </div>
@@ -1815,20 +1828,28 @@ export default function Shop(props: ShopProps) {
                         🚚 {etaLeft > 0 ? `Прибудет примерно через ${etaLeft} мин` : 'Курьер уже должен быть на месте'} · <b>{whenText(o.etaAt)}</b>
                       </div>
                     ) : null}
-                    {o.status !== 'cancelled' && (chatStore.length > 0 || courierSnap) && (
+                    {o.status !== 'cancelled' && chatStore.length > 0 && (
                       <div className="oc-chat">
-                        <span className="oc-chat-label">💬 Чат:</span>
+                        <span className="oc-chat-label">💬 Чат с магазином:</span>
                         {chatStore.map((l) => (
                           <a key={l.label} href={l.url} target="_blank" rel="noreferrer">{l.label}</a>
                         ))}
-                        {courierSnap && (
+                      </div>
+                    )}
+                    {/* Заказ в доставке: отдельный чат с доставщиком (кроме чата с магазином). */}
+                    {o.status === 'delivering' && (
+                      <div className="oc-chat oc-courier-chat">
+                        <span className="oc-chat-label">🛵 Чат с доставщиком:</span>
+                        {courierSnap ? (
                           <>
-                            <span className="oc-chat-courier">Доставщик: <b>{courierSnap.name || '—'}</b></span>
+                            <span className="oc-chat-courier"><b>{courierSnap.name || 'Доставщик'}</b></span>
                             {courierSnap.phone && <a href={`tel:${courierSnap.phone}`}>📞 {courierSnap.phone}</a>}
                             {courierUrl && (
                               <a href={courierUrl} target="_blank" rel="noreferrer">Написать в {store.MESSENGER_LABELS[(courierSnap.messenger || 'whatsapp') as store.MessengerKind] || 'мессенджер'}</a>
                             )}
                           </>
+                        ) : (
+                          <span className="oc-chat-courier">Магазин назначит доставщика — чат появится здесь</span>
                         )}
                       </div>
                     )}
