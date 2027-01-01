@@ -698,6 +698,21 @@ export default function Shop(props: ShopProps) {
     return () => { alive = false }
   }, [reviewProductId])
 
+  // Данные чека прямо на карточке заказа: банк, сумма, номер операции и решение продавца.
+  const [receipts, setReceipts] = useState<Record<number, store.OrderReceiptInfo | undefined>>({})
+  useEffect(() => {
+    if (screen !== 'orders') return
+    let alive = true
+    for (const o of orders) {
+      if (o.paymentMethod !== 'online_pending' || receipts[o.id]) continue
+      store.loadOrderReceiptInfo(o.id, buyer?.email || '', o.paymentCode || '')
+        .then((info) => { if (alive && info) setReceipts((prev) => ({ ...prev, [o.id]: info })) })
+        .catch(() => undefined)
+    }
+    return () => { alive = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [screen, orders])
+
   useEffect(() => {
     const up = () => setOffline(false)
     const down = () => setOffline(true)
@@ -1823,6 +1838,22 @@ export default function Shop(props: ShopProps) {
                       </span>
                       <b style={{ fontSize: 15 }}>Итого: {fmt(o.total)} с.</b>
                     </div>
+                    {/* Данные чека из базы — прямо на карточке заказа. */}
+                    {o.paymentMethod === 'online_pending' && receipts[o.id]?.receipt && (() => {
+                      const r = receipts[o.id]!.receipt!
+                      const bankLabel = ({ dcity: 'DC City', amonat: 'DC Кошелёк', alif: 'Alif', eskhata: 'Эсхата' } as Record<string, string>)[r.bank] || r.bank || 'чек'
+                      return (
+                        <div className="oc-receipt">
+                          <span className="ocr-line">🧾 Чек: <b>{bankLabel}</b> · {r.amount != null ? `${fmt(r.amount)} с.` : 'сумма по чеку'} · {r.operation ? `№${r.operation}` : 'без номера'} · {r.receiptAt || r.submittedAt}</span>
+                          <span className={`ocr-state ocr-${r.status}`}>
+                            {r.status === 'approved' ? '✓ Подтверждён продавцом'
+                              : r.status === 'rejected' ? `✕ Отклонён${r.note ? ` — ${r.note}` : ''}`
+                              : r.status === 'underpaid' ? `⚠ Недоплата${r.expected != null && r.amount != null ? ` — не хватает ${fmt(r.expected - r.amount)} с.` : ''}`
+                              : '⏳ Ждёт подтверждения продавца'}
+                          </span>
+                        </div>
+                      )
+                    })()}
                     {o.status === 'delivering' && o.etaAt ? (
                       <div style={{ marginTop: 6, fontSize: 12, color: '#475569' }}>
                         🚚 {etaLeft > 0 ? `Прибудет примерно через ${etaLeft} мин` : 'Курьер уже должен быть на месте'} · <b>{whenText(o.etaAt)}</b>
@@ -1846,6 +1877,13 @@ export default function Shop(props: ShopProps) {
                             {courierSnap.phone && <a href={`tel:${courierSnap.phone}`}>📞 {courierSnap.phone}</a>}
                             {courierUrl && (
                               <a href={courierUrl} target="_blank" rel="noreferrer">Написать в {store.MESSENGER_LABELS[(courierSnap.messenger || 'whatsapp') as store.MessengerKind] || 'мессенджер'}</a>
+                            )}
+                            {/* У доставщика не указан мессенджер — даём контакт магазина, чтобы связаться всё равно было можно. */}
+                            {!courierUrl && orderStore && store.messengerUrl('whatsapp', orderStore.whatsapp || '', orderStore.phone) && (
+                              <>
+                                <a href={store.messengerUrl('whatsapp', orderStore.whatsapp || '', orderStore.phone)} target="_blank" rel="noreferrer">WhatsApp магазина</a>
+                                <span className="oc-chat-courier">доставщик не указал мессенджер</span>
+                              </>
                             )}
                           </>
                         ) : (

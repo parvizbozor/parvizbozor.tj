@@ -2653,6 +2653,58 @@ export async function markNotificationsRead(ids?: number[]): Promise<number> {
   return Number(n ?? 0)
 }
 
+/** Очистить свои уведомления (кнопка «Очистить» у колокольчика): база не растёт. */
+export async function clearMyNotifications(): Promise<number> {
+  if (!(LIVE && supabase)) return 0
+  const n = await rpc<number>('notifications_clear', { p_all: true })
+  return Number(n ?? 0)
+}
+
+/** Данные чека для карточки заказа покупателя (без фото и OCR-текста — только цифры). */
+export interface OrderReceiptInfo {
+  paymentStatus: string
+  receipt: {
+    id: number
+    status: string
+    amount: number | null
+    expected: number | null
+    bank: string
+    operation: string | null
+    receiptAt: string
+    submittedAt: string
+    decidedAt: string | null
+    note: string
+  } | null
+}
+
+export async function loadOrderReceiptInfo(orderId: number, email: string, code = ''): Promise<OrderReceiptInfo | null> {
+  if (!(LIVE && supabase)) return null
+  const r = await rpcResult<Record<string, unknown>>('order_receipt_info', {
+    p_order_id: orderId,
+    p_email: email,
+    p_code: code,
+  })
+  if (!r.data?.ok) return null
+  const s = (r.data.receipt ?? null) as Record<string, unknown> | null
+  return {
+    paymentStatus: String(r.data.payment_status ?? ''),
+    receipt: s
+      ? {
+          id: Number(s.id ?? 0),
+          status: String(s.status ?? 'pending'),
+          amount: s.amount == null ? null : Number(s.amount),
+          expected: s.expected == null ? null : Number(s.expected),
+          bank: String(s.bank ?? ''),
+          operation: s.operation == null ? null : String(s.operation),
+          receiptAt: toDateTimeHuman(s.receipt_at as string),
+          submittedAt: toDateTimeHuman(s.submitted_at as string),
+          decidedAt: s.decided_at ? toDateTimeHuman(s.decided_at as string) : null,
+          note: String(s.note ?? ''),
+        }
+      : null,
+  }
+}
+
 /** Ручная выдача доступа: магазин → тариф → до какой даты. */
 export async function adminGrantAccess(
   storeId: number,
