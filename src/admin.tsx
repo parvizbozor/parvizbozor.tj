@@ -2490,7 +2490,7 @@ function StockPage(p: {
 
       <div className="panel">
         <h3>🕒 История склада</h3>
-        <div className="panel-sub">Кто и когда менял остатки</div>
+        <div className="panel-sub">Кто и когда менял остатки · хранится 14 дней</div>
         {p.moves.length === 0 && <div className="empty-hint">Движений пока не было.</div>}
         {p.moves.map((m, i) => {
           const product = p.products.find((x) => x.id === m.productId)

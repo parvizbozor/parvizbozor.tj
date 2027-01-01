@@ -24,6 +24,16 @@ const PATTERNS: Array<[RegExp, string]> = [
   [/^Скидка: ?(.+)$/, 'Тахфиф: $1'],
   [/^К оплате: ?(.+)$/, 'Барои пардохт: $1'],
   [/^Операция № ?(.+)$/, 'Амалиёти № $1'],
+  [/^Показать отзывы \((\d+)\)$/, 'Нишон додани шарҳҳо ($1)'],
+  [/^(\d+) (отзыв|отзыва|отзывов)$/, '$1 шарҳ'],
+  [/^осталось (\d+) шт$/, '$1 дона мондааст'],
+  [/^Осталось (\d+) шт — успей купить$/, '$1 дона мондааст — зуд бошед'],
+  [/^Прибудет примерно через (\d+) мин$/, 'Тақрибан баъди $1 дақиқа ме расад'],
+  [/^заканчиваются: (\d+) шт$/, 'тамом мешавад: $1 дона'],
+  [/^· осталось (\d+) дн\.$/, '· $1 рӯз монд'],
+  [/^стало (\d+) шт$/, '$1 дона шуд'],
+  [/^За последние (\d+) дней$/, 'Дар охирин $1 рӯз'],
+  [/^(\d+) зак\.$/, '$1 фармоиш'],
 ]
 
 export function translateLine(input: string): string | null {
@@ -33,6 +43,31 @@ export function translateLine(input: string): string | null {
   if (direct) return direct
   for (const [re, repl] of PATTERNS) {
     if (re.test(key)) return key.replace(re, repl)
+  }
+  // Смешанные строки («Гум · стало 13 шт · Заказ №1001») — целиком в словаре
+  // их нет, пробуем по сегментам между «·». Меняем только то, что смогли.
+  if (key.includes('·')) {
+    const parts = key.split('·').map((p) => p.trim())
+    if (parts.length > 1) {
+      let changed = false
+      const joined = parts
+        .map((part) => {
+          const seg = RU_TG[part]
+          if (seg) {
+            changed = true
+            return seg
+          }
+          for (const [re, repl] of PATTERNS) {
+            if (re.test(part)) {
+              changed = true
+              return part.replace(re, repl)
+            }
+          }
+          return part
+        })
+        .join(' · ')
+      if (changed) return joined
+    }
   }
   return null
 }
