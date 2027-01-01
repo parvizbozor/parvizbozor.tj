@@ -761,7 +761,7 @@ to{background-position:-40% 0}
 .sub-main{flex-direction:column;flex:1;min-width:0;display:flex}
 .sub-main b{font-size:12.5px}
 .sub-main small{color:var(--gray);font-size:11px}
-.bell-wrap{position:relative}
+.bell-wrap{position:relative;z-index:90}
 .bell-btn{border:1px solid var(--line);background:var(--card);cursor:pointer;border-radius:12px;width:38px;height:38px;font-size:17px;position:relative}
 .bell-btn.has{border-color:var(--blue);box-shadow:0 0 0 3px #2563eb1f}
 .bell-cnt{color:#fff;background:#dc2626;border-radius:999px;place-items:center;min-width:18px;height:18px;padding:0 4px;font-size:10.5px;font-weight:900;display:grid;position:absolute;top:-6px;right:-6px}
