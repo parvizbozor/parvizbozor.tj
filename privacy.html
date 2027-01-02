@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="ru">
+<html lang="tg">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#0f172a" />
-    <title>Политика конфиденциальности · BozorTJ</title>
+    <title>Сиёсати махфият · BozorTJ</title>
     <style>
       :root { color-scheme: light dark; }
       body {
@@ -37,6 +37,7 @@
   </head>
   <body>
     <main>
+      <div id="doc-ru">
       <h1>Политика конфиденциальности</h1>
       <div class="muted">BozorTJ · маркетплейс Таджикистана · обновлено 29.12.2026</div>
 
@@ -112,7 +113,8 @@
         работы с приложением означает согласие с новой версией.
       </p>
 
-      <div class="lang" lang="tg">
+      </div>
+      <div class="lang" lang="tg" id="doc-tg">
         <h1>Сиёсати махфият</h1>
         <div class="muted">BozorTJ · маркетплейси Тоҷикистон · 29.12.2026</div>
         <p>
@@ -182,5 +184,20 @@
 
       <a class="back" href="./index.html">← На главную / Ба асосӣ</a>
     </main>
-  </body>
+    <script>
+    // Какой документ показать первым: таджикский по умолчанию, русский — если в программе выбран русский.
+    (function () {
+      try {
+        var ru = document.getElementById('doc-ru');
+        var tg = document.getElementById('doc-tg');
+        if (!ru || !tg) return;
+        if (localStorage.getItem('bozortj-lang') === 'ru') {
+          tg.parentNode.insertBefore(tg, ru);
+        } else {
+          ru.parentNode.insertBefore(ru, tg.nextSibling);
+        }
+      } catch (e) {}
+    })();
+  </script>
+</body>
 </html>
