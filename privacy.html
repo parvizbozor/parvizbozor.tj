@@ -1,14 +1,15 @@
 <!doctype html>
-<html lang="ru">
+<html lang="tg">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#0f172a" />
-    <title>Политика конфиденциальности · BozorTJ</title>
+    <title>Сиёсати махфият · BozorTJ</title>
     <style>:root{--lightningcss-light:initial;--lightningcss-dark: ;color-scheme:light dark}@media (prefers-color-scheme:dark){:root{--lightningcss-light: ;--lightningcss-dark:initial}}body{color:#0f172a;background:#f8fafc;margin:0;padding:24px 16px 64px;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;font-size:15px;line-height:1.6}main{background:#fff;border-radius:18px;max-width:720px;margin:0 auto;padding:22px 20px;box-shadow:0 12px 40px #0f172a14}h1{margin:0 0 4px;font-size:22px}h2{color:#1d4ed8;margin:26px 0 8px;font-size:17px}h3{margin:18px 0 6px;font-size:15px}p,li{margin:8px 0}ul{padding-left:20px}.muted{color:#64748b;font-size:13px}.back{color:#1d4ed8;margin-top:24px;font-weight:700;text-decoration:none;display:inline-block}.lang{border-top:1px solid #e2e8f0;margin:18px 0 0;padding-top:14px}@media (prefers-color-scheme:dark){body{color:#e2e8f0;background:#0b1220}main{box-shadow:none;background:#111a2b}h2{color:#93c5fd}.muted{color:#94a3b8}.back{color:#93c5fd}.lang{border-color:#1e293b}}</style>
   </head>
   <body>
     <main>
+      <div id="doc-ru">
       <h1>Политика конфиденциальности</h1>
       <div class="muted">BozorTJ · маркетплейс Таджикистана · обновлено 29.12.2026</div>
 
@@ -84,7 +85,8 @@
         работы с приложением означает согласие с новой версией.
       </p>
 
-      <div class="lang" lang="tg">
+      </div>
+      <div class="lang" lang="tg" id="doc-tg">
         <h1>Сиёсати махфият</h1>
         <div class="muted">BozorTJ · маркетплейси Тоҷикистон · 29.12.2026</div>
         <p>
@@ -154,5 +156,20 @@
 
       <a class="back" href="./index.html">← На главную / Ба асосӣ</a>
     </main>
-  </body>
+    <script>
+    // Какой документ показать первым: таджикский по умолчанию, русский — если в программе выбран русский.
+    (function () {
+      try {
+        var ru = document.getElementById('doc-ru');
+        var tg = document.getElementById('doc-tg');
+        if (!ru || !tg) return;
+        if (localStorage.getItem('bozortj-lang') === 'ru') {
+          tg.parentNode.insertBefore(tg, ru);
+        } else {
+          ru.parentNode.insertBefore(ru, tg.nextSibling);
+        }
+      } catch (e) {}
+    })();
+  </script>
+</body>
 </html>
