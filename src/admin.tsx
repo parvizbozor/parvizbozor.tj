@@ -170,6 +170,12 @@ export default function Admin(props: AdminProps) {
   const anaDelivered = anaOrders.filter((o) => o.status === 'delivered')
   const anaRevenue = anaDelivered.reduce((s, o) => s + o.total, 0)
   const anaAvg = anaDelivered.length ? anaRevenue / anaDelivered.length : 0
+  // Чистый прибыль: (цена продажи − себестоимость) × количество по завершённым заказам.
+  const anaCost = anaDelivered.reduce(
+    (s, o) => s + o.items.reduce((cs, it) => cs + (storeProducts.find((x) => x.id === it.productId)?.costPrice ?? 0) * it.qty, 0),
+    0,
+  )
+  const anaProfit = Math.round((anaRevenue - anaCost) * 100) / 100
   // Доход по дням: последние 14 дней выбранного периода, включая пустые дни.
   const anaByDay = new Map<string, number>()
   for (const o of anaDelivered) {
@@ -351,6 +357,14 @@ export default function Admin(props: AdminProps) {
                 <div className="stat-card"><div className="ic" style={{ background: '#dcfce7' }}>💰</div><div className="sv">{fmt(anaRevenue)} с.</div><div className="sl">Доход за период</div></div>
                 <div className="stat-card"><div className="ic" style={{ background: '#dbeafe' }}>🧾</div><div className="sv">{anaAvg > 0 ? fmt(Math.round(anaAvg)) : 0} с.</div><div className="sl">Средний чек</div></div>
                 <div className="stat-card"><div className="ic" style={{ background: '#ede9fe' }}>🛒</div><div className="sv">{anaDelivered.length}</div><div className="sl">Завершённых заказов</div></div>
+                <div className="stat-card">
+                  <div className="ic" style={{ background: anaProfit < 0 ? '#fee2e2' : '#d1fae5' }}>{anaProfit < 0 ? '📉' : '📈'}</div>
+                  <div className="sv" style={anaProfit < 0 ? { color: '#b91c1c' } : undefined}>{fmt(anaProfit)} с.</div>
+                  <div className="sl">Чистый прибыль</div>
+                  <div className={`sd ${anaProfit < 0 ? 'bad' : ''}`}>
+                    {anaCost > 0 ? `доход − себестоимость ${fmt(anaCost)} с.` : 'укажите себестоимость у товара'}
+                  </div>
+                </div>
                 <div className="stat-card"><div className="ic" style={{ background: '#ffedd5' }}>💳</div><div className="sv">{anaOnline} / {anaCash}</div><div className="sl">Онлайн / наличные</div></div>
               </div>
 
@@ -678,7 +692,7 @@ function ProductsPage(p: {
 function blankProduct(): Product {
   return {
     id: 0, name: '', brand: '', sku: '', category: 'elektronika', storeId: 1, price: 0, discount: 0, discountEnd: '',
-    stock: 10, image: '', images: [], rating: 5, reviews: 0, sales: 0, description: '', specs: {}, active: true,
+    stock: 10, image: '', images: [], rating: 5, reviews: 0, sales: 0, description: '', specs: {}, active: true, costPrice: 0,
   }
 }
 
@@ -848,6 +862,27 @@ function ProductFormModal(p: {
           <div className="field">
             <label>Цена, сомони</label>
             <input type="number" min={0} placeholder="4200" value={d.price || ''} onChange={(e) => set({ price: Number(e.target.value) })} />
+            <div className="hint" style={{ color: '#b45309', fontWeight: 600 }}>
+              ⚠️ Если покупатель переведёт на 1 с. меньше суммы заказа — заявка всё равно придёт как обычная (допуск на округление банка).
+            </div>
+          </div>
+          <div className="field">
+            <label>Себестоимость (за сколько купили оптом), сомони</label>
+            <input
+              type="number"
+              min={0}
+              placeholder="0 — не указана"
+              value={d.costPrice ?? ''}
+              onChange={(e) => set({ costPrice: Math.max(0, Number(e.target.value) || 0) })}
+            />
+            <div className="hint">
+              Программа посчитает чистый прибыль в «Аналитике магазина»: (цена продажи − себестоимость) × количество.
+            </div>
+            {(d.costPrice ?? 0) > 0 && d.price > 0 && d.price < (d.costPrice ?? 0) && (
+              <div className="hint" style={{ color: '#b91c1c', fontWeight: 700 }}>
+                ⚠️ Цена продажи ниже себестоимости — каждый проданный товар будет в минусе!
+              </div>
+            )}
           </div>
           <div className="field">
             <label>Артикул (SKU)</label>

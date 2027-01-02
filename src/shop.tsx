@@ -74,6 +74,9 @@ const SHORT_STATUS = ['Новый', 'Принят', 'Сборка', 'Доста�
 /** Бесплатная доставка по Душанбе — как в макете (от 1 000 с.). */
 const FREE_DELIVERY_FROM = 1000
 
+/** Финансовое правило: переплата больше 3 с. — красное предупреждение покупателю. */
+const PAY_OVER_LIMIT = 3
+
 /** «0 отзывов» / «1 отзыв» / «2 отзыва» — и «нет отзывов», когда отзывов нет. */
 function reviewsLabel(n: number): string {
   const count = Math.max(0, Math.round(n || 0))
@@ -1581,6 +1584,30 @@ export default function Shop(props: ShopProps) {
                   <label>{t('pay.amount')}</label>
                   <input type="number" min={0} placeholder={String(payTotal)} value={payAmount} onChange={(e) => setPayAmount(e.target.value)} />
                 </div>
+
+                {/* Финансовое правило: переплата больше 3 с. — красное предупреждение с контактом продавца. */}
+                {(() => {
+                  const typed = Number(payAmount) || 0
+                  const over = typed > 0 && typed - payTotal > PAY_OVER_LIMIT ? Math.round((typed - payTotal) * 100) / 100 : 0
+                  if (over <= 0) return null
+                  const wa = payStoreInfo ? store.messengerUrl('whatsapp', payStoreInfo.whatsapp || '', payStoreInfo.phone) : ''
+                  return (
+                    <div className="note-box" style={{ background: '#fef2f2', borderColor: '#fecaca', color: '#991b1b' }}>
+                      <Icon e="🚨" /> <b>{`Вы перевели на ${fmt(over)} с. больше, чем стоит заказ (${fmt(payTotal)} с.)`}</b>
+                      <div style={{ marginTop: 4 }}>
+                        Если случайно перевели больше — позвоните продавцу или напишите в чат: договоритесь о возврате или зачёте на следующий заказ.
+                      </div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+                        {payStoreInfo?.phone && (
+                          <a className="pr-copy" style={{ textDecoration: 'none', color: '#991b1b' }} href={`tel:${payStoreInfo.phone}`}>📞 Позвонить продавцу</a>
+                        )}
+                        {wa && (
+                          <a className="pr-copy" style={{ textDecoration: 'none', color: '#991b1b' }} target="_blank" rel="noreferrer" href={wa}>💬 Чат с продавцом</a>
+                        )}
+                      </div>
+                    </div>
+                  )
+                })()}
                 <div className="field" style={{ marginTop: 12 }}>
                   <label><Icon e="📷" /> {t('pay.photo')}</label>
                   <input ref={fileRef} type="file" accept="image/*" capture="environment" style={{ fontSize: 12 }} onChange={(e) => onPayFile(e.target.files?.[0] ?? null)} />
@@ -1842,6 +1869,10 @@ export default function Shop(props: ShopProps) {
                     {o.paymentMethod === 'online_pending' && receipts[o.id]?.receipt && (() => {
                       const r = receipts[o.id]!.receipt!
                       const bankLabel = ({ dcity: 'DC City', amonat: 'DC Кошелёк', alif: 'Alif', eskhata: 'Эсхата' } as Record<string, string>)[r.bank] || r.bank || 'чек'
+                      // Финансовое правило: чек больше суммы заказа на >3 с. — красное предупреждение.
+                      const base = r.expected ?? o.total
+                      const over = r.amount != null && r.amount - base > PAY_OVER_LIMIT ? Math.round((r.amount - base) * 100) / 100 : 0
+                      const wa = orderStore ? store.messengerUrl('whatsapp', orderStore.whatsapp || '', orderStore.phone) : ''
                       return (
                         <div className="oc-receipt">
                           <span className="ocr-line">🧾 Чек: <b>{bankLabel}</b> · {r.amount != null ? `${fmt(r.amount)} с.` : 'сумма по чеку'} · {r.operation ? `№${r.operation}` : 'без номера'} · {r.receiptAt || r.submittedAt}</span>
@@ -1851,6 +1882,18 @@ export default function Shop(props: ShopProps) {
                               : r.status === 'underpaid' ? `⚠ Недоплата${r.expected != null && r.amount != null ? ` — не хватает ${fmt(r.expected - r.amount)} с.` : ''}`
                               : '⏳ Ждёт подтверждения продавца'}
                           </span>
+                          {over > 0 && (
+                            <div className="ocr-over">
+                              <b>{`🚨 На чеке на ${fmt(over)} с. больше суммы заказа (${fmt(base)} с.)`}</b>
+                              <div>Если случайно перевели больше — позвоните продавцу или напишите в чат.</div>
+                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 6 }}>
+                                {orderStore?.phone && (
+                                  <a href={`tel:${orderStore.phone}`}>📞 {orderStore.phone}</a>
+                                )}
+                                {wa && <a target="_blank" rel="noreferrer" href={wa}>💬 Чат с продавцом</a>}
+                              </div>
+                            </div>
+                          )}
                         </div>
                       )
                     })()}

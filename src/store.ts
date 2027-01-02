@@ -396,6 +396,8 @@ export async function saveProduct(prod: Product, isNew: boolean): Promise<SavePr
       p_is_new: prod.is_new,
       // своя доставка товара: без этого поля сервер обнулял её при каждом сохранении
       p_delivery_price: Math.max(0, Number(prod.deliveryPrice) || 0),
+      // себестоимость (оптом): для чистого прибыля в аналитике
+      p_cost_price: Math.max(0, Number(prod.costPrice) || 0),
     })
     if (error) return { ok: false, product: prod, error: storeErrorMessage(error) }
     if (!data) return { ok: false, product: prod, error: 'Сервер не вернул товар — попробуй ещё раз.' }

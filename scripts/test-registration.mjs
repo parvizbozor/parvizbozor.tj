@@ -3210,6 +3210,76 @@ console.log('\n19. Дизайн продавца и админки, одно п�
       dict59.includes('"Сборка"') && dict59.includes('"Ждёт одобрения"'))
 }
 
+// 60. Финансы (строго): себестоимость → чистый прибыль; допуск ±1 с. виден продавцу;
+// переплата покупателя >3 с. — красное предупреждение с звонком/чатом.
+{
+  const urlOf = (rel) => new URL(`../${rel}`, import.meta.url)
+  const srcOf = (rel) => readFileSync(urlOf(rel), 'utf8')
+  const mig60 = srcOf('supabase/migrations/060_cost_price_profit.sql')
+  const store60 = srcOf('src/store.ts')
+  const mappers60 = srcOf('src/lib/mappers.ts')
+  const data60 = srcOf('src/data.ts')
+  const admin60 = srcOf('src/admin.tsx')
+  const shop60 = srcOf('src/shop.tsx')
+  const css60 = srcOf('src/program.css')
+  const dict60 = srcOf('src/lib/tg-dict.ts')
+  const tg60 = srcOf('src/lib/tg.ts')
+  const BS60 = String.fromCharCode(92)
+
+  // — себестоимость: база и клиент —
+  check('финансы: колонка cost_price в базе, upsert_product с p_cost_price, старый клиент не затирает её',
+    /alter table public\.products add column if not exists cost_price numeric not null default 0/.test(mig60) &&
+      /p_cost_price numeric default null/.test(mig60) &&
+      /cost_price = case when p_cost_price is null then cost_price else v_cost end/.test(mig60) &&
+      /grant execute on function public\.upsert_product\([^)]*numeric\) to authenticated, service_role/.test(mig60))
+  check('финансы: клиент хранит и передаёт себестоимость (Product.costPrice → p_cost_price)',
+    /costPrice\?: number/.test(data60) && /costPrice: num\(row\.cost_price \?\? row\.costPrice\)/.test(mappers60) &&
+      /p_cost_price: Math\.max\(0, Number\(prod\.costPrice\) \|\| 0\)/.test(store60))
+
+  // — форма товара: поле себестоимости + два красных предупреждения —
+  check('финансы: в форме товара есть себестоимость и красное предупреждение «в минусе»',
+    /Себестоимость \(за сколько купили оптом\), сомони/.test(admin60) &&
+      /Цена продажи ниже себестоимости — каждый проданный товар будет в минусе!/.test(admin60) &&
+      /\(d\.costPrice \?\? 0\) > 0 && d\.price > 0 && d\.price < \(d\.costPrice \?\? 0\)/.test(admin60))
+  check('финансы: продавец видит правило ±1 с. прямо при вводе цены (заметно, красным)',
+    /Если покупатель переведёт на 1 с\. меньше суммы заказа — заявка всё равно придёт как обычная/.test(admin60) &&
+      /#b45309/.test(admin60))
+
+  // — аналитика: чистый прибыль по завершённым заказам —
+  check('финансы: дашборд считает чистый прибыль (доход − себестоимость × количество), красный при минусе',
+    /const anaCost = anaDelivered\.reduce\(/.test(admin60) &&
+      /costPrice \?\? 0\) \* it\.qty/.test(admin60) &&
+      /const anaProfit = Math\.round\(\(anaRevenue - anaCost\) \* 100\) \/ 100/.test(admin60) &&
+      /Чистый прибыль/.test(admin60) && /доход − себестоимость/.test(admin60) &&
+      /укажите себестоимость у товара/.test(admin60) && /anaProfit < 0 \? '#fee2e2'/.test(admin60))
+
+  // — переплата >3 с.: красное предупреждение покупателю с звонком и чатом —
+  check('финансы: правило переплаты >3 с. — красный блок на экране оплаты с кнопками звонка и чата',
+    /const PAY_OVER_LIMIT = 3/.test(shop60) &&
+      /typed - payTotal > PAY_OVER_LIMIT/.test(shop60) &&
+      /Вы перевели на \$\{fmt\(over\)\} с\. больше, чем стоит заказ/.test(shop60) &&
+      /Если случайно перевели больше — позвоните продавцу или напишите в чат: договоритесь о возврате или зачёте на следующий заказ\./.test(shop60) &&
+      /href=\{`tel:\$\{payStoreInfo\.phone\}`\}/.test(shop60) &&
+      /💬 Чат с продавцом/.test(shop60) && /#fef2f2/.test(shop60))
+  check('финансы: переплата по чеку на карточке заказа тоже предупреждается (сумма из базы)',
+    /r\.amount - base > PAY_OVER_LIMIT/.test(shop60) &&
+      /const base = r\.expected \?\? o\.total/.test(shop60) &&
+      /На чеке на \$\{fmt\(over\)\} с\. больше суммы заказа/.test(shop60) &&
+      /className="ocr-over"/.test(shop60) &&
+      /href=\{`tel:\$\{orderStore\.phone\}`\}/.test(shop60))
+  check('финансы: красный блок переплаты оформлен в обеих темах',
+    /\.ocr-over \{/.test(css60) && /:root\[data-theme="dark"\] \.ocr-over \{/.test(css60))
+
+  // — переводы новых финансовых строк —
+  check('финансы: новые строки на таджикском (словарь и шаблоны)',
+    dict60.includes('"Чистый прибыль"') && dict60.includes('"📞 Позвонить продавцу"') &&
+      dict60.includes('"💬 Чат с продавцом"') &&
+      dict60.includes('"Себестоимость (за сколько купили оптом), сомони"') &&
+      tg60.includes('Вы перевели на ([' + BS60 + 'd.,]+) с' + BS60 + '. больше, чем стоит заказ') &&
+      tg60.includes('На чеке на ([' + BS60 + 'd.,]+) с' + BS60 + '. больше суммы заказа') &&
+      tg60.includes('доход − себестоимость ([' + BS60 + 'd.,]+) с'))
+}
+
 // ============ Итог ============
 
 console.log(`\n${failed === 0 ? '✅' : '❌'} Проверок пройдено: ${passed}, провалено: ${failed}`)
