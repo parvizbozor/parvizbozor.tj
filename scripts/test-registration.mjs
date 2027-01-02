@@ -2983,6 +2983,91 @@ console.log('\n19. Дизайн продавца и админки, одно п�
     /\.lang-gate-first \{/.test(langCss56) && /:root\[data-theme="dark"\] \.lang-gate-first \{/.test(langCss56))
 }
 
+// 57. Полный перевод на таджикский: экстрактор всех строк src/** против словаря RU_TG.
+// В интерфейсе не должно оставаться русского — исключения только обоснованные (имена в
+// демо-данных, примеры в комментариях, таблица транслитерации логинов).
+{
+  const urlOf = (rel) => new URL(`../${rel}`, import.meta.url)
+  const dict57 = readFileSync(urlOf('src/lib/tg-dict.ts'), 'utf8')
+  const tg57 = readFileSync(urlOf('src/lib/tg.ts'), 'utf8')
+
+  const dictKeys = new Set()
+  for (const m of dict57.matchAll(/'((?:[^'\\]|\\.)*)'\s*:/g)) dictKeys.add(m[1])
+  for (const m of dict57.matchAll(/"((?:[^"\\]|\\.)*)"\s*:/g)) dictKeys.add(m[1])
+  for (const m of dict57.matchAll(/([А-Яа-яЁё][А-Яа-яЁёA-Za-z\s\-0-9.«»()·,+!?%№#:/—-]*?)\s*:/g)) dictKeys.add(m[1].trim())
+
+  const walk = (dir) => {
+    const out = []
+    for (const name of readdirSync(dir)) {
+      const full = `${dir}/${name}`
+      if (statSync(full).isDirectory()) out.push(...walk(full))
+      else out.push(full)
+    }
+    return out
+  }
+  const files57 = walk(urlOf('src').pathname)
+    .filter((f) => !['tg-dict', 'lib/tg.ts', 'lib/i18n.ts', 'icons.tsx'].some((x) => f.includes(x)))
+
+  const rx57 = [
+    />([^<>{}\n]{2,1200})</g,
+    /\b(?:placeholder|title|aria-label|label|notify|text|confirmLabel|cancelLabel|alt)="([^"\n]{2,600})"/g,
+    /'([^'\n]{2,1200})'/g,
+    /"([^"\n]{2,1200})"/g,
+    /`([^`$\n]{2,1200})`/g,
+  ]
+  const cyr57 = /[А-Яа-яЁё]/
+  const tj57 = /[ғқҳҷӯӣ]/ // буквы, которых нет в русском → строка уже таджикская
+  const bare57 = /^[^А-Яа-яЁё]*[0-9\s.,:%\-+()№#/]*[^А-Яа-яЁё]*$/
+  const uncovered = []
+  for (const f of files57) {
+    const srcText = readFileSync(f, 'utf8')
+    const cands = new Set()
+    for (const re of rx57) for (const m of srcText.matchAll(re)) cands.add(m[1])
+    for (const raw of cands) {
+      const s = raw.replace(/\\n/g, ' ').replace(/\s+/g, ' ').trim()
+      if (!cyr57.test(s) || tj57.test(s)) continue
+      if (dictKeys.has(s)) continue
+      if (/[{}<>]/.test(s)) continue
+      if (s.startsWith('http') || s.startsWith('use ') || s.startsWith('/')) continue
+      if (bare57.test(s)) continue
+      uncovered.push(s)
+    }
+  }
+
+  // Оправданные исключения: имена людей в демо-данных и владелец в legal.ts — данные,
+  // а не интерфейс; «askConfirm('…')» — пример в комментарии ask.tsx; «, с:» — карта
+  // транслитерации логинов в slug.ts (пользователь её не видит).
+  const okNames57 = new Set([
+    'Фаридун', 'Парвиз Бозорбоев',
+    'Жахонгир Мирзоев', 'Комрон Юлдашев', 'Зарина Усманова', 'Сайёидин Назаров',
+    'Рустам Каримов', 'Шерзод Алиев', 'Дамир Холов', 'Фарход Азизов', 'Акмал Каримов',
+    'Руслан Ганиев', 'Нигора Муминова', 'Бахтиёр Салимов', 'Мавлуда Саидова',
+    'Олег Мирный', 'Азиз Тошов', 'Тимур Ашуров', 'Далер Рахимов', 'Шахло Эргашева',
+    'Дилноза Рахимова', 'Малика Сафарова',
+  ])
+  const allowed57 = (s) => okNames57.has(s) || s.startsWith('askConfirm(') || /^, [а-яё]:$/.test(s)
+  const realGaps = uncovered.filter((s) => !allowed57(s))
+  check('полный перевод: непереведённых русских строк интерфейса в src нет',
+    realGaps.length === 0, `осталось: ${realGaps.slice(0, 5).join(' | ')}`)
+
+  check('полный перевод: словарь вырос и покрывает продавца, Парвиза, демо-каталог, правила и ошибки',
+    dictKeys.size >= 1000 &&
+      dictKeys.has('Кто везёт заказы: имя, телефон, мессенджер, способ, машина и цены') &&
+      dictKeys.has('📅 Выдать доступ') &&
+      dictKeys.has('Смартфон Apple iPhone 15 128 ГБ') &&
+      dictKeys.has('Не удалось передать заявку. Попробуй ещё раз.') &&
+      dictKeys.has('Отзыв пишет только реальный покупатель, который получил товар. Ответ продавца — один раз, по делу.') &&
+      dict57.includes('"Расонандаи нав"') && dict57.includes('"Хоруғ"') &&
+      dict57.includes('"Даромади платформа"') && dict57.includes('"Гулҳо ва туҳфаҳо"'))
+
+  const BS = String.fromCharCode(92)
+  check('перевод: даты и ответы сервера с числами переводятся шаблонами',
+    tg57.includes('Сегодня, (' + BS + 'd{1,2}:' + BS + 'd{2})') &&
+      tg57.includes('Вчера, (' + BS + 'd{1,2}:' + BS + 'd{2})') &&
+      tg57.includes('Этот чек уже использован для оплаты заказа № ?(' + BS + 'd+') &&
+      tg57.includes('№ операции (.+), сумма (.+) с' + BS + '.'))
+}
+
 // ============ Итог ============
 
 console.log(`\n${failed === 0 ? '✅' : '❌'} Проверок пройдено: ${passed}, провалено: ${failed}`)
