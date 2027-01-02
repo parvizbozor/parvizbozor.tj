@@ -9,6 +9,12 @@ import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { createRegisterHandler, normalizeLogin as serverNormalize } from '../supabase/functions/register-user/core.ts'
 import { createAdminUsersHandler, loginEmail } from '../supabase/functions/admin-users/core.ts'
 import {
+  parseTransactionId,
+  parseReceiptPaidAt,
+  detectBank,
+  bankDateIso,
+} from '../supabase/functions/verify-payment-receipt/core.ts'
+import {
   THEME_KEY,
   currentTheme,
   initTheme,
@@ -3066,6 +3072,107 @@ console.log('\n19. Дизайн продавца и админки, одно п�
       tg57.includes('Вчера, (' + BS + 'd{1,2}:' + BS + 'd{2})') &&
       tg57.includes('Этот чек уже использован для оплаты заказа № ?(' + BS + 'd+') &&
       tg57.includes('№ операции (.+), сумма (.+) с' + BS + '.'))
+}
+
+// 58. Полный аудит функций: каждый вызов клиента определён в базе, edge-логика чеков
+// работает, гварды отмены на месте, anon-функции с записью — VOLATILE (класс 25006).
+{
+  // — реестр RPC-вызовов клиента (все три программы) —
+  const urlOf = (rel) => new URL(`../${rel}`, import.meta.url)
+  const walk = (dir) => {
+    const out = []
+    for (const name of readdirSync(dir)) {
+      const full = `${dir}/${name}`
+      if (statSync(full).isDirectory()) out.push(...walk(full))
+      else out.push(full)
+    }
+    return out
+  }
+  const srcOf = (rel) => readFileSync(urlOf(rel), 'utf8')
+  const srcFiles58 = walk(urlOf('src').pathname)
+    .filter((f) => !['tg-dict', 'lib/tg.ts', 'lib/i18n.ts', 'icons.tsx'].some((x) => f.includes(x)))
+  const rpcCalls58 = new Set()
+  for (const f of srcFiles58) {
+    const text = readFileSync(f, 'utf8')
+    for (const m of text.matchAll(/\brpc(?:Result)?(?:<[^>]*>)?\(\s*'([a-zA-Z_0-9]+)'/g)) rpcCalls58.add(m[1])
+    for (const m of text.matchAll(/\borderAction\('([a-zA-Z_0-9]+)'/g)) rpcCalls58.add(m[1])
+  }
+  const migDir58 = urlOf('supabase/migrations').pathname
+  const migDefs58 = new Set()
+  for (const f of readdirSync(migDir58)) {
+    const text = readFileSync(`${migDir58}/${f}`, 'utf8')
+    for (const m of text.matchAll(/create\s+(?:or\s+replace\s+)?function\s+(?:public\.)?([a-zA-Z_0-9]+)/gi)) migDefs58.add(m[1])
+  }
+  const undef58 = [...rpcCalls58].filter((n) => !migDefs58.has(n))
+  check('аудит: каждый RPC-вызов клиента определён в миграциях (согласованность клиент ↔ база)',
+    rpcCalls58.size >= 60 && undef58.length === 0, `нет определения: ${undef58.join(', ')}`)
+
+  // — edge-функции: папки на месте, имена совпадают с вызовами —
+  const fnDir58 = urlOf('supabase/functions').pathname
+  const fnFolders58 = readdirSync(fnDir58).filter((d) => statSync(`${fnDir58}/${d}`).isDirectory())
+  const fnUsed58 = new Set()
+  for (const f of srcFiles58) {
+    const text = readFileSync(f, 'utf8')
+    for (const m of text.matchAll(/functions\/([a-zA-Z_-]+)\//g)) fnUsed58.add(m[1])
+    for (const m of text.matchAll(/\/functions\/v1\/([a-zA-Z_-]+)/g)) fnUsed58.add(m[1])
+  }
+  const fnMissing58 = [...fnUsed58].filter((n) => !fnFolders58.includes(n))
+  const fnNoIndex58 = fnFolders58.filter((d) => !['core.ts', 'index.ts'].some((x) => { try { statSync(`${fnDir58}/${d}/${x}`); return true } catch { return false } }))
+  check('аудит: все edge-функции существуют и имеют код',
+    fnFolders58.length >= 6 && fnMissing58.length === 0 && fnNoIndex58.length === 0,
+    `нет папки: ${fnMissing58.join(', ')}; без кода: ${fnNoIndex58.join(', ')}`)
+
+  // — юнит-тесты edge-логики чеков (OCR-парсер) —
+  check('аудит: parseTransactionId — русская, таджикская и английская метки операции',
+    parseTransactionId('Номер операции: 123456789') === '123456789' &&
+      parseTransactionId('Рақами амалиёт: ABC-123') === 'ABC-123' &&
+      parseTransactionId('Transaction ID: xy-99-zz') === 'XY-99-ZZ' &&
+      parseTransactionId('просто текст без чека') === null)
+
+  check('аудит: parseReceiptPaidAt — дата/время чека → ISO Душанбе (+05:00), в т.ч. ISO с «T»',
+    parseReceiptPaidAt('29.12.2026 14:35') === '2026-12-29T14:35:00+05:00' &&
+      parseReceiptPaidAt('2026-12-29T14:35:00') === '2026-12-29T14:35:00+05:00' &&
+      parseReceiptPaidAt('сумма без даты') === null)
+
+  check('аудит: bankDateIso — сборка ISO из шаблона банка, detectBank — незнакомый чек',
+    bankDateIso('29.12.2026 14:35', [/\b(\d{1,2}[.\-/]\d{1,2}[.\-/]\d{2,4})\b/], [/\b(\d{1,2}:\d{2}(?::\d{2})?)\b/]) === '2026-12-29T14:35:00+05:00' &&
+      detectBank('совершенно незнакомый текст') === null)
+
+  // — гвард успешной продажи: продавец не может отменить завершённый заказ —
+  const mig59b = srcOf('supabase/migrations/059_stock_history_cleanup.sql')
+  const admin58 = srcOf('src/admin.tsx')
+  const store58 = srcOf('src/store.ts')
+  check('аудит: seller_cancel_order запрещает отмену завершённых заказов (already_delivered)',
+    /if v_order\.status = 'delivered' then\s*\n\s*return jsonb_build_object\('ok', false, 'error', 'already_delivered'\)/.test(mig59b))
+  check('аудит: кнопка «Отменить и удалить» заблокирована для завершённых заказов, ошибки понятны',
+    /disabled=\{busy \|\| o\.status === 'delivered'\}/.test(admin58) &&
+      /успешная продажа не отменяется/.test(admin58) &&
+      /already_delivered: /.test(store58) && /cancel_first: /.test(store58))
+
+  // — anon-функции с записью не должны объявляться STABLE/IMMUTABLE (класс ошибки 25006):
+  //   отсутствие слова — VOLATILE по умолчанию, это безопасно; опасно только явное stable/immutable.
+  const lastDef58 = new Map()
+  for (const f of readdirSync(migDir58)) {
+    const text = readFileSync(`${migDir58}/${f}`, 'utf8')
+    for (const chunk of text.split(/create or replace function /i).slice(1)) {
+      const name = (chunk.match(/^public\.([a-z_0-9]+)/i) || [])[1]
+      if (!name) continue
+      const asPos = chunk.search(/as\s+\$\$/i)
+      const body = asPos >= 0 ? chunk.slice(asPos, chunk.indexOf('$$;', asPos) + 3) : ''
+      const grantsAnon = /grant execute on function public\.[a-z_0-9]+\([^)]*\) to [^;]*\banon\b/i.test(chunk.slice(0, 6000)) ||
+        (lastDef58.get(name)?.grantsAnon ?? false)
+      lastDef58.set(name, { file: f, body, grantsAnon })
+    }
+  }
+  const anonViolations58 = []
+  for (const [name, info] of lastDef58) {
+    if (!info.grantsAnon) continue
+    const writes = /insert into|update public\.|delete from public\./i.test(info.body)
+    const readonlyMarked = /\b(?:stable|immutable)\b/i.test(info.body)
+    if (writes && readonlyMarked) anonViolations58.push(`${info.file}:${name}`)
+  }
+  check('аудит: anon-функции с записью в базе — все VOLATILE (класс ошибки 25006)',
+    anonViolations58.length === 0, `нарушители: ${anonViolations58.slice(0, 4).join(', ')}`)
 }
 
 // ============ Итог ============

@@ -40,7 +40,7 @@ export function parseReceiptPaidAt(raw: string): string | null {
   let day = 0;
 
   const dmy = clean.match(/\b(\d{1,2})[.\-/](\d{1,2})[.\-/](\d{2,4})\b/);
-  const isoDate = clean.match(/\b(20\d{2})-(\d{2})-(\d{2})\b/);
+  const isoDate = clean.match(/\b(20\d{2})-(\d{2})-(\d{2})(?!\d)/);
   if (dmy) {
     day = Number(dmy[1]);
     month = Number(dmy[2]);
@@ -53,7 +53,7 @@ export function parseReceiptPaidAt(raw: string): string | null {
   }
   if (!year || !month || !day || month > 12 || day > 31) return null;
 
-  const time = clean.match(/\b(\d{1,2}):(\d{2})(?::(\d{2}))?\b/);
+  const time = clean.match(/(?<!\d)(\d{1,2}):(\d{2})(?::(\d{2}))?(?!\d)/);
   let hours = 12;
   let minutes = 0;
   let seconds = 0;
