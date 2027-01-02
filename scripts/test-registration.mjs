@@ -1560,7 +1560,7 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   // 19.3 Одно приложение: экран выбора программы.
   const entrySrc = readFileSync(new URL('../src/entry.tsx', import.meta.url), 'utf8')
   const indexHtml = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
-  check('один app: index.html спрашивает «кто вы»', /src="\/src\/entry\.tsx"/.test(indexHtml) && /кто вы/.test(indexHtml))
+  check('один app: index.html спрашивает «кто вы»', /src="\/src\/entry\.tsx"/.test(indexHtml) && /кӣ ҳастед/.test(indexHtml))
   check('один app: две программы на выбор', /Я покупатель/.test(entrySrc) && /Я продавец/.test(entrySrc))
   check('один app: выбор запоминается', /saveRole\(role\)/.test(entrySrc) && /storedRole\(\)/.test(entrySrc))
   check('один app: выбор запоминается и программа открывается сама',
@@ -3173,6 +3173,41 @@ console.log('\n19. Дизайн продавца и админки, одно п�
   }
   check('аудит: anon-функции с записью в базе — все VOLATILE (класс ошибки 25006)',
     anonViolations58.length === 0, `нарушители: ${anonViolations58.slice(0, 4).join(', ')}`)
+}
+
+// 59. Перевод «хвостов»: заголовки и загрузка оболочек, документы (таджикский первым),
+// шаблонные уведомления (тосты) с числами и именами.
+{
+  const urlOf = (rel) => new URL(`../${rel}`, import.meta.url)
+  const shellOf = (f) => readFileSync(urlOf(f), 'utf8')
+  const tgT59 = readFileSync(urlOf('src/lib/tg.ts'), 'utf8')
+  const dict59 = readFileSync(urlOf('src/lib/tg-dict.ts'), 'utf8')
+
+  const shellsOk59 = ['index.html', 'seller.html', 'parviz.html', 'shop.html']
+    .every((f) => /Барномаро боргирӣ мекунем…/.test(shellOf(f)) && /<html lang="tg">/.test(shellOf(f)))
+  check('перевод: во всех оболочках таджикский язык, заголовок и текст загрузки',
+    shellsOk59 && /кӣ ҳастед/.test(shellOf('index.html')) && /Панели мағоза/.test(shellOf('seller.html')) &&
+      /Харидор/.test(shellOf('shop.html')))
+
+  const docsOk59 = ['privacy.html', 'terms.html'].map(shellOf).every((s) =>
+    s.includes("getElementById('doc-ru')") && s.includes("getElementById('doc-tg')") &&
+      s.includes("localStorage.getItem('bozortj-lang')") &&
+      /lang="tg"/.test(s) && /Сиёсати махфият|Шартномаи корбар/.test(s))
+  check('перевод: документы — таджикский блок главный, русский сохранён, порядок по языку программы',
+    docsOk59)
+
+  const BS59 = String.fromCharCode(92)
+  check('перевод: тосты продавца и Парвиза с номерами заказов и именами переводятся',
+    tgT59.includes('Заказ № ?(' + BS59 + 'd+) принят — покупатель увидел статус') &&
+      tgT59.includes('Заказ № ?(' + BS59 + 'd+) в доставке — прибудет через') &&
+      tgT59.includes('Скопировано: (.+)') &&
+      tgT59.includes('Магазин «(.+)» создан') &&
+      tgT59.includes('Пароль для «(.+)» обновлён') &&
+      tgT59.includes('[^А-Яа-яЁё]{0,4})Заказ'))
+
+  check('перевод: метки доступа и статусы в словаре',
+    dict59.includes('"Доступ активен"') && dict59.includes('"Пауза (не оплачено)"') &&
+      dict59.includes('"Сборка"') && dict59.includes('"Ждёт одобрения"'))
 }
 
 // ============ Итог ============
