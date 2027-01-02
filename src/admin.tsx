@@ -1209,7 +1209,8 @@ function OrderDetailModal(p: {
           <button
             className="sf-btn"
             style={{ color: '#991b1b', borderColor: '#fecaca' }}
-            disabled={busy}
+            disabled={busy || o.status === 'delivered'}
+            title={o.status === 'delivered' ? 'Заказ завершён — успешная продажа не отменяется' : 'Отменить и удалить заказ'}
             onClick={async () => {
               if (!(await askConfirm(`Отменить заказ №${o.number}?`, { text: 'Заказ исчезнет и у покупателя, и из базы.', confirmLabel: 'Да, отменить' }))) return
               setBusy(true)

@@ -1039,6 +1039,8 @@ async function orderAction(name: string, params: Record<string, unknown>): Promi
     already_accepted: 'Продавец уже принял заказ — отменить его больше нельзя, позвоните в магазин.',
     order_cancelled: 'Заказ уже отменён.',
     not_your_order: 'Это заказ другого покупателя.',
+    already_delivered: 'Заказ уже завершён — успешная продажа не отменяется.',
+    cancel_first: 'Сначала отмените заказ, потом можно удалить его из списка.',
   }
   return { ok: false, error: hints[code] || 'Не получилось. Проверьте интернет и попробуйте ещё раз.', code }
 }

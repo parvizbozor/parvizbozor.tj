@@ -119,6 +119,10 @@ begin
   if not public.can_manage_store(v_order.store_id) then
     return jsonb_build_object('ok', false, 'error', 'forbidden');
   end if;
+  -- Успешная продажа не отменяется: завершённый заказ удалять нельзя.
+  if v_order.status = 'delivered' then
+    return jsonb_build_object('ok', false, 'error', 'already_delivered');
+  end if;
 
   -- Неудачная продажа: возвращаем остатки и стираем движения заказа из истории.
   for v_item in select * from jsonb_array_elements(coalesce(v_order.items, '[]'::jsonb)) loop
