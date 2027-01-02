@@ -218,6 +218,7 @@ export function toProduct(row: Row): Product {
     category: text(row.category),
     storeId: num(row.store_id ?? row.storeId),
     price: num(row.price),
+    costPrice: num(row.cost_price ?? row.costPrice),
     deliveryPrice: num(row.delivery_price ?? row.deliveryPrice),
     discount: num(row.discount),
     discountEnd: row.discount_end ? toDateDMY(row.discount_end) : (row.discountEnd ? String(row.discountEnd) : undefined),

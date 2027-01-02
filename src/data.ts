@@ -9,6 +9,8 @@ export interface Product {
   category: string // slug категории
   storeId: number // магазин/услуга, который продаёт товар
   price: number
+  /** Себестоимость (за сколько купили оптом), сомони. Для чистого прибыля в аналитике. */
+  costPrice?: number
   /** Своя стоимость доставки, сомони. 0 = по городу / по умолчанию магазина. */
   deliveryPrice?: number
   discount: number // процент скидки, 0 = нет скидки
